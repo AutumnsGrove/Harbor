@@ -19,7 +19,7 @@
 	let composing = $state(false);
 	let toast = $state<string | null>(null);
 	let pending = $state<PendingJob[]>([]);
-	let pendingProblem = $state<string | null>(null);
+	let pendingGone = $state(false);
 	let lastPending = new Set<string>();
 	let failed = $state<Item[]>([]);
 	let attentionDismissed = $state(false);
@@ -91,6 +91,11 @@
 		try {
 			const answer = await api.attention.list();
 			failed = answer.items;
+			// The row says what the person can do; the Go error is a diagnostic, so it
+			// goes to the console rather than onto the canvas (#107).
+			for (const entry of answer.items) {
+				if (entry.lastError) console.warn(`harbor: ${entry.id} needs another read: ${entry.lastError}`);
+			}
 		} catch {
 			// The library itself is fine; the strip is an optional warning.
 		}
@@ -126,11 +131,13 @@
 			const ids = new Set(answer.jobs.map((job) => job.id));
 			const finished = [...lastPending].some((id) => !ids.has(id));
 			pending = answer.jobs;
-			pendingProblem = null;
+			pendingGone = false;
 			lastPending = ids;
 			if (finished) await load();
-		} catch (error) {
-			pendingProblem = isApiError(error) ? error.message : 'The Worker is not answering.';
+		} catch {
+			// That new saves are not arriving is the human fact; which component is down
+			// is not, and nobody at this screen can act on the name.
+			pendingGone = true;
 		}
 	}
 
@@ -199,8 +206,9 @@
 		<button class="btn" onclick={load}><Icon name="refresh" /> Try again</button>
 	</div>
 {:else if items.length === 0 && pending.length === 0}
-	<!-- The real first-run screen from the mockup. Both paths are live now: import
-	     is phase 5's, and the composer works, so neither is a promise. -->
+	<!-- The first-run screen. Both paths work, so neither carries a status label:
+	     a badge is for exceptional state, and this block only renders when the
+	     library is empty and both are live. -->
 	<header class="pagehead hero">
 		<span class="beacon" aria-hidden="true"></span>
 		<h1 class="h1">Bring something in.</h1>
@@ -211,7 +219,6 @@
 
 	<div class="firstrun">
 		<section class="path">
-			<span class="pill acc badge">ready</span>
 			<h2 class="h3">Import your Raindrop library</h2>
 			<p>
 				CSV and Netscape HTML, merged by canonical link, so importing twice is safe. Collections become
@@ -221,7 +228,6 @@
 		</section>
 
 		<section class="path">
-			<span class="pill acc badge">ready</span>
 			<h2 class="h3">Paste a first link</h2>
 			<p>Saved in one motion. A note is enough, too — the composer takes either.</p>
 			<button class="btn" onclick={() => (composing = true)}>
@@ -229,13 +235,6 @@
 			</button>
 		</section>
 	</div>
-
-	<aside class="callout firstrun-note">
-		<span>
-			Telegram and the share sheet arrive with phase&nbsp;4; they write the same save this composer
-			does.
-		</span>
-	</aside>
 {:else}
 	<div class="toolbar">
 		<h1 class="h2">Library</h1>
@@ -259,19 +258,18 @@
 			<div class="attention-head">
 				<Icon name="alert" size={15} />
 				<strong
-					>{failed.length} save{failed.length === 1 ? '' : 's'} couldn't be read.</strong
+					>{failed.length} save{failed.length === 1 ? '' : 's'} still need{failed.length === 1
+						? 's'
+						: ''} reading.</strong
 				>
-				<span class="dim">The save is safe; the enrichment is not.</span>
+				<span class="dim">The saves are safe; only the title, summary and tags are missing.</span>
 				<button class="btn sm ghost" onclick={() => (attentionDismissed = true)}>
 					Not now
 				</button>
 			</div>
 			{#each failed.slice(0, 3) as entry (entry.id)}
 				<div class="attention-row">
-					<span class="grow">
-						{entry.title || entry.url || 'Untitled note'}
-						{#if entry.lastError}<span class="dim"> · {entry.lastError}</span>{/if}
-					</span>
+					<span class="grow">{entry.title || entry.url || 'Untitled note'}</span>
 					<button class="btn sm" onclick={() => retry(entry)} disabled={retrying === entry.id}>
 						{retrying === entry.id ? 'Retrying…' : 'Retry'}
 					</button>
@@ -280,9 +278,10 @@
 		</div>
 	{/if}
 
-	{#if pendingProblem}
+	{#if pendingGone}
 		<p class="pending-note" role="status">
-			<Icon name="alert" size={14} /> Pending saves are unavailable right now. The library itself is fine.
+			<Icon name="alert" size={14} /> New saves are not arriving right now. Anything already in the library
+			is fine.
 		</p>
 	{/if}
 
@@ -300,7 +299,7 @@
 								<p class="sub">
 									<span>{entry.job.source}</span><span>· {pendingAge(entry.job.createdAt)}</span>
 								</p>
-								<p class="more">Waiting for the potato to pull this save.</p>
+								<p class="more">Saving. It will finish on its own.</p>
 							</div>
 						</article>
 					{:else}

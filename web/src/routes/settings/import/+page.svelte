@@ -223,9 +223,9 @@
 	<section class="stage">
 		<h2 class="h2">The file</h2>
 		<p class="note">
-			The file is read here and written into the library on the potato; only enrichment ever sends
-			anything further. Collections become Spaces, and highlights survive, which is the one thing in
-			an export that is tedious to recreate.
+			The file is read and written into the library; nothing is sent to a model unless you ask for it
+			below. Collections become Spaces, and highlights survive, which is the one thing in an export
+			that is tedious to recreate.
 		</p>
 
 		{#if phase === 'idle' || phase === 'reading'}
@@ -347,7 +347,7 @@
 					at about $0.0015 a save, so roughly
 					<span class="code">${((preview.report.imported * 0.0015) || 0).toFixed(2)}</span> for this
 					file, and it drains behind anything you save by hand. Left off, the saves land ready to
-					use and can be enriched later.
+					use and can be read later.
 				</span>
 			</label>
 

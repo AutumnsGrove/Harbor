@@ -80,6 +80,11 @@
 		try {
 			const answer = await api.items.get(id);
 			adopt(answer.item);
+			// The callout says what can be done; the Go error is a diagnostic and belongs
+			// in the console, not on the page (#107).
+			if (answer.item.state === 'failed' && answer.item.lastError) {
+				console.warn(`harbor: ${answer.item.id} needs another read: ${answer.item.lastError}`);
+			}
 		} catch (error) {
 			problem = message(error);
 		} finally {
@@ -261,7 +266,7 @@
 				<span class="pill amb"><Icon name="clock" size={13} /> Read later</span>
 			{/if}
 			{#if entry.state === 'failed'}
-				<span class="pill amb"><Icon name="alert" size={13} /> Enrichment failed</span>
+				<span class="pill amb"><Icon name="alert" size={13} /> Not read</span>
 			{:else if entry.walled}
 				<span class="pill amb"><Icon name="lock" size={13} /> Behind a wall</span>
 			{:else if entry.linkStatus === 'dead'}
@@ -272,7 +277,10 @@
 		{#if entry.state === 'failed'}
 			<p class="callout amb" role="status">
 				<Icon name="alert" size={15} />
-				<span>{entry.lastError || 'Enrichment failed. Retry it from the library when you are ready.'}</span>
+				<span>
+					The page was not read, so there is no summary or tags. The save and your note are kept;
+					you can try again from the library.
+				</span>
 			</p>
 		{:else if entry.walled || entry.linkStatus === 'dead'}
 			<!-- Filed without its page, which is not a failure (issue #76): the row
@@ -345,10 +353,10 @@
 			{:else}
 				<p class="hint">
 					{entry.state === 'failed'
-						? 'No tags: enrichment failed, so none were added.'
+						? 'No tags: the page was not read, so none were added.'
 						: entry.walled || entry.linkStatus === 'dead'
 							? 'No tags: the page could not be read, so none were added.'
-							: 'No tags yet. Enrichment adds them, and they are edited once Spaces arrive.'}
+							: 'No tags yet. They arrive with the summary.'}
 				</p>
 			{/if}
 		</section>
