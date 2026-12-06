@@ -198,34 +198,6 @@ a {
 	box-shadow: 0 0 0.5em 0.12em var(--lamp-glow);
 }
 
-.searchbox {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	flex: 1;
-	max-width: 720px;
-	height: 46px;
-	padding: 0 20px;
-	border-radius: var(--pill);
-	background: var(--surf);
-	color: var(--dim);
-}
-
-.searchbox input {
-	flex: 1;
-	min-width: 0;
-	background: none;
-	border: 0;
-	outline: 0;
-	font: 400 16px var(--font);
-	color: var(--ink);
-	caret-color: var(--acc);
-}
-
-.searchbox input::placeholder {
-	color: var(--dim);
-}
-
 .nav {
 	margin-left: auto;
 	display: flex;
@@ -531,10 +503,6 @@ a {
 	transform: translateY(-2px);
 }
 
-.path .badge {
-	justify-self: start;
-}
-
 .path p {
 	color: var(--mute);
 	font-size: var(--t-s);
@@ -767,24 +735,12 @@ a {
 	margin-top: 16px;
 }
 
-.firstrun-note {
-	margin-top: 22px;
-}
-
-.firstrun-note a {
-	color: var(--acc);
-}
-
 /* ── responsive ────────────────────────────────────────────────────────────── */
 
 @media (max-width: 720px) {
 	.top {
 		padding: 12px 16px 10px;
 		gap: 12px;
-	}
-
-	.searchbox {
-		display: none;
 	}
 
 	.page {
@@ -2168,8 +2124,4 @@ p.ambc {
 	padding-top: 10px;
 	border-top: 1px solid rgba(242, 184, 102, 0.18);
 	color: var(--ink);
-}
-
-.attention-row .dim {
-	color: var(--mute);
 }

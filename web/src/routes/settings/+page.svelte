@@ -202,7 +202,6 @@
 		<a href="#import">Import</a>
 		<a href="#ai-usage">AI usage</a>
 		<a href="#recently-deleted">Recently deleted</a>
-		<a href="#later">Coming later</a>
 	</nav>
 
 	<div class="sbody">
@@ -242,10 +241,9 @@
 			{#if updateState === 'requested'}
 				<div class="callout">
 					<span>
-						The watcher now pins the digest, snapshots the database with <span class="code">VACUUM INTO</span>,
-						pulls, recreates the container and waits up to 120&nbsp;s for <span class="code">/healthz</span>.
-						If the new version is not healthy it restores the snapshot and the previous digest. This page
-						reloads when the new version answers.
+						The watcher takes a snapshot of the database first, then pulls the new image and
+						recreates the container. If the new version is not healthy it restores the snapshot and
+						the previous version. This page reloads when the new one answers.
 					</span>
 				</div>
 			{/if}
@@ -272,8 +270,7 @@
 						<span class="code">{lastUpdate.status}</span>{#if lastUpdate.version}
 							· {lastUpdate.version}{/if}{#if lastUpdate.at} · {lastUpdate.at}{/if}
 					{:else}
-						The watcher has not recorded a run yet. It writes <span class="code">status.json</span> after
-						every update.
+						The watcher has not recorded a run yet.
 					{/if}
 				</dd>
 			</dl>
@@ -296,10 +293,7 @@
 			<div class="row wrap">
 				<div class="grow">
 					<h2 class="h2">AI usage</h2>
-					<p class="note">
-						What the model calls cost. A save makes three: the kind, the title and summary, and the
-						vector.
-					</p>
+					<p class="note">What the model calls cost.</p>
 				</div>
 				{#if usage && usage.calls > 0}
 					<span class="pill">{calls(usage.calls)} recorded</span>
@@ -386,8 +380,7 @@
 			{/if}
 
 			<p class="note">
-				This is the OpenRouter side only. Cloudflare's D1, R2 and browser rendering have their own bill,
-				which the potato cannot see.
+				This covers model calls only; Cloudflare's bill is separate.
 			</p>
 		</section>
 
@@ -418,14 +411,6 @@
 					{/each}
 				</div>
 			{/if}
-		</section>
-
-		<section class="sset" id="later">
-			<h2 class="h2">Coming later</h2>
-			<p class="note">
-				Tags, Spaces, Sources and tokens, Search, Status, Export and backup. Each one lands with its
-				phase; none of them is faked here.
-			</p>
 		</section>
 	</div>
 </div>

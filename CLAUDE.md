@@ -12,6 +12,10 @@ SQLite, and all AI through Nova with one OpenRouter key. The shape is in
 - The frontend and the Worker have their own lockfiles under `web/` and `worker/`.
   Build the frontend with `make web` before anything that embeds it.
 - Python is ruled out; the parser is Go.
+- User-facing copy says what the person gets, never where the work sits in the
+  build plan. No phase numbers, pipeline names (`enrichment`, `lastError`) or
+  implementation details (`VACUUM INTO`, `/healthz`) on the canvas: the design
+  documents are inputs to the design, not to the strings (#107).
 - Commit as `Autumn Brown <autumn@grove.place>`, Conventional Commits, one branch
   and one pull request at a time. Never commit secrets or build output.
 - Prefer the project's own `make` targets over ad-hoc commands. Ask before

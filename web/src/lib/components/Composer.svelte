@@ -116,7 +116,7 @@
 			<span class="beacon sm" aria-hidden="true"></span>
 			<div>
 				<h2 class="h2" id="composer-title">Save to Harbor</h2>
-				<p class="note">A link, a thought, or both. Enrichment arrives behind it.</p>
+				<p class="note">A link, a thought, or both. The title, summary and tags arrive behind it.</p>
 			</div>
 		</header>
 
