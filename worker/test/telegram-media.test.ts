@@ -265,3 +265,45 @@ function permutations<T>(items: T[]): T[][] {
 	if (items.length <= 1) return [items];
 	return items.flatMap((x, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [x, ...rest]));
 }
+
+describe('telegram media: external call limits', () => {
+	it('gives every outbound Telegram call a timeout signal', async () => {
+		file('photo-1', 100);
+		const spy = vi.mocked(globalThis.fetch);
+		await hook(photo(1));
+		const calls = spy.mock.calls.map(([input, init]) => [new URL(String(input)).pathname.split('/').pop(), init?.signal]);
+		expect(calls.map(([name]) => name).sort()).toEqual(['getFile', 'photo-1', 'sendMessage']);
+		for (const [name, signal] of calls) expect(signal, String(name)).toBeInstanceOf(AbortSignal);
+	});
+
+	it('stops reading a download at the cap even when it never says how long it is', async () => {
+		let pulled = 0;
+		vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+			const url = new URL(String(input));
+			if (url.pathname.endsWith('/sendMessage')) {
+				fake.replies.push(JSON.parse(String(init?.body)).text);
+				return new Response('{"ok":true}');
+			}
+			if (url.pathname.endsWith('/getFile')) {
+				return new Response(JSON.stringify({ ok: true, result: { file_path: 'files/endless' } }));
+			}
+			// No Content-Length, and no end: a body that would fill memory if it were read whole.
+			const chunk = new Uint8Array(MB);
+			return new Response(
+				new ReadableStream({
+					pull(controller) {
+						pulled++;
+						controller.enqueue(chunk);
+					},
+				}),
+			);
+		});
+		await hook(document(9, {}));
+		expect(fake.replies).toHaveLength(1);
+		expect(fake.replies[0]).toContain('20 MB');
+		// Backpressure may read a little ahead, but never anywhere near unbounded.
+		expect(pulled).toBeLessThan(30);
+		expect(await jobs()).toEqual([]);
+		expect(await incomingObjects()).toEqual([]);
+	});
+});

@@ -156,3 +156,11 @@ describe('door tokens on /admin', () => {
 		expect(webhookCalls).toEqual([]);
 	});
 });
+
+describe('the setWebhook call', () => {
+	it('carries a timeout so a hung Telegram cannot hold a rotation open', async () => {
+		const spy = vi.mocked(globalThis.fetch);
+		await rotate('telegram');
+		expect(spy.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+	});
+});

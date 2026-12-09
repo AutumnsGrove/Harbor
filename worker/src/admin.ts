@@ -1,4 +1,5 @@
 import { sha256Hex } from './auth';
+import { API_TIMEOUT_MS } from './telegram-api';
 import type { Env } from './types';
 
 // Door-token administration, reachable only with the potato credential (the
@@ -72,6 +73,7 @@ export async function pointWebhook(env: Env, origin: string, secret: string): Pr
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ url: `${origin}/telegram/webhook`, secret_token: secret, allowed_updates: ['message'] }),
+			signal: AbortSignal.timeout(API_TIMEOUT_MS),
 		});
 		return res.ok ? 'set' : 'failed';
 	} catch {
