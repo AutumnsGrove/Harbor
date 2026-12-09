@@ -204,3 +204,31 @@ describe('telegram webhook: whatever Telegram sends', () => {
 		);
 	});
 });
+
+describe('telegram webhook: links in prose', () => {
+	it('saves the link without the punctuation the sentence put after it', async () => {
+		await hook(textUpdate(1, 'read this https://example.com/a., it is good'));
+		await hook(textUpdate(2, 'see (https://example.com/b).'));
+		await hook(textUpdate(3, 'https://en.wikipedia.org/wiki/Go_(language)'));
+		const { results } = await env.DB.prepare('SELECT link FROM jobs ORDER BY created_at, rowid').all<{ link: string }>();
+		expect(results.map((r) => r.link)).toEqual([
+			'https://example.com/a',
+			'https://example.com/b',
+			'https://en.wikipedia.org/wiki/Go_(language)',
+		]);
+	});
+});
+
+describe('telegram webhook: a bare paste stays bare', () => {
+	it('adds no note to a message that is only a link, with or without trailing punctuation', async () => {
+		await hook(textUpdate(1, 'https://example.com/a'));
+		await hook(textUpdate(2, 'https://example.com/b.'));
+		await hook(textUpdate(3, 'https://example.com/c) '));
+		const { results } = await env.DB.prepare('SELECT link, note FROM jobs ORDER BY created_at, rowid').all<{ link: string; note: string | null }>();
+		expect(results).toEqual([
+			{ link: 'https://example.com/a', note: null },
+			{ link: 'https://example.com/b', note: null },
+			{ link: 'https://example.com/c', note: null },
+		]);
+	});
+});

@@ -15,6 +15,7 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
 	"time"
 
@@ -46,6 +47,13 @@ const (
 	latestImage = "latest"
 )
 
+func init() {
+	// Go's table has no .webmanifest and the image has no /etc/mime.types, so the
+	// manifest would be sniffed as text/plain and browsers would ignore it: no
+	// install prompt, no icons, no share target.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
+
 // Server holds everything a handler needs. It deliberately holds no database:
 // phase 0's endpoints must answer with the store absent, closed or corrupt,
 // which is the same condition a broken restore creates.
@@ -71,6 +79,10 @@ type Server struct {
 	// pending is nil when no Worker is configured. /api/pending then answers an
 	// empty list, which is true: there is no queue to show.
 	pending PendingSource
+
+	// doors is nil when no Worker is configured: there are no public doors to
+	// manage, and Settings says so.
+	doors DoorSource
 
 	// imports owns the one import the process is running (Settings → Import).
 	imports *importManager
@@ -144,6 +156,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/items", s.items)
 	mux.HandleFunc("/api/items/lookup", s.only(http.MethodGet, s.lookupItem))
 	mux.HandleFunc("/api/items/", s.itemByPath)
+	mux.HandleFunc("/api/doors", s.only(http.MethodGet, s.listDoors))
+	mux.HandleFunc("/api/doors/", s.doorByPath)
 	mux.HandleFunc("/api/pending", s.only(http.MethodGet, s.pendingJobs))
 	mux.HandleFunc("/api/attention", s.only(http.MethodGet, s.attention))
 	mux.HandleFunc("/api/import", s.only(http.MethodPost, s.importStart))
@@ -162,7 +176,7 @@ func (s *Server) Handler() http.Handler {
 // tests hand it a handler they need to drive through the real stack (a panic,
 // say) without rebuilding the order and letting the copy drift.
 func (s *Server) chain(next http.Handler) http.Handler {
-	return s.recover(s.requestID(s.logging(s.securityHeaders(s.compress(s.hostCheck(s.identityLock(next)))))))
+	return s.recover(s.requestID(s.logging(s.securityHeaders(s.compress(s.hostCheck(s.identityLock(s.sameSite(next))))))))
 }
 
 // only enforces the method itself instead of letting ServeMux answer 405 in

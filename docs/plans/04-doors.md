@@ -1,6 +1,6 @@
 # Phase 4 — Front doors: the gesture works everywhere
 
-**Status:** planned · **Design refs:** [§5](../design.md#5-save-path),
+**Status:** built, device demo outstanding · **Design refs:** [§5](../design.md#5-save-path),
 [D1–D4](../open-questions.md), [§11](../design.md#11-operations) (tokens)
 **Depends on:** phase 2 (3 for a library worth saving into) · **Gate:** none ·
 **Est:** 1 evening each
@@ -34,11 +34,12 @@ worker/src/telegram.ts       webhook verify (secret token header) + owner check,
 worker/src/admin.ts          /admin/tokens: list (no secrets), rotate, revoke — potato scope only
 worker/src/telegram-media.ts getFile → stream to R2, album assembly by media_group_id
 worker/test/telegram.*.test.ts  + FuzzTelegramUpdate equivalent (fast-check)
-server/internal/tokens/      client for the Worker's /admin routes: list, rotate, revoke (plaintext is
+server/internal/workerclient/admin.go   client for the Worker's /admin routes: list, rotate, revoke (plaintext is
                              shown once at creation and never stored on the potato)
 server/internal/httpapi/doors.go   GET/POST /api/doors/:id/{rotate,revoke}
-server/internal/httpapi/quick.go   POST /api/quick (source 'quick') · POST /share (source 'share', form POST)
-web/static/manifest.webmanifest, icons/, share_target action → /
+server/internal/httpapi/share.go   no /api/quick or /share: the quick page posts JSON to POST /api/items (source 'quick'),
+                             and the share target's form POST lands there too (source 'share', design §5)
+web/static/manifest.webmanifest, icons/, share_target action → /api/items
 web/src/routes/quick/+page.svelte   one input, one button, works on 390px
 web/src/routes/settings/doors/+page.svelte   per-source token state, rotate, revoke, copy once
 docs/shortcut.md             step-by-step Shortcut recipe with the exact field mapping
@@ -99,7 +100,7 @@ docs/shortcut.md             step-by-step Shortcut recipe with the exact field m
 
 ## Tasks
 
-- [ ] Bot creation documented (BotFather), token into `.dev.vars`/Worker secret, `TELEGRAM_OWNER_ID`
+- [x] Bot creation documented (BotFather), token into `.dev.vars`/Worker secret, `TELEGRAM_OWNER_ID`
       set (find it once with the bot's `/start` echo in a dev run, then remove the echo), webhook set
       to the Worker URL with a secret; `docs/doors.md` records the setup steps.
 - [x] Worker: Telegram webhook, `/admin/tokens`, and a new migration adding `telegram_updates`
@@ -107,19 +108,19 @@ docs/shortcut.md             step-by-step Shortcut recipe with the exact field m
       `kinds=link,note` until phase 6.
 - [x] Webhook route + secret check + dedupe table + album assembly + reply on error.
 - [x] Telegram documents and photos go straight to R2 from the webhook (`telegram-media.ts`), not through `/upload`: the Worker already holds the bytes, so a second HTTP hop would only add a failure mode.
-- [ ] Settings → Sources: `telegram` (its row holds the hash of the webhook secret, so revoking it
+- [x] Settings → Sources: `telegram` (its row holds the hash of the webhook secret, so revoking it
       disables the webhook) and `shortcut`; rotate and revoke through the Worker's `/admin/tokens`
       with a confirmation dialog; plaintext shown exactly once. There is no `quick` token.
-- [ ] PWA manifest, icons (maskable), theme colour from tokens, `display: standalone`, share target.
-- [ ] Tailnet quick-save page: one field, paste or type, Enter saves, shows a toast and the pending
+- [x] PWA manifest, icons (maskable), theme colour from tokens, `display: standalone`, share target.
+- [x] Tailnet quick-save page: one field, paste or type, Enter saves, shows a toast and the pending
       card. Optimised for a phone on a home screen. No token in it (it is tailnet-gated).
-- [ ] `docs/shortcut.md`: the Shortcut steps, the exact JSON it posts, and the failure mode when the
+- [x] `docs/shortcut.md`: the Shortcut steps, the exact JSON it posts, and the failure mode when the
       token is wrong (a Shortcut that fails silently is the thing that kills trust — include a
       "test" step in the recipe that shows a notification).
-- [ ] Settings → Sources shows last-seen-per-door (`tokens.last_seen_at`, for the two public doors;
+- [x] Settings → Sources shows last-seen-per-door (`tokens.last_seen_at`, for the two public doors;
       local `quick`/`share` saves are visible from `items.source`), so a silently broken door is
       visible.
-- [ ] Check design §5/§13 still match what shipped (they already record the album hold, the dedupe
+- [x] Check design §5/§13 still match what shipped (they already record the album hold, the dedupe
       table and the owner check); fix the doc and the code together.
 
 ## Exit criteria
@@ -160,6 +161,8 @@ Demo, on real devices — this phase cannot be signed off from a terminal:
 ## Build-time decisions to record
 
 _Settled while building the Worker side:_
+- The quick page and the share target both post to `POST /api/items`, as design §5 says. The form POST is told apart by content type (`share.go`); there is no `/api/quick` or `/share`. Cross-site form posts are refused.
+- Door token calls live in `workerclient` (it already owns the request path) rather than a new `tokens` package.
 - Dedupe: the `telegram_updates` table, inserted in the same batch as the job so a failed insert is retried, not swallowed.
 - Album wait window: 10 s (`ALBUM_HOLD_SECONDS`), enforced in the claim query. An album's job id is derived from `<chat_id>:<media_group_id>`, so concurrent updates need no coordination.
 - Downloads are buffered (20 MB ceiling), not streamed: R2 needs a known length and the size that counts is what arrived.

@@ -38,6 +38,11 @@ wrangler secret put R2_ACCOUNT_ID
 wrangler secret put R2_ACCESS_KEY_ID
 wrangler secret put R2_SECRET_ACCESS_KEY
 
+# The Telegram door (docs/doors.md): the bot token for the "saved" reply, and the
+# one user id the bot answers. With no owner id the bot answers nobody.
+wrangler secret put TELEGRAM_BOT_TOKEN
+wrangler secret put TELEGRAM_OWNER_ID
+
 wrangler deploy --var VERSION:r$(git rev-list --count HEAD).$(git rev-parse --short HEAD)
 ```
 
@@ -46,8 +51,7 @@ wrangler deploy --var VERSION:r$(git rev-list --count HEAD).$(git rev-parse --sh
 - No route reads an item, because there is no item: the library is SQLite on the
   potato. `/jobs/*` and `/presign` are `potato`-scope, and a door token on any of
   them is a 403 with no side effects (there is a test that walks the router).
-- No Telegram webhook, `/mirror`, `/objects` purge or `/render`: those arrive with
-  phases 4, 6, 9 and 11 and are listed in the plan.
+- No `/objects` purge or `/render`: those arrive with phases 9 and 11 and are listed in the plan.
 - `/backups` is upload, list and delete only — there is no route that reads a
   backup back out. A restore pulls with a presigned GET, like media, so the Worker
   never becomes a read surface for the library. The snapshots live in their own

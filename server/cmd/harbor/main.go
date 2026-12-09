@@ -184,6 +184,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 	// pending is what /api/pending shows: the saves still at the Worker. Nil is
 	// a valid state and answers an empty list.
 	var pending httpapi.PendingSource
+	var doors httpapi.DoorSource
 	switch {
 	case cfg.WorkerURL == "" && cfg.WorkerToken == "":
 		log.Warn("no Worker configured; remote saves will not be pulled", "env", build.EnvWorkerURL)
@@ -195,12 +196,13 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 			return err
 		}
 		pending = client
+		doors = client
 		go queue.NewLoop(queue.NewIngestor(client, library, log)).Run(workCtx)
 	}
 
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithCovers(covers)).Handler(),
+		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers)).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,

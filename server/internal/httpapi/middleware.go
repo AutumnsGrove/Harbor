@@ -513,3 +513,20 @@ func (s *Server) scriptSources() string {
 	}
 	return sources
 }
+
+// sameSite refuses a state-changing /api request that the browser says came from
+// another site. The tailnet proxy adds the identity header to anything that
+// reaches the node, so a page the person visits could otherwise auto-submit a
+// form to a route here (revoke a door, start an update) with their identity.
+// The frontend only ever calls its own origin, so same-origin and a bare
+// navigation (`none`) pass, and so does any client that sends no Fetch Metadata.
+func (s *Server) sameSite(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.Method != http.MethodGet && r.Method != http.MethodHead &&
+			r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			writeError(w, http.StatusForbidden, "cross-site requests are not accepted")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

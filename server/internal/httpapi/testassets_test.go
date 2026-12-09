@@ -8,6 +8,7 @@ func testAssets() fstest.MapFS {
 	return fstest.MapFS{
 		"index.html":            {Data: []byte("<!doctype html><html><body>Harbor shell</body></html>")},
 		"_app/immutable/app.js": {Data: []byte("console.log('harbor')")},
+		"manifest.webmanifest":  {Data: []byte(`{"name":"Harbor"}`)},
 	}
 }
 

@@ -40,6 +40,20 @@ async function secretValid(env: Env, req: Request): Promise<boolean> {
 	return row !== null && constantTimeEqual(hash, row.sha256);
 }
 
+/** Drop what a sentence puts after a link; a closing bracket only if the link did not open it. */
+export function trimLink(link: string): string {
+	const pairs: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+	let out = link;
+	while (out) {
+		const last = out[out.length - 1]!;
+		const open = pairs[last];
+		const count = (ch: string) => out.split(ch).length - 1;
+		if (/[.,;:!?'"]/.test(last) || (open !== undefined && count(last) > count(open))) out = out.slice(0, -1);
+		else break;
+	}
+	return out;
+}
+
 export interface TelegramSave {
 	kind: 'link' | 'note';
 	link: string | null;
@@ -54,9 +68,9 @@ export function classify(text: string): TelegramSave | null {
 	const trimmed = text.trim();
 	if (!trimmed) return null;
 	const match = URL_PATTERN.exec(trimmed);
-	if (match && match[0].length <= MAX_LINK_CHARS) {
-		const link = match[0];
-		return { kind: 'link', link, note: trimmed === link ? null : trimmed.slice(0, MAX_NOTE_CHARS) };
+	const link = match ? trimLink(match[0]) : '';
+	if (link && link.length <= MAX_LINK_CHARS) {
+		return { kind: 'link', link, note: match![0] === trimmed ? null : trimmed.slice(0, MAX_NOTE_CHARS) };
 	}
 	return { kind: 'note', link: null, note: trimmed.slice(0, MAX_NOTE_CHARS) };
 }

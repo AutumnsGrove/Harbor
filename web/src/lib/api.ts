@@ -337,6 +337,30 @@ export type UpdateItemInput = {
 	kind?: ItemKind;
 };
 
+/** One public door as Settings shows it. The token itself is never in a listing. */
+export type Door = {
+	id: string;
+	label: string;
+	state: 'active' | 'revoked' | 'unset';
+	lastSeenAt: string | null;
+};
+
+export type DoorsResponse = {
+	/** False when no Worker is connected, so there is nothing to manage. */
+	configured: boolean;
+	doors: Door[];
+};
+
+/**
+ * A rotation's answer. `token` is shown once and is not recoverable afterwards.
+ * `webhook` is only present for Telegram: whether the new secret reached it.
+ */
+export type RotatedDoor = {
+	id: string;
+	token: string;
+	webhook?: 'set' | 'failed' | 'skipped';
+};
+
 export const api = {
 	version: () => request<VersionResponse>('/api/version'),
 
@@ -365,6 +389,17 @@ export const api = {
 		/** The merge question lives on the server; the UI never re-implements it. */
 		lookup: (url: string) =>
 			request<LookupResponse>(`/api/items/lookup?url=${encodeURIComponent(url)}`)
+	},
+
+	doors: {
+		list: () => request<DoorsResponse>('/api/doors'),
+		/** Replaces the door's token; the old one stops working at once. */
+		rotate: (id: string) =>
+			request<RotatedDoor>(`/api/doors/${encodeURIComponent(id)}/rotate`, { method: 'POST' }),
+		revoke: (id: string) =>
+			request<{ id: string; revoked: boolean }>(`/api/doors/${encodeURIComponent(id)}/revoke`, {
+				method: 'POST'
+			}),
 	},
 
 	pending: {
