@@ -2202,3 +2202,7 @@ p.ambc {
 	padding: 0 14px;
 	font-size: var(--t-s);
 }
+
+.panel > .note + .stack {
+	margin-top: 16px;
+}
