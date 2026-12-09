@@ -17,11 +17,11 @@ Read the `review / review` row and act on the state it reports:
 | `review / review` on this head                   | What to do                                                                                                     |
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | pending                                          | **Wait. Do not push.** A push cancels it and the wait starts over.                                              |
-| skipped                                          | A draft, or a branch that is not in this repository. A draft can be marked ready; a fork is never reviewed.      |
+| skipped                                          | A draft, a branch that is not in this repository, or a bot-authored pull request: a bot trigger gets no repository secrets, so the run is skipped rather than failed. A draft can be marked ready; a fork is never reviewed. Counts as a green tick with no review — see below. |
 | a review for this head                           | Push **once**, with every finding from it. One push per finding restarts the cycle and pays for the read again.  |
 | failed, or cancelled by a push that was not yours | It will not post for this head. Say so on the thread, then push.                                               |
 | still pending, and it has no start time | The run is queued for a runner, not late. GitHub enforces the 33-minute job timeout itself, so a job that is *running* cannot sit past it — it ends cancelled or failed, which is the row above. A run with no start (`gh run view <id> --json status,startedAt`) is waiting and will start, so wait. |
 
-A green `review / review` tick means a review was posted — the job exits non-zero when it cannot post — so
-read the review rather than trusting the tick. A red check from CI is the one exception to all of the
-above: fix it and push.
+A green `review / review` tick means the job exited 0, and it also exits 0 when the run skipped — a
+bot-authored pull request, most often — so read the review rather than trusting the tick. A red check from
+CI is the one exception to all of the above: fix it and push.
