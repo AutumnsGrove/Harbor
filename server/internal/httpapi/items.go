@@ -170,17 +170,34 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 
 // createItem is the in-app save: canonicalise, merge if the URL exists, and
 // hand the row to the enrichment queue (which is the state column, not a call).
+// saveRequest is one save as the three in-app doors express it: the composer
+// and quick-save page as JSON, the Android share target as a form.
+type saveRequest struct {
+	URL       *string      `json:"url"`
+	Note      string       `json:"note"`
+	Title     string       `json:"title"`
+	ReadLater bool         `json:"readLater"`
+	Source    model.Source `json:"source"`
+}
+
 func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		URL       *string      `json:"url"`
-		Note      string       `json:"note"`
-		Title     string       `json:"title"`
-		ReadLater bool         `json:"readLater"`
-		Source    model.Source `json:"source"`
+	if isFormPost(r) {
+		s.shareTarget(w, r)
+		return
 	}
+	var req saveRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	response, ok := s.persist(w, r, req)
+	if ok {
+		writeJSON(w, http.StatusCreated, response)
+	}
+}
+
+// persist canonicalises, merges if the URL exists and hands the row to the
+// enrichment queue. It writes the error response itself and reports ok=false.
+func (s *Server) persist(w http.ResponseWriter, r *http.Request, req saveRequest) (saveResponse, bool) {
 
 	source := req.Source
 	if source == "" {
@@ -192,7 +209,7 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 		// Telegram, shortcut and import saves come through their own paths and
 		// must not be claimable by a request from the app.
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("source %q cannot save through this route", source))
-		return
+		return saveResponse{}, false
 	}
 
 	in := store.ItemInput{
@@ -209,7 +226,7 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 		canonical, err := canon.CanonicalURL(raw)
 		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
-			return
+			return saveResponse{}, false
 		}
 		in.URL = &canonical
 		in.URLOriginal = raw
@@ -219,7 +236,7 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if strings.TrimSpace(req.Note) == "" {
 		writeError(w, http.StatusBadRequest, "a save needs a url or a note")
-		return
+		return saveResponse{}, false
 	} else {
 		in.Kind = model.KindNote
 	}
@@ -228,9 +245,9 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("saving an item", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not save the item")
-		return
+		return saveResponse{}, false
 	}
-	writeJSON(w, http.StatusCreated, saveResponse{Item: s.detail(r, item), Merged: merged})
+	return saveResponse{Item: s.detail(r, item), Merged: merged}, true
 }
 
 func (s *Server) listItems(w http.ResponseWriter, r *http.Request) {
