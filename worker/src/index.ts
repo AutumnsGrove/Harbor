@@ -14,6 +14,7 @@ import {
 	contentAllowed,
 } from './constants';
 import { doorLimit, doorLimitKey, pruneDoorLimits } from './limits';
+import { handleWebhook } from './telegram';
 import { ChecksumMismatch, putMirror, validMirrorKey } from './mirror';
 import { bucketFor, presign, presignConfigured, presignKeyScope } from './presign';
 import {
@@ -434,6 +435,12 @@ route('GET', '/presign', 'potato', async (c) => {
 });
 
 // ── no read path, and no surprises ──────────────────────────────────────────
+
+// Telegram authenticates itself: a secret header checked against the telegram
+// token row, then the owner id. Neither is a bearer, so the scope is 'none'.
+route('POST', '/telegram/webhook', 'none', (c) =>
+	handleWebhook(c.env, c.req.raw, nowSeconds(), (p) => c.executionCtx.waitUntil(p)),
+);
 
 route('GET', '/healthz', 'none', (c) => {
 	// Static, no D1 read, no blocking call: this is what the potato and a probe check.

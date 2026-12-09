@@ -177,6 +177,7 @@ export async function resetAll(e: Env = env as unknown as Env): Promise<void> {
 		e.DB.prepare('DELETE FROM blobs'),
 		e.DB.prepare('DELETE FROM jobs'),
 		e.DB.prepare('DELETE FROM tokens'),
+		e.DB.prepare('DELETE FROM telegram_updates'),
 	]);
 	let cursor: string | undefined;
 	do {
