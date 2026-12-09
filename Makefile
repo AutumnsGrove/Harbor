@@ -13,7 +13,7 @@ BIN     := bin/harbor
 VERSION ?= r$(shell git rev-list --count HEAD 2>/dev/null || echo 0).$(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X $(MODULE)/server/internal/build.version=$(VERSION)
 
-.PHONY: version web build dev test fuzz fmt-check vet web-check web-e2e worker-check rsync-check watcher-check packaging docker docker-run docker-check deploy check clean drill enrich-score enrich-record
+.PHONY: version web build dev test fuzz fmt-check vet lint web-check web-e2e worker-check rsync-check watcher-check packaging docker docker-run docker-check deploy check clean drill enrich-score enrich-record
 
 version:
 	@echo $(VERSION)
@@ -77,6 +77,12 @@ fmt-check:
 
 vet:
 	$(GO) vet ./...
+
+# The wider house lint set (.golangci.yml). Not part of `check` yet: it reports
+# findings in code that predates the config, and joins `check` and ci.yml once
+# that baseline is burned down (docs/CI.md §6).
+lint:
+	golangci-lint run ./...
 
 web-check:
 	cd web && $(PNPM) check && $(PNPM) test

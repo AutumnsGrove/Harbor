@@ -158,6 +158,30 @@ else
 	fail "the publish job does not need:$missing"
 fi
 
+# ── every direct dependency has a row in STACK.md ───────────────────────────
+# `go list -m` marks indirect modules itself, so this reads what the toolchain
+# says is direct rather than parsing go.mod. A module is named in backticks in
+# its row. The list is captured first: a failure inside a process substitution
+# never reaches `set -e`, so a broken toolchain would read as "all documented".
+expect
+if ! deps=$("${GO:-go}" list -m -f '{{if not (or .Indirect .Main)}}{{.Path}}{{end}}' all); then
+	fail "go list -m all failed, cannot check STACK.md rows"
+elif [ -z "$deps" ]; then
+	fail "go list -m all returned no direct modules, cannot check STACK.md rows"
+else
+	undocumented=""
+	for mod in $deps; do
+		if ! grep -qF -- "\`${mod}\`" STACK.md && ! grep -qF -- "\`${mod%/v[0-9]*}\`" STACK.md; then
+			undocumented="$undocumented $mod"
+		fi
+	done
+	if [ -z "$undocumented" ]; then
+		pass "every direct Go dependency has a STACK.md row"
+	else
+		fail "no STACK.md row for:$undocumented"
+	fi
+fi
+
 # ── the built frontend has no off-host addresses ────────────────────────────
 # Warbler's rule, kept: nothing in the shell may fetch from another origin. The
 # check is on HTML/CSS references, not on URLs inside error strings.
