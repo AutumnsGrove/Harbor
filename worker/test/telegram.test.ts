@@ -218,3 +218,17 @@ describe('telegram webhook: links in prose', () => {
 		]);
 	});
 });
+
+describe('telegram webhook: a bare paste stays bare', () => {
+	it('adds no note to a message that is only a link, with or without trailing punctuation', async () => {
+		await hook(textUpdate(1, 'https://example.com/a'));
+		await hook(textUpdate(2, 'https://example.com/b.'));
+		await hook(textUpdate(3, 'https://example.com/c) '));
+		const { results } = await env.DB.prepare('SELECT link, note FROM jobs ORDER BY created_at, rowid').all<{ link: string; note: string | null }>();
+		expect(results).toEqual([
+			{ link: 'https://example.com/a', note: null },
+			{ link: 'https://example.com/b', note: null },
+			{ link: 'https://example.com/c', note: null },
+		]);
+	});
+});

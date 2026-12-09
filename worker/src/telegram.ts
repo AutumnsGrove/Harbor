@@ -70,7 +70,7 @@ export function classify(text: string): TelegramSave | null {
 	const match = URL_PATTERN.exec(trimmed);
 	const link = match ? trimLink(match[0]) : '';
 	if (link && link.length <= MAX_LINK_CHARS) {
-		return { kind: 'link', link, note: trimmed === link ? null : trimmed.slice(0, MAX_NOTE_CHARS) };
+		return { kind: 'link', link, note: match![0] === trimmed ? null : trimmed.slice(0, MAX_NOTE_CHARS) };
 	}
 	return { kind: 'note', link: null, note: trimmed.slice(0, MAX_NOTE_CHARS) };
 }
