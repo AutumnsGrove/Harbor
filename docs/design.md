@@ -1240,6 +1240,10 @@ the first real import. Details, the milestone, and the cut list are in
 - Highlights anchor with a text-quote selector (quote + prefix/suffix + ordinal + text hash), not
   DOM paths, so they can re-anchor after re-extraction.
 - R2 stays private; the browser gets short-lived presigned URLs.
+- The Go module path stays `github.com/AutumnsGrove/Harbor` (2026-12-09, #109). The house sheet gives
+  new projects a lowercase path, but Go compares module paths case-sensitively, so renaming rewrites
+  every import in the tree and the build's `-X` ldflag for no change in behaviour, and nothing imports
+  Harbor as a library. Revisit only if that stops being true. The image name is already lowercase.
 
 ### Still open
 
