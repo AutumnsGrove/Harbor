@@ -12,7 +12,7 @@ export default defineConfig(async () => {
 		plugins: [
 			cloudflareTest({
 				wrangler: { configPath: './wrangler.toml' },
-				miniflare: { bindings: { TEST_MIGRATIONS: migrations, VERSION: 'test', DOOR_LIMIT_MAX: '100000', ORPHAN_AGE_SECONDS: '1' } },
+				miniflare: { bindings: { TEST_MIGRATIONS: migrations, VERSION: 'test', TELEGRAM_OWNER_ID: '4242', TELEGRAM_BOT_TOKEN: 'bot-token-for-tests', DOOR_LIMIT_MAX: '100000', ORPHAN_AGE_SECONDS: '1' } },
 			}),
 		],
 		test: {

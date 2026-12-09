@@ -102,11 +102,11 @@ docs/shortcut.md             step-by-step Shortcut recipe with the exact field m
 - [ ] Bot creation documented (BotFather), token into `.dev.vars`/Worker secret, `TELEGRAM_OWNER_ID`
       set (find it once with the bot's `/start` echo in a dev run, then remove the echo), webhook set
       to the Worker URL with a secret; `docs/doors.md` records the setup steps.
-- [ ] Worker: Telegram webhook, `/admin/tokens`, and a new migration adding `telegram_updates`
+- [x] Worker: Telegram webhook, `/admin/tokens`, and a new migration adding `telegram_updates`
       (unique `update_id`) — numbered in merge order, not reserved. The potato's claim sends
       `kinds=link,note` until phase 6.
-- [ ] Webhook route + secret check + dedupe table + album assembly + reply on error.
-- [ ] `/upload` path for Telegram documents and photos, reusing the phase 1 streaming route.
+- [x] Webhook route + secret check + dedupe table + album assembly + reply on error.
+- [x] Telegram documents and photos go straight to R2 from the webhook (`telegram-media.ts`), not through `/upload`: the Worker already holds the bytes, so a second HTTP hop would only add a failure mode.
 - [ ] Settings → Sources: `telegram` (its row holds the hash of the webhook secret, so revoking it
       disables the webhook) and `shortcut`; rotate and revoke through the Worker's `/admin/tokens`
       with a confirmation dialog; plaintext shown exactly once. There is no `quick` token.
@@ -158,6 +158,13 @@ Demo, on real devices — this phase cannot be signed off from a terminal:
   which is exactly why the Shortcut exists. Document it so the missing feature doesn't look like a bug.
 
 ## Build-time decisions to record
+
+_Settled while building the Worker side:_
+- Dedupe: the `telegram_updates` table, inserted in the same batch as the job so a failed insert is retried, not swallowed.
+- Album wait window: 10 s (`ALBUM_HOLD_SECONDS`), enforced in the claim query. An album's job id is derived from `<chat_id>:<media_group_id>`, so concurrent updates need no coordination.
+- Downloads are buffered (20 MB ceiling), not streamed: R2 needs a known length and the size that counts is what arrived.
+- No reply with the AI title: one "saved" per job, nothing after.
+- No `/start` owner-id echo: the owner check runs first, so the echo could only work while the owner is unset. Find the id with `getUpdates`.
 
 - Dedupe store: `telegram_updates` table vs last-id column (recommend the table).
 - Album wait window (recommend 10 s) and where it is enforced.

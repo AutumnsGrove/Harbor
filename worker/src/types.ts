@@ -30,6 +30,10 @@ declare global {
 			R2_ACCOUNT_ID?: string;
 			R2_ACCESS_KEY_ID?: string;
 			R2_SECRET_ACCESS_KEY?: string;
+			/** The one Telegram user the bot answers; unset means it answers nobody. */
+			TELEGRAM_OWNER_ID?: string;
+			/** Bot API token, used only to send the one-line "saved" reply. */
+			TELEGRAM_BOT_TOKEN?: string;
 		}
 	}
 }
