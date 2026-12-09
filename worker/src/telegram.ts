@@ -1,5 +1,7 @@
 import { constantTimeEqual, sha256Hex } from './auth';
 import { MAX_LINK_CHARS, MAX_NOTE_CHARS, MAX_SAVE_BODY_BYTES } from './constants';
+import { handleMedia, isMedia } from './telegram-media';
+import { reply } from './telegram-api';
 import type { Env } from './types';
 
 // The Telegram door. design.md §4 and docs/plans/04-doors.md are the source for
@@ -67,16 +69,6 @@ async function readBody(req: Request): Promise<{ text: string } | { response: Re
 	return { text };
 }
 
-/** Best-effort: the reply is feedback on the gesture, never a reason to lose the save. */
-function reply(env: Env, chatId: number, text: string): Promise<unknown> {
-	if (!env.TELEGRAM_BOT_TOKEN) return Promise.resolve();
-	return fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ chat_id: chatId, text }),
-	}).catch(() => undefined);
-}
-
 export async function handleWebhook(
 	env: Env,
 	req: Request,
@@ -104,11 +96,26 @@ export async function handleWebhook(
 	const owner = Number(env.TELEGRAM_OWNER_ID ?? Number.NaN);
 	if (!Number.isSafeInteger(owner) || from.id !== owner) return ok();
 
+	const updateId = update.update_id;
+
+	// Last seen is how Settings notices a door that silently broke. Written only
+	// once the sender is confirmed, so strangers never cause it.
+	waitUntil(
+		env.DB.prepare("UPDATE tokens SET last_seen_at = ? WHERE id = 'telegram'")
+			.bind(now)
+			.run()
+			.catch(() => undefined),
+	);
+
+	if (isMedia(message)) {
+		await handleMedia(env, { message, chatId: chat.id, messageId: message.message_id, updateId, now, waitUntil });
+		return ok();
+	}
+
 	if (typeof message.text !== 'string') return ok();
 	const save = classify(message.text);
 	if (!save) return ok();
 
-	const updateId = update.update_id;
 	const jobId = crypto.randomUUID();
 	const payload = JSON.stringify({ chat_id: chat.id, message_id: message.message_id, update_id: updateId });
 	try {
@@ -129,14 +136,6 @@ export async function handleWebhook(
 		throw err;
 	}
 
-	// Last seen is how Settings notices a door that silently broke. Written only
-	// once the sender is confirmed, so strangers never cause it.
-	waitUntil(
-		env.DB.prepare("UPDATE tokens SET last_seen_at = ? WHERE id = 'telegram'")
-			.bind(now)
-			.run()
-			.catch(() => undefined),
-	);
 	waitUntil(reply(env, chat.id, 'saved'));
 	return ok();
 }
