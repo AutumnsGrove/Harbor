@@ -199,6 +199,7 @@
 <div class="settings">
 	<nav class="snav" aria-label="Settings sections">
 		<a href="#deployment">Deployment</a>
+		<a href="#sources">Sources</a>
 		<a href="#import">Import</a>
 		<a href="#ai-usage">AI usage</a>
 		<a href="#recently-deleted">Recently deleted</a>
@@ -274,6 +275,19 @@
 					{/if}
 				</dd>
 			</dl>
+		</section>
+
+		<section class="sset" id="sources">
+			<div class="row wrap">
+				<div class="grow">
+					<h2 class="h2">Sources and tokens</h2>
+					<p class="note">
+						Telegram and the iOS Shortcut each have their own token. Rotate or revoke one without touching
+						the other.
+					</p>
+				</div>
+				<a class="btn" href="/settings/doors">Open <Icon name="arrow-right" size={15} /></a>
+			</div>
 		</section>
 
 		<section class="sset" id="import">

@@ -2125,3 +2125,80 @@ p.ambc {
 	border-top: 1px solid rgba(242, 184, 102, 0.18);
 	color: var(--ink);
 }
+
+/* ── quick-save page ────────────────────────────────────────────────────────── */
+
+.quick {
+	display: grid;
+	gap: 20px;
+	max-width: 560px;
+	margin: 0 auto;
+	padding-top: 12px;
+}
+
+.quick-form {
+	display: grid;
+	gap: 14px;
+}
+
+.quick-go {
+	width: 100%;
+	height: 48px;
+	justify-content: center;
+}
+
+.quick-saved {
+	display: grid;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.quick-saved li {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 0;
+	border-top: 1px solid var(--line);
+	color: var(--mute);
+}
+
+.quick-saved li:first-child {
+	border-top: 0;
+}
+
+.quick-saved .grow {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ── sources and tokens ─────────────────────────────────────────────────────── */
+
+.door-foot {
+	margin-top: 16px;
+}
+
+.tokenbox {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-top: 14px;
+	padding: 10px 12px 10px 16px;
+	border-radius: var(--r-m);
+	background: var(--surf);
+}
+
+.tokenbox .code {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	user-select: all;
+}
+
+.btn.sm {
+	height: 34px;
+	padding: 0 14px;
+	font-size: var(--t-s);
+}

@@ -163,3 +163,42 @@ describe('the API client', () => {
 		expect(init.method).toBe('POST');
 	});
 });
+
+describe('the doors API', () => {
+	it('lists doors without ever asking for a secret', async () => {
+		const fetch = vi.fn(async () => respond({ configured: true, doors: [{ id: 'shortcut', label: 'iOS Shortcut', state: 'active', lastSeenAt: null }] }));
+		vi.stubGlobal('fetch', fetch);
+
+		const answer = await api.doors.list();
+
+		expect(answer.doors[0]?.state).toBe('active');
+		expect(fetch).toHaveBeenCalledWith('/api/doors', expect.anything());
+		expect(Object.keys(answer.doors[0] ?? {})).not.toContain('token');
+	});
+
+	it('posts a rotation and a revocation to the door by name', async () => {
+		const fetch = vi.fn(async (path: string) =>
+			respond(path.endsWith('/rotate') ? { id: 'telegram', token: 'secret', webhook: 'set' } : { id: 'telegram', revoked: true })
+		);
+		vi.stubGlobal('fetch', fetch);
+
+		await expect(api.doors.rotate('telegram')).resolves.toEqual({ id: 'telegram', token: 'secret', webhook: 'set' });
+		await api.doors.revoke('telegram');
+
+		const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+		expect(calls.map(([path, init]) => `${init.method} ${path}`)).toEqual([
+			'POST /api/doors/telegram/rotate',
+			'POST /api/doors/telegram/revoke'
+		]);
+	});
+
+	it('sends a quick save with its own source', async () => {
+		const fetch = vi.fn(async () => respond({ item: { id: 'i1' }, merged: false }, { status: 201 }));
+		vi.stubGlobal('fetch', fetch);
+
+		await api.items.create({ url: 'https://example.com', source: 'quick' });
+
+		const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+		expect(JSON.parse(String(calls[0]?.[1].body))).toMatchObject({ source: 'quick' });
+	});
+});
