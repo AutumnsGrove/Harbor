@@ -349,7 +349,7 @@ route is a 403 with no side effects.
 | `DELETE /objects` | potato | 9 | purge: delete R2 keys for hard-deleted items |
 | `POST /render` | potato | 11 | render HTML / screenshot / PDF for a URL into R2 |
 | `PUT /backups/<name>` (+ list, delete) | potato | 12 | nightly snapshot upload, retention |
-| `GET/POST /admin/tokens…` | potato | 4 | list (no secrets), rotate, revoke door tokens; last-seen per door |
+| `GET/POST /admin/tokens…` | potato | 4 | list (no secrets), rotate, revoke door tokens; last-seen per door. Rotating `telegram` also re-points the webhook at the new secret |
 
 Cron triggers (Worker): lease reclaim every 5 min, daily orphan sweep. Public read surface: none.
 

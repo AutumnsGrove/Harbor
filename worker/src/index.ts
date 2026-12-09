@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
+import { DOORS, isDoor, listTokens, pointWebhook, revoke, rotate } from './admin';
 import { authenticate } from './auth';
 import {
 	BACKUP_LIMIT_BYTES,
@@ -324,6 +325,28 @@ route('POST', '/jobs/:id/failed', 'potato', async (c) => {
 	const result = await markFailed(c.env, nowSeconds(), c.req.param('id') ?? '', error);
 	if (result === 'missing') return json({ error: 'no such job' }, 404);
 	return json({ status: 'ok' });
+});
+
+// ── door tokens (potato credential only) ────────────────────────────────────
+// Settings → Doors goes through these. A door token on any of them is a 403, and
+// no response ever carries a hash; a rotated token's plaintext is returned once.
+
+route('GET', '/admin/tokens', 'potato', async (c) => json({ tokens: await listTokens(c.env) }));
+
+route('POST', '/admin/tokens/:id/rotate', 'potato', async (c) => {
+	const id = c.req.param('id') ?? '';
+	if (!isDoor(id)) return json({ error: 'no such door', doors: DOORS }, 404);
+	const token = await rotate(c.env, id, nowSeconds());
+	// The telegram token is the webhook secret, so the new one has to reach Telegram.
+	const webhook = id === 'telegram' ? await pointWebhook(c.env, new URL(c.req.url).origin, token) : undefined;
+	return json({ id, token, ...(webhook ? { webhook } : {}) });
+});
+
+route('POST', '/admin/tokens/:id/revoke', 'potato', async (c) => {
+	const id = c.req.param('id') ?? '';
+	if (!isDoor(id)) return json({ error: 'no such door', doors: DOORS }, 404);
+	if (!(await revoke(c.env, id, nowSeconds()))) return json({ error: 'no such door', doors: DOORS }, 404);
+	return json({ id, revoked: true });
 });
 
 // ── backups ─────────────────────────────────────────────────────────────────
