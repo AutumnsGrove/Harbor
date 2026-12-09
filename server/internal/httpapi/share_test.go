@@ -158,3 +158,39 @@ func TestJSONSavesAreUnaffectedByTheFormPath(t *testing.T) {
 		t.Errorf("source = %q, want quick", saved.Item.Source)
 	}
 }
+
+func TestTrimLinkDropsWhatTheSentenceAddsAndNoMore(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://example.com/a":                         "https://example.com/a",
+		"https://example.com/a.":                        "https://example.com/a",
+		"https://example.com/a.,":                       "https://example.com/a",
+		"https://example.com/a?x=1!":                    "https://example.com/a?x=1",
+		"https://example.com/a)":                        "https://example.com/a",
+		"https://example.com/a]":                        "https://example.com/a",
+		"https://en.wikipedia.org/wiki/Go_(language)":   "https://en.wikipedia.org/wiki/Go_(language)",
+		"https://en.wikipedia.org/wiki/Go_(language)).": "https://en.wikipedia.org/wiki/Go_(language)",
+		"https://example.com/a'":                        "https://example.com/a",
+		"https://example.com/path/":                     "https://example.com/path/",
+	} {
+		if got := trimLink(in); got != want {
+			t.Errorf("trimLink(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestShareTargetSavesALinkWithoutItsSentencePunctuation(t *testing.T) {
+	for text, want := range map[string]string{
+		"Read this https://example.com/a., it is good": "https://example.com/a",
+		"see (https://example.com/b).":                 "https://example.com/b",
+		"https://example.com/c!":                       "https://example.com/c",
+	} {
+		h, library := itemsHandler(t)
+		if rec := formPost(h, "urlencoded", map[string]string{"text": text}, nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("%q: status %d", text, rec.Code)
+		}
+		got := savedItems(t, library)[0]
+		if got.URL == nil || *got.URL != want {
+			t.Errorf("%q saved url %v, want %q", text, got.URL, want)
+		}
+	}
+}

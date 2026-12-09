@@ -15,6 +15,7 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
 	"time"
 
@@ -45,6 +46,13 @@ const (
 	// repository (design.md §3).
 	latestImage = "latest"
 )
+
+func init() {
+	// Go's table has no .webmanifest and the image has no /etc/mime.types, so the
+	// manifest would be sniffed as text/plain and browsers would ignore it: no
+	// install prompt, no icons, no share target.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
 
 // Server holds everything a handler needs. It deliberately holds no database:
 // phase 0's endpoints must answer with the store absent, closed or corrupt,
@@ -168,7 +176,7 @@ func (s *Server) Handler() http.Handler {
 // tests hand it a handler they need to drive through the real stack (a panic,
 // say) without rebuilding the order and letting the copy drift.
 func (s *Server) chain(next http.Handler) http.Handler {
-	return s.recover(s.requestID(s.logging(s.securityHeaders(s.compress(s.hostCheck(s.identityLock(next)))))))
+	return s.recover(s.requestID(s.logging(s.securityHeaders(s.compress(s.hostCheck(s.identityLock(s.sameSite(next))))))))
 }
 
 // only enforces the method itself instead of letting ServeMux answer 405 in

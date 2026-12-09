@@ -204,3 +204,17 @@ describe('telegram webhook: whatever Telegram sends', () => {
 		);
 	});
 });
+
+describe('telegram webhook: links in prose', () => {
+	it('saves the link without the punctuation the sentence put after it', async () => {
+		await hook(textUpdate(1, 'read this https://example.com/a., it is good'));
+		await hook(textUpdate(2, 'see (https://example.com/b).'));
+		await hook(textUpdate(3, 'https://en.wikipedia.org/wiki/Go_(language)'));
+		const { results } = await env.DB.prepare('SELECT link FROM jobs ORDER BY created_at, rowid').all<{ link: string }>();
+		expect(results.map((r) => r.link)).toEqual([
+			'https://example.com/a',
+			'https://example.com/b',
+			'https://en.wikipedia.org/wiki/Go_(language)',
+		]);
+	});
+});

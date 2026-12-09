@@ -190,3 +190,58 @@ func TestDoorsNeedTheTailnetIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestCrossSiteRequestsCannotChangeADoor(t *testing.T) {
+	src := &fakeDoors{rotated: workerclient.Rotated{ID: "shortcut", Token: "x"}}
+	h := doorsHandler(t, src, nil)
+	for _, action := range []string{"revoke", "rotate"} {
+		rec := request(h, http.MethodPost, "/api/doors/shortcut/"+action, map[string]string{
+			identityHeader: "autumn@grove.place", "Sec-Fetch-Site": "cross-site",
+		})
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("cross-site %s = %d, want 403", action, rec.Code)
+		}
+	}
+	if len(src.calls) != 0 {
+		t.Errorf("the Worker was called: %v", src.calls)
+	}
+	// The frontend's own requests still work.
+	for _, site := range []string{"same-origin", "none", ""} {
+		rec := request(h, http.MethodPost, "/api/doors/shortcut/revoke", map[string]string{
+			identityHeader: "autumn@grove.place", "Sec-Fetch-Site": site,
+		})
+		if rec.Code != http.StatusOK {
+			t.Errorf("Sec-Fetch-Site %q = %d, want 200", site, rec.Code)
+		}
+	}
+}
+
+func TestCrossSiteGuardCoversEveryStateChangingAPIRoute(t *testing.T) {
+	h := handlerFor(t, testConfig(t))
+	headers := map[string]string{identityHeader: "autumn@grove.place", "Sec-Fetch-Site": "cross-site"}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/api/update/start"},
+		{http.MethodPost, "/api/update/check"},
+		{http.MethodPost, "/api/import/cancel"},
+		{http.MethodPost, "/api/items"},
+		{http.MethodDelete, "/api/items/x"},
+	} {
+		if rec := request(h, tc.method, tc.path, headers); rec.Code != http.StatusForbidden {
+			t.Errorf("cross-site %s %s = %d, want 403", tc.method, tc.path, rec.Code)
+		}
+	}
+	// Reading is not state-changing, and the guard does not touch the shell.
+	if rec := request(h, http.MethodGet, "/api/version", headers); rec.Code != http.StatusOK {
+		t.Errorf("cross-site GET /api/version = %d, want 200", rec.Code)
+	}
+}
+
+func TestTheManifestIsServedAsAManifest(t *testing.T) {
+	rec := authed(handlerFor(t, testConfig(t)), http.MethodGet, "/manifest.webmanifest")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/manifest+json") {
+		t.Errorf("Content-Type = %q, browsers ignore a manifest that is not application/manifest+json", got)
+	}
+}

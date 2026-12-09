@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { classifyQuick } from './quick';
+import { classifyQuick, trimLink } from './quick';
 
 describe('classifyQuick', () => {
 	it('is nothing for an empty field', () => {
@@ -27,5 +27,19 @@ describe('classifyQuick', () => {
 		expect(classifyQuick('move media off the SD card')).toEqual({ note: 'move media off the SD card' });
 		expect(classifyQuick('v1.2 is out')).toEqual({ note: 'v1.2 is out' });
 		expect(classifyQuick('milk')).toEqual({ note: 'milk' });
+	});
+});
+
+describe('links inside a sentence', () => {
+	it('lose the punctuation the sentence put after them', () => {
+		expect(classifyQuick('Read this https://example.com/a., it is good')?.url).toBe('https://example.com/a');
+		expect(classifyQuick('see (https://example.com/b).')?.url).toBe('https://example.com/b');
+		expect(classifyQuick('https://example.com/c!')).toEqual({ url: 'https://example.com/c' });
+	});
+
+	it('keep a bracket that belongs to the address', () => {
+		expect(trimLink('https://en.wikipedia.org/wiki/Go_(language)')).toBe('https://en.wikipedia.org/wiki/Go_(language)');
+		expect(trimLink('https://en.wikipedia.org/wiki/Go_(language)).')).toBe('https://en.wikipedia.org/wiki/Go_(language)');
+		expect(trimLink('https://example.com/path/')).toBe('https://example.com/path/');
 	});
 });

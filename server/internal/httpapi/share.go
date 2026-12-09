@@ -20,6 +20,25 @@ import (
 // `text` with the link inside it.
 var shareURL = regexp.MustCompile(`https?://[^\s<>"']+`)
 
+// trimLink drops what a sentence puts after a link: closing punctuation, and a
+// closing bracket only when the link did not open it. `see (https://x.com/a).`
+// is https://x.com/a, while a Wikipedia address keeps its own parenthesis.
+func trimLink(link string) string {
+	for link != "" {
+		last := link[len(link)-1]
+		switch {
+		case strings.IndexByte(".,;:!?'\"", last) >= 0:
+		case last == ')' && strings.Count(link, ")") > strings.Count(link, "("):
+		case last == ']' && strings.Count(link, "]") > strings.Count(link, "["):
+		case last == '}' && strings.Count(link, "}") > strings.Count(link, "{"):
+		default:
+			return link
+		}
+		link = link[:len(link)-1]
+	}
+	return link
+}
+
 func isFormPost(r *http.Request) bool {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	return err == nil && (media == "multipart/form-data" || media == "application/x-www-form-urlencoded")
@@ -29,13 +48,6 @@ func isFormPost(r *http.Request) bool {
 // where the pending card is. A failure is a visible JSON error page rather than
 // a redirect: a share that fails silently is the thing that kills trust.
 func (s *Server) shareTarget(w http.ResponseWriter, r *http.Request) {
-	// A page on another site can submit a form here from the tailnet user's
-	// browser. Same-origin and user-initiated navigations are fine; cross-site is not.
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		writeError(w, http.StatusForbidden, "cross-site form posts are not accepted")
-		return
-	}
-
 	r.Body = http.MaxBytesReader(w, r.Body, maxItemBodyBytes)
 	// ParseMultipartForm parses a urlencoded body too and then reports
 	// ErrNotMultipart, which is not a failure here.
@@ -48,17 +60,17 @@ func (s *Server) shareTarget(w http.ResponseWriter, r *http.Request) {
 	text := strings.TrimSpace(r.Form.Get("text"))
 	title := strings.TrimSpace(r.Form.Get("title"))
 	if link == "" {
-		link = shareURL.FindString(text)
+		link = trimLink(shareURL.FindString(text))
 	}
 	if link == "" {
-		link = shareURL.FindString(title)
+		link = trimLink(shareURL.FindString(title))
 	}
 
 	req := saveRequest{Title: title, Note: text, Source: model.SourceShare}
 	if link != "" {
 		req.URL = &link
 		// A note that is only the link adds nothing.
-		if text == link {
+		if text == link || shareURL.FindString(text) == text {
 			req.Note = ""
 		}
 		// Some senders repeat the link as the title; the page's own title is better.
