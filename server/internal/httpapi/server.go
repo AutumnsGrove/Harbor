@@ -72,6 +72,10 @@ type Server struct {
 	// empty list, which is true: there is no queue to show.
 	pending PendingSource
 
+	// doors is nil when no Worker is configured: there are no public doors to
+	// manage, and Settings says so.
+	doors DoorSource
+
 	// imports owns the one import the process is running (Settings → Import).
 	imports *importManager
 
@@ -144,6 +148,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/items", s.items)
 	mux.HandleFunc("/api/items/lookup", s.only(http.MethodGet, s.lookupItem))
 	mux.HandleFunc("/api/items/", s.itemByPath)
+	mux.HandleFunc("/api/doors", s.only(http.MethodGet, s.listDoors))
+	mux.HandleFunc("/api/doors/", s.doorByPath)
 	mux.HandleFunc("/api/pending", s.only(http.MethodGet, s.pendingJobs))
 	mux.HandleFunc("/api/attention", s.only(http.MethodGet, s.attention))
 	mux.HandleFunc("/api/import", s.only(http.MethodPost, s.importStart))
