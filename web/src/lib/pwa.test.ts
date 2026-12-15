@@ -4,7 +4,10 @@ import manifestText from '../../static/manifest.webmanifest?raw';
 import appHtml from '../app.html?raw';
 
 // plans/04 test 8 — the manifest is installable and carries the Android share
-// target, and nothing registers a service worker.
+// target, and nothing registers a service worker. The icon half is the house
+// rule from homelab project-start §2.16 (#114): every icon the manifest names
+// exists at the size it claims, maskable art has its own entries, and the one
+// file iOS reads for the Home Screen is linked from the head.
 
 const manifest = JSON.parse(manifestText) as {
 	name: string;
@@ -16,6 +19,23 @@ const manifest = JSON.parse(manifestText) as {
 };
 
 const staticFiles = import.meta.glob('/static/**/*', { query: '?url', import: 'default' });
+
+// The PNGs themselves, as data URLs, so the test can read each one's real size.
+const pngs = import.meta.glob('/static/*.png', {
+	query: '?inline',
+	import: 'default',
+	eager: true
+}) as Record<string, string>;
+
+// A PNG's width and height are the first two fields of its IHDR chunk:
+// big-endian, at bytes 16 and 20, straight after the signature and chunk header.
+function pngSize(src: string): string {
+	const dataUrl = pngs[`/static${src}`];
+	if (!dataUrl) throw new Error(`no such png: ${src}`);
+	const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+	const view = new DataView(bytes.buffer);
+	return `${view.getUint32(16)}x${view.getUint32(20)}`;
+}
 
 describe('the web manifest', () => {
 	it('has what an installable app needs', () => {
@@ -39,6 +59,18 @@ describe('the web manifest', () => {
 		}
 	});
 
+	it('names every PNG icon at the size the file really is', () => {
+		for (const icon of manifest.icons.filter((icon) => icon.type === 'image/png')) {
+			expect(pngSize(icon.src), icon.src).toBe(icon.sizes);
+		}
+	});
+
+	it('never combines any and maskable on one entry', () => {
+		for (const icon of manifest.icons) {
+			expect(icon.purpose ?? 'any', icon.src).toMatch(/^(any|maskable)$/);
+		}
+	});
+
 	it('has a share target that posts the form to the library as multipart', () => {
 		const target = manifest.share_target;
 		expect(target.method).toBe('POST');
@@ -49,6 +81,26 @@ describe('the web manifest', () => {
 
 	it('is linked from the shell', () => {
 		expect(appHtml).toContain('manifest.webmanifest');
+	});
+
+	it('links the 180 px touch icon, the only file iOS reads for the Home Screen', () => {
+		expect(appHtml).toMatch(/<link rel="apple-touch-icon" href="%sveltekit.assets%\/apple-touch-icon.png"/);
+		expect(pngSize('/apple-touch-icon.png')).toBe('180x180');
+	});
+
+	it('has the whole house icon set, rendered from one master', () => {
+		for (const file of [
+			'favicon.svg',
+			'favicon-32.png',
+			'apple-touch-icon.png',
+			'icon-192.png',
+			'icon-512.png',
+			'maskable-192.png',
+			'maskable-512.png'
+		]) {
+			expect(Object.keys(staticFiles), file).toContain(`/static/${file}`);
+		}
+		expect(pngSize('/favicon-32.png')).toBe('32x32');
 	});
 });
 
