@@ -900,10 +900,12 @@ pattern with a floating glass bar.
 - **App icon** (2026-12-15, #114): the harbor at dusk seen from across the water: three rows of docks
   stepping toward you, one boat tied up alongside the middle row, and the lamp at the end of the nearest
   dock with its light on the water. One master, `design/icon/harbor.svg`, flat fills only (the sky is
-  bands, every glow is stacked translucent shapes, never a gradient), rendered by
-  `homelab/scripts/make_icons.sh design/icon/harbor.svg web/static` and committed; it is also the
-  favicon. The lamp, boat and docks sit inside the 80% circle, so the master is its own maskable art.
-  Meridian's icon is this same harbor from straight above, in the same palette.
+  bands, every glow is stacked translucent shapes, never a gradient); it is also the favicon. Full-bleed,
+  the near dock reaches past the 80% circle a launcher may crop to, so the maskable set comes from
+  `design/icon/harbor-maskable.svg`: the same file framed tighter, only the transform on `#frame`
+  changed, which `pwa.test.ts` holds to. Render with `homelab/scripts/make_icons.sh
+  design/icon/harbor.svg web/static design/icon/harbor-maskable.svg` and commit the output. Meridian's
+  icon is this same harbor from straight above, in Meridian's own colours.
 - **Depth is allowed, borders still are not.** Cards and covers carry a tinted shadow (`--lift`) and lift
   on hover; cover-less cards get a light that falls differently per item. Headings run 700 at 48 px with
   -0.04em tracking so hierarchy comes from weight and scale, not colour.

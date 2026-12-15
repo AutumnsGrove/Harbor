@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import manifestText from '../../static/manifest.webmanifest?raw';
 import appHtml from '../app.html?raw';
+import masterSvg from '../../../design/icon/harbor.svg?raw';
+import maskableSvg from '../../../design/icon/harbor-maskable.svg?raw';
 
 // plans/04 test 8 — the manifest is installable and carries the Android share
 // target, and nothing registers a service worker. The icon half is the house
@@ -86,6 +88,14 @@ describe('the web manifest', () => {
 	it('links the 180 px touch icon, the only file iOS reads for the Home Screen', () => {
 		expect(appHtml).toMatch(/<link rel="apple-touch-icon" href="%sveltekit.assets%\/apple-touch-icon.png"/);
 		expect(pngSize('/apple-touch-icon.png')).toBe('180x180');
+	});
+
+	it('has a maskable master that differs from the master only in its framing', () => {
+		// The maskable set is the same drawing framed tighter, so the docks and the lamp sit inside the
+		// central 80% circle. Anything else that differs is the two drifting apart.
+		const unframed = (svg: string) => svg.replace(/<g id="frame" transform="[^"]*">/, '<g id="frame">');
+		expect(maskableSvg).not.toBe(masterSvg);
+		expect(unframed(maskableSvg)).toBe(unframed(masterSvg));
 	});
 
 	it('has the whole house icon set, rendered from one master', () => {

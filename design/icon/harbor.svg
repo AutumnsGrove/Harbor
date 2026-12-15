@@ -4,10 +4,13 @@
     The harbor at dusk, seen from across the water and a little above it: three rows of docks stepping
     toward you, one boat tied up alongside the middle row, and the lamp at the end of the nearest dock with
     its light on the water. Flat fills only: the sky is bands, and every glow is stacked translucent shapes.
+
+    harbor-maskable.svg is this file with only the transform on #frame changed, framed so the docks, the
+    boat, the lamp and its reflection sit inside the central 80% circle. The web test holds the two equal.
   -->
   <!-- sky, in bands -->
   <rect width="512" height="512" fill="#091214"/>
-  <g transform="translate(-84 -100) scale(1.2)">
+  <g id="frame" transform="translate(-84 -100) scale(1.2)">
   <rect x="-40" y="150" width="600" height="70" fill="#0c1b1f"/>
   <rect x="-40" y="208" width="600" height="54" fill="#11262b"/>
   <g fill="#f2b866">
@@ -16,7 +19,7 @@
     <circle cx="250" cy="128" r="1.6" opacity=".4"/>
   </g>
   <!-- the far shore, with a few windows lit -->
-  <path d="M-40 262V234q60-20 122-8 64 12 128-6 76-24 148 0 58 16 114 4h40V262Z" fill="#060d0f"/>
+  <path d="M-40 262V234q60-20 122-8 64 12 128-6 76-24 148 0 58 16 114 4h100V262Z" fill="#060d0f"/>
   <g fill="#f2b866" opacity=".8">
     <rect x="64" y="244" width="4" height="4"/>
     <rect x="78" y="248" width="4" height="4"/>
@@ -24,7 +27,7 @@
     <rect x="436" y="242" width="4" height="4"/>
   </g>
   <!-- water -->
-  <rect x="-40" y="262" width="600" height="250" fill="#0d1f23"/>
+  <rect x="-40" y="262" width="600" height="340" fill="#0d1f23"/>
   <rect x="-40" y="262" width="600" height="10" fill="#12292e"/>
   <!-- the lamp's light: in the air, then on the water -->
   <g fill="#f2b866">
