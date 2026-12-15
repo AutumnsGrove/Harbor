@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512">
+  <title>Harbor</title>
+  <!--
+    The harbor at dusk, from above and to one side. The plan below is drawn once, top down, in harbor units
+    (piers run along y, the quay along x); the matrix on #view tilts it to the 2.5D angle, and each solid
+    is drawn twice, its side a few pixels lower in a darker tone. Meridian's icon is this same plan
+    without the matrix. Flat fills only: the glow is three translucent discs, not a gradient.
+  -->
+  <defs>
+    <path id="quay" d="M-80-120H180V14H-80Z"/>
+    <path id="piers" d="M0 14h8v74H0ZM30 14h8v74h-8ZM60 14h8v74h-8ZM90 14h8v74h-8Z"/>
+    <path id="hull" d="M42 28h14v26l-7 11-7-11Z"/>
+    <path id="cabin" d="M45 35h8v11h-8Z"/>
+  </defs>
+  <rect width="512" height="512" fill="#0f2327"/>
+  <g transform="matrix(2.8 .7 -.7 2.2 158 113)">
+    <g fill="#f2b866">
+      <circle cx="61" cy="82" r="44" opacity=".06"/>
+      <circle cx="61" cy="82" r="30" opacity=".08"/>
+      <circle cx="61" cy="82" r="17" opacity=".12"/>
+    </g>
+  </g>
+  <g id="view" transform="matrix(2.8 .7 -.7 2.2 158 113)">
+    <use xlink:href="#quay" fill="#050b0c" transform="translate(0 6)"/>
+    <use xlink:href="#quay" fill="#091214"/>
+    <use xlink:href="#piers" fill="#2a3e40" transform="translate(0 3.5)"/>
+    <use xlink:href="#piers" fill="#6f8783"/>
+    <use xlink:href="#hull" fill="#8aa09b" transform="translate(0 2.5)"/>
+    <use xlink:href="#hull" fill="#e8ece6"/>
+    <use xlink:href="#cabin" fill="#8aa09b" transform="translate(0 -1)"/>
+    <use xlink:href="#cabin" fill="#e8ece6" transform="translate(0 -3.5)"/>
+  </g>
+  <g fill="#f2b866">
+    <rect x="275" y="310" width="4" height="37" fill="#566d6d"/>
+    <circle cx="277" cy="307" r="9"/>
+    <rect x="255" y="370" width="44" height="4" rx="2" opacity=".55"/>
+    <rect x="263" y="384" width="28" height="4" rx="2" opacity=".4"/>
+    <rect x="270" y="398" width="14" height="4" rx="2" opacity=".28"/>
+    <circle cx="96" cy="92" r="3" opacity=".7"/>
+    <circle cx="372" cy="64" r="2.5" opacity=".5"/>
+    <circle cx="214" cy="122" r="2" opacity=".4"/>
+  </g>
+</svg>
