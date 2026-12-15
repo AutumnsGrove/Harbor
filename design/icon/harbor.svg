@@ -1,43 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>Harbor</title>
   <!--
-    The harbor at dusk, from above and to one side. The plan below is drawn once, top down, in harbor units
-    (piers run along y, the quay along x); the matrix on #view tilts it to the 2.5D angle, and each solid
-    is drawn twice, its side a few pixels lower in a darker tone. Meridian's icon is this same plan
-    without the matrix. Flat fills only: the glow is three translucent discs, not a gradient.
+    The harbor at dusk, seen from across the water and a little above it: three rows of docks stepping
+    toward you, one boat tied up alongside the middle row, and the lamp at the end of the nearest dock with
+    its light on the water. Flat fills only: the sky is bands, and every glow is stacked translucent shapes.
   -->
-  <defs>
-    <path id="quay" d="M-80-120H180V14H-80Z"/>
-    <path id="piers" d="M0 14h8v74H0ZM30 14h8v74h-8ZM60 14h8v74h-8ZM90 14h8v74h-8Z"/>
-    <path id="hull" d="M42 28h14v26l-7 11-7-11Z"/>
-    <path id="cabin" d="M45 35h8v11h-8Z"/>
-  </defs>
-  <rect width="512" height="512" fill="#0f2327"/>
-  <g transform="matrix(2.8 .7 -.7 2.2 158 113)">
-    <g fill="#f2b866">
-      <circle cx="61" cy="82" r="44" opacity=".06"/>
-      <circle cx="61" cy="82" r="30" opacity=".08"/>
-      <circle cx="61" cy="82" r="17" opacity=".12"/>
-    </g>
-  </g>
-  <g id="view" transform="matrix(2.8 .7 -.7 2.2 158 113)">
-    <use xlink:href="#quay" fill="#050b0c" transform="translate(0 6)"/>
-    <use xlink:href="#quay" fill="#091214"/>
-    <use xlink:href="#piers" fill="#2a3e40" transform="translate(0 3.5)"/>
-    <use xlink:href="#piers" fill="#6f8783"/>
-    <use xlink:href="#hull" fill="#8aa09b" transform="translate(0 2.5)"/>
-    <use xlink:href="#hull" fill="#e8ece6"/>
-    <use xlink:href="#cabin" fill="#8aa09b" transform="translate(0 -1)"/>
-    <use xlink:href="#cabin" fill="#e8ece6" transform="translate(0 -3.5)"/>
-  </g>
+  <!-- sky, in bands -->
+  <rect width="512" height="512" fill="#091214"/>
+  <g transform="translate(-84 -100) scale(1.2)">
+  <rect x="-40" y="150" width="600" height="70" fill="#0c1b1f"/>
+  <rect x="-40" y="208" width="600" height="54" fill="#11262b"/>
   <g fill="#f2b866">
-    <rect x="275" y="310" width="4" height="37" fill="#566d6d"/>
-    <circle cx="277" cy="307" r="9"/>
-    <rect x="255" y="370" width="44" height="4" rx="2" opacity=".55"/>
-    <rect x="263" y="384" width="28" height="4" rx="2" opacity=".4"/>
-    <rect x="270" y="398" width="14" height="4" rx="2" opacity=".28"/>
-    <circle cx="96" cy="92" r="3" opacity=".7"/>
-    <circle cx="372" cy="64" r="2.5" opacity=".5"/>
-    <circle cx="214" cy="122" r="2" opacity=".4"/>
+    <circle cx="92" cy="96" r="2.5" opacity=".7"/>
+    <circle cx="388" cy="70" r="2" opacity=".5"/>
+    <circle cx="250" cy="128" r="1.6" opacity=".4"/>
+  </g>
+  <!-- the far shore, with a few windows lit -->
+  <path d="M-40 262V234q60-20 122-8 64 12 128-6 76-24 148 0 58 16 114 4h40V262Z" fill="#060d0f"/>
+  <g fill="#f2b866" opacity=".8">
+    <rect x="64" y="244" width="4" height="4"/>
+    <rect x="78" y="248" width="4" height="4"/>
+    <rect x="296" y="232" width="4" height="4"/>
+    <rect x="436" y="242" width="4" height="4"/>
+  </g>
+  <!-- water -->
+  <rect x="-40" y="262" width="600" height="250" fill="#0d1f23"/>
+  <rect x="-40" y="262" width="600" height="10" fill="#12292e"/>
+  <!-- the lamp's light: in the air, then on the water -->
+  <g fill="#f2b866">
+    <circle cx="404" cy="298" r="78" opacity=".05"/>
+    <circle cx="404" cy="298" r="50" opacity=".07"/>
+    <circle cx="404" cy="298" r="28" opacity=".1"/>
+    <ellipse cx="404" cy="460" rx="104" ry="26" opacity=".06"/>
+    <ellipse cx="404" cy="460" rx="62" ry="15" opacity=".08"/>
+  </g>
+  <!-- far dock -->
+  <g fill="#2a3e40">
+    <rect x="58" y="292" width="3" height="14"/><rect x="110" y="292" width="3" height="14"/>
+    <rect x="162" y="292" width="3" height="14"/><rect x="214" y="292" width="3" height="14"/>
+    <rect x="266" y="292" width="3" height="14"/>
+  </g>
+  <rect x="40" y="288" width="236" height="3" fill="#566d6d"/>
+  <rect x="40" y="291" width="236" height="3" fill="#2a3e40"/>
+  <!-- middle dock -->
+  <g fill="#22363a">
+    <rect x="30" y="334" width="6" height="24"/><rect x="110" y="334" width="6" height="24"/>
+    <rect x="190" y="334" width="6" height="24"/><rect x="270" y="334" width="6" height="24"/>
+    <rect x="344" y="334" width="6" height="24"/>
+  </g>
+  <rect x="0" y="326" width="356" height="5" fill="#6f8783"/>
+  <rect x="0" y="331" width="356" height="5" fill="#2a3e40"/>
+  <!-- the boat, tied up alongside the middle dock -->
+  <rect x="292" y="232" width="4" height="114" fill="#8aa09b"/>
+  <path d="M206 322h66v26h-66Z" fill="#c9d1cc"/>
+  <g fill="#f2b866"><rect x="216" y="330" width="12" height="9"/><rect x="236" y="330" width="12" height="9"/></g>
+  <path d="M150 346H358L334 378H172Z" fill="#e8ece6"/>
+  <path d="M164 366H346L334 378H172Z" fill="#8aa09b"/>
+  <path d="M176 382H330L322 388H184Z" fill="#e8ece6" opacity=".12"/>
+  <!-- near dock, with the lamp at its end -->
+  <g fill="#1a2d30">
+    <rect x="20" y="404" width="10" height="44"/><rect x="140" y="404" width="10" height="44"/>
+    <rect x="260" y="404" width="10" height="44"/><rect x="380" y="404" width="10" height="44"/>
+  </g>
+  <rect x="0" y="390" width="420" height="9" fill="#8aa09b"/>
+  <rect x="0" y="399" width="420" height="9" fill="#2a3e40"/>
+  <rect x="400" y="300" width="6" height="90" fill="#566d6d"/>
+  <path d="M394 290h18l-3-8h-12Z" fill="#566d6d"/>
+  <circle cx="403" cy="298" r="10" fill="#f2b866"/>
+  <!-- the lamp's reflection -->
+  <g fill="#f2b866">
+    <rect x="378" y="430" width="52" height="4" rx="2" opacity=".6"/>
+    <rect x="386" y="446" width="36" height="4" rx="2" opacity=".45"/>
+    <rect x="392" y="462" width="24" height="4" rx="2" opacity=".32"/>
+    <rect x="397" y="478" width="14" height="4" rx="2" opacity=".2"/>
+  </g>
   </g>
 </svg>

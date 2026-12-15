@@ -897,12 +897,13 @@ pattern with a floating glass bar.
   (empty, waiting, arriving), in amber's hue so that "lit" and "waiting" read as one family.
 - **Wordmark** (2026-11-27): lowercase `harbor` in the one face, the `o` drawn as a ring around the lamp
   (`Wordmark.svelte`). Explored in `design/wordmark.html`.
-- **App icon** (2026-12-15, #114): the harbor at dusk from a 2.5D angle: four piers off a dark quay,
-  one boat docked, the lamp at a pier end and its light pooled on the water. One master,
-  `design/icon/harbor.svg`, flat fills only (the glow is stacked translucent discs, not a gradient),
-  rendered by `homelab/scripts/make_icons.sh design/icon/harbor.svg web/static` and committed; it is
-  also the favicon. Everything that matters sits inside the 80% circle, so the master is its own
-  maskable art. Meridian's icon is the same plan seen from straight above: drop the matrix on `#view`.
+- **App icon** (2026-12-15, #114): the harbor at dusk seen from across the water: three rows of docks
+  stepping toward you, one boat tied up alongside the middle row, and the lamp at the end of the nearest
+  dock with its light on the water. One master, `design/icon/harbor.svg`, flat fills only (the sky is
+  bands, every glow is stacked translucent shapes, never a gradient), rendered by
+  `homelab/scripts/make_icons.sh design/icon/harbor.svg web/static` and committed; it is also the
+  favicon. The lamp, boat and docks sit inside the 80% circle, so the master is its own maskable art.
+  Meridian's icon is this same harbor from straight above, in the same palette.
 - **Depth is allowed, borders still are not.** Cards and covers carry a tinted shadow (`--lift`) and lift
   on hover; cover-less cards get a light that falls differently per item. Headings run 700 at 48 px with
   -0.04em tracking so hierarchy comes from weight and scale, not colour.
