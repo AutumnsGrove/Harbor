@@ -896,7 +896,16 @@ pattern with a floating glass bar.
   The one exception is **the lamp** (2026-11-27): the wordmark's lit core and the few brand moments
   (empty, waiting, arriving), in amber's hue so that "lit" and "waiting" read as one family.
 - **Wordmark** (2026-11-27): lowercase `harbor` in the one face, the `o` drawn as a ring around the lamp
-  (`Wordmark.svelte`; the ring alone is the favicon). Explored in `design/wordmark.html`.
+  (`Wordmark.svelte`). Explored in `design/wordmark.html`.
+- **App icon** (2026-12-15, #114): the harbor at dusk seen from across the water: three rows of docks
+  stepping toward you, one boat tied up alongside the middle row, and the lamp at the end of the nearest
+  dock with its light on the water. One master, `design/icon/harbor.svg`, flat fills only (the sky is
+  bands, every glow is stacked translucent shapes, never a gradient); it is also the favicon. Full-bleed,
+  the near dock reaches past the 80% circle a launcher may crop to, so the maskable set comes from
+  `design/icon/harbor-maskable.svg`: the same file framed tighter, only the transform on `#frame`
+  changed, which `pwa.test.ts` holds to. Render with `homelab/scripts/make_icons.sh
+  design/icon/harbor.svg web/static design/icon/harbor-maskable.svg` and commit the output. Meridian's
+  icon is this same harbor from straight above, in Meridian's own colours.
 - **Depth is allowed, borders still are not.** Cards and covers carry a tinted shadow (`--lift`) and lift
   on hover; cover-less cards get a light that falls differently per item. Headings run 700 at 48 px with
   -0.04em tracking so hierarchy comes from weight and scale, not colour.
@@ -916,6 +925,9 @@ pattern with a floating glass bar.
 **PWA:** installable (manifest, icons, full-screen) and an Android `share_target` — which is
 tailnet-only (it posts to the potato; iOS has no `share_target`, the Shortcut covers iOS) — with
 **no service worker and no offline cache**. The tailnet is assumed up; offline reading is not a v1 promise.
+This is the house opt-out from the shell-cache rule (homelab project-start §2.16), kept on purpose:
+every answer Harbor gives needs a live round trip to the potato, and the share target posts there
+too, so a cached shell would paint a library it cannot reach.
 
 ---
 
