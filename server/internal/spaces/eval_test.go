@@ -317,18 +317,20 @@ func TestScanSimilarityFindsNeighbours(t *testing.T) {
 	defer st.Close()
 	ctx := context.Background()
 
-	mk := func(id string, vec []float32) {
+	mk := func(id, model string, vec []float32) {
 		url := "https://example.test/" + id
 		if _, err := st.CreateItem(ctx, store.ItemInput{ID: id, URL: &url, Title: id}); err != nil {
 			t.Fatalf("CreateItem %s: %v", id, err)
 		}
-		if err := st.SaveEmbedding(ctx, id, "test-model", vec, "hash-"+id); err != nil {
+		if err := st.SaveEmbedding(ctx, id, model, vec, "hash-"+id); err != nil {
 			t.Fatalf("SaveEmbedding %s: %v", id, err)
 		}
 	}
-	mk("seed", []float32{1, 0, 0})
-	mk("near", []float32{0.9, 0.1, 0})
-	mk("far", []float32{0, 0, 1})
+	mk("seed", "test-model", []float32{1, 0, 0})
+	mk("near", "test-model", []float32{0.9, 0.1, 0})
+	mk("far", "test-model", []float32{0, 0, 1})
+	// Same dimensions, different model: the vectors are not comparable.
+	mk("other-model", "other-model", []float32{1, 0, 0})
 
 	sim := ScanSimilarity{Store: st, Threshold: 0.75}
 	ids, err := sim.Neighbours(ctx, "seed")

@@ -101,10 +101,10 @@ func (s *Server) listSpaces(w http.ResponseWriter, r *http.Request) {
 		if out[i].Count != out[j].Count {
 			return out[i].Count > out[j].Count
 		}
-		if out[i].Slug != "" && out[j].Slug == "" {
-			return true
+		if !strings.EqualFold(out[i].Name, out[j].Name) {
+			return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		return out[i].ID < out[j].ID
 	})
 	writeJSON(w, http.StatusOK, spaceListResponse{Spaces: out})
 }
@@ -312,8 +312,10 @@ func (s *Server) updateSpace(w http.ResponseWriter, r *http.Request, id string) 
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such Space")
+		return
 	case errors.Is(err, store.ErrSystemSpace):
 		writeError(w, http.StatusBadRequest, "a system Space cannot be renamed or re-kinded")
+		return
 	case err != nil:
 		s.log.Error("updating a Space", "error", err, "space", id)
 		writeError(w, http.StatusBadRequest, err.Error())

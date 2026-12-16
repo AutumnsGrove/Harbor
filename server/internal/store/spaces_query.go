@@ -243,9 +243,12 @@ func (s *Store) listItemsWhere(ctx context.Context, where []string, args []any, 
 	return items, rows.Err()
 }
 
-// EmbeddingRow is one live item's vector, read for a similarity scan.
+// EmbeddingRow is one live item's vector, read for a similarity scan. Model is
+// carried because vectors from two embedding models are not comparable even
+// when their dimensions match.
 type EmbeddingRow struct {
 	ItemID string
+	Model  string
 	Vec    []float32
 }
 
@@ -254,7 +257,7 @@ type EmbeddingRow struct {
 // than another index.
 func (s *Store) AllEmbeddings(ctx context.Context) ([]EmbeddingRow, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT e.item_id, e.dims, e.vec FROM item_embeddings e
+		`SELECT e.item_id, e.model, e.dims, e.vec FROM item_embeddings e
 		 JOIN items i ON i.id = e.item_id WHERE i.deleted_at IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("reading embeddings: %w", err)
@@ -263,11 +266,12 @@ func (s *Store) AllEmbeddings(ctx context.Context) ([]EmbeddingRow, error) {
 	var out []EmbeddingRow
 	for rows.Next() {
 		var (
-			id   string
-			dims int
-			blob []byte
+			id    string
+			model string
+			dims  int
+			blob  []byte
 		)
-		if err := rows.Scan(&id, &dims, &blob); err != nil {
+		if err := rows.Scan(&id, &model, &dims, &blob); err != nil {
 			return nil, err
 		}
 		if dims <= 0 || dims*4 != len(blob) {
@@ -277,7 +281,7 @@ func (s *Store) AllEmbeddings(ctx context.Context) ([]EmbeddingRow, error) {
 		for i := range vec {
 			vec[i] = math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:]))
 		}
-		out = append(out, EmbeddingRow{ItemID: id, Vec: vec})
+		out = append(out, EmbeddingRow{ItemID: id, Model: model, Vec: vec})
 	}
 	return out, rows.Err()
 }

@@ -37,10 +37,14 @@ func (s ScanSimilarity) Neighbours(ctx context.Context, itemID string) ([]string
 	if err != nil {
 		return nil, err
 	}
-	var source []float32
+	var (
+		source      []float32
+		sourceModel string
+	)
 	for _, row := range rows {
 		if row.ItemID == itemID {
 			source = row.Vec
+			sourceModel = row.Model
 			break
 		}
 	}
@@ -54,7 +58,7 @@ func (s ScanSimilarity) Neighbours(ctx context.Context, itemID string) ([]string
 	}
 	var hits []hit
 	for _, row := range rows {
-		if row.ItemID == itemID || len(row.Vec) != len(source) {
+		if row.ItemID == itemID || row.Model != sourceModel || len(row.Vec) != len(source) {
 			continue // a vector from another embedding model is not comparable
 		}
 		if score := cosine(source, row.Vec); score >= float32(s.threshold()) {

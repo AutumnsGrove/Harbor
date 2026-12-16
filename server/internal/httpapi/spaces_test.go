@@ -200,6 +200,19 @@ func TestSpaceItemsAndMembership(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("delete read-later = %d, want 400", rec.Code)
 	}
+	// A refused PATCH writes one JSON body, not the error followed by the
+	// zero-value Space from falling through.
+	rec = itemsRequest(h, http.MethodPatch, "/api/spaces/"+readLater.ID, map[string]any{"name": "Reading"})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("rename read-later = %d, want 400", rec.Code)
+	}
+	var one map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&one); err != nil {
+		t.Fatalf("rename error body: %v (%s)", err, rec.Body.String())
+	}
+	if _, err := rec.Body.Read(make([]byte, 1)); err == nil {
+		t.Errorf("rename error body has trailing data: %s", rec.Body.String())
+	}
 }
 
 func TestReadLaterToggleEditsMembership(t *testing.T) {
