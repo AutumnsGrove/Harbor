@@ -1,6 +1,7 @@
 # Phase 12 — Durability: export, backup, restore, status
 
-**Status:** planned · **Design refs:** [§11](../design.md#11-operations),
+**Status:** 12a built and drilled on the potato 2026-11-23 (1,476 saves, backup → restore → identical
+counts); the clean-box-from-R2 half needs only the drill run; 12b planned · **Design refs:** [§11](../design.md#11-operations),
 [E2/E3/M4/L4](../open-questions.md) · **Depends on:** phase 2 · **Gate:** none · **Est:** ongoing, but the first pass is a weekend. This
 phase is built in **two passes** (below): 12a lands before the first real import, 12b alongside the
 later phases.

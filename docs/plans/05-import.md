@@ -1,6 +1,8 @@
 # Phase 5 — Import: the old library moves in
 
-**Status:** planned, gate [S9](spikes.md#s9--a-real-raindrop-export) answered 2026-11-22 · **Design refs:** [§5](../design.md#5-save-path) (Import),
+**Status:** done — the real library imported on the potato 2026-11-23 (1,476 items, twice, second pass
+all merges); the two criteria needing phases 8 and 10 moved to those plans' demos; gate
+[S9](spikes.md#s9--a-real-raindrop-export) answered 2026-11-22 · **Design refs:** [§5](../design.md#5-save-path) (Import),
 [I1](../open-questions.md), [§9](../design.md#9-ui-sveltekit-embedded) (first run)
 **Depends on:** phases 2, 3 (the tag write path) and **12a** (snapshot, backup and the restore
 drill must exist before the irreplaceable data does) · **Gate:**

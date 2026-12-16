@@ -64,9 +64,11 @@ web/src/routes/item/[id]/+page.svelte   transcript panel (collapsible, searchabl
       design.md §6 and the config that selects it.
 - [ ] **Re-enrich every `prompt_version='oembed.v1'` row**: those are the videos phase 3 could only
       file from public metadata — **359** on the potato at the first drain, not the 371 that were
-      walled (the other 12 are deleted, private or age-gated, answer no captions either, and never
-      got the row). The transcript is what they are missing, and a `harbor enrich` after this phase
-      is what fills them — the fallback wrote no summary and no tags on purpose.
+      walled. Of the other 12, 11 were videos whose oEmbed refused or 404'd (issue #79 has since filed
+      five of those `ready` from the page's title, under the same `oembed.v1` version, leaving six
+      gone) and one was a broken affiliate redirect; none of them answer captions either. The
+      transcript is what they are missing, and a `harbor enrich` after this phase is what fills them —
+      the fallback wrote no summary and no tags on purpose.
 - [ ] `transcripts` behind an interface, with a fake that serves the fixtures, so the pipeline tests are
       offline.
 - [ ] The transcript columns (`transcript_text`, `transcript_state`, `transcript_lang`,

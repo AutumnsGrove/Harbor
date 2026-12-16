@@ -1,10 +1,10 @@
 # Harbor — build plans
 
-**Status: phase 0 is done and running.** These are the plans the build follows, in order. Phase 0
-is deployed on the potato and has survived a real update and a real rollback drill; phase 1 is
-deployed. Phase 2 is built and green locally (store, ingest, items API, library UI) and waits on its
-potato demo.
-They do not
+**Status: a real library is live on the potato.** These are the plans the build follows, in order;
+the [Progress](#progress) table is the one place each phase's state is recorded. Phase 0 is deployed
+on the potato and has survived a real update and a real rollback drill, and the Worker, the library,
+enrichment, the 12a drill and import have all run against the real library. The front doors are
+built, with the iPhone demo partly run. They do not
 replace [design.md](../design.md); they say *how and in what order* the thing described there gets
 built, and what "done" means for each step.
 
@@ -202,7 +202,7 @@ happened, and `make check` is green on `main`.
 | 1 | Worker intake | ✅ deployed 2026-11-19; exit demo run, and the `/presign` R2 credential is now set |
 | 2 | Core library | ◐ store, Worker ingest, items API, pending window and the library UI are in the tree and green; the potato demo ran in anger on 2026-11-23, leaving two demands unrecorded (kill mid-poll, a second `replay --since`), and the scheduler skeleton waits on phase 9 |
 | 3 | Enrichment | ◐ code complete and merged, 95.1% kind accuracy on the 41-case scored set; **the real library was enriched on the potato 2026-11-23/24** — 954 read by the model for $0.51, 359 walled videos filed from public metadata, 163 genuine failures left for phases 6/11. The demo's own two open items: the owner's agreement count, and the RSS/prompt-drift measurements |
-| 4 | Front doors | ☐ |
+| 4 | Front doors | ◐ built and merged (#112, #113); **iPhone demo 2026-12-16**: Safari → Shortcut → item, and the bot's link + note with its `saved` reply. The quick page, token rotation, the 30 MB file and the second-account checks were not run, and the Android share target is unverified (no Android device) |
 | 5 | Import | ✅ **the real library imported on the potato 2026-11-23, from Settings → Import**: 1,476 items, twice (second pass all merges), the HTML twin, and a cancelled-then-resumed pass. The two criteria that need phases 8 and 10 moved to those plans' demos |
 | 6 | Images + documents | ◐ documents first: PDF text layer read and merged (#74), S6 answered; scans wait on the OCR decision (#99), and the image half is #75, whose S12 gate is now answered |
 | 7 | Transcripts | ☐ |
