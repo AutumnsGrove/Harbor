@@ -24,6 +24,10 @@
 	let failed = $state<Item[]>([]);
 	let attentionDismissed = $state(false);
 	let retrying = $state<string | null>(null);
+	// The whole library's count from /api/status, not just the loaded page: the
+	// toolbar says how many saves there are, which is a different question from
+	// how many are on screen.
+	let total = $state<number | null>(null);
 
 	// The grid is round-robin, not CSS columns: the top row is the newest saves in
 	// order, reading left to right (#51). --cols in app.css owns the breakpoints;
@@ -63,9 +67,13 @@
 	async function load() {
 		problem = null;
 		try {
-			const page = await api.items.list({ limit: 30 });
+			const [page, status] = await Promise.all([
+				api.items.list({ limit: 30 }),
+				api.status().catch(() => null)
+			]);
 			items = page.items;
 			next = page.next;
+			if (status) total = status.items_total;
 		} catch (error) {
 			problem = message(error);
 		} finally {
@@ -238,9 +246,13 @@
 {:else}
 	<div class="toolbar">
 		<h1 class="h2">Library</h1>
-		<span class="dim num"
-			>{items.length}{next ? '+' : ''} item{items.length === 1 ? '' : 's'}</span
-		>
+		<span class="dim num">
+			{#if total !== null}
+				{total.toLocaleString()} item{total === 1 ? '' : 's'}
+			{:else}
+				{items.length}{next ? '+' : ''} item{items.length === 1 ? '' : 's'}
+			{/if}
+		</span>
 		<span class="sp"></span>
 		<button class="btn pri" onclick={() => (composing = true)}><Icon name="plus" /> Save</button>
 	</div>

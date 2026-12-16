@@ -41,9 +41,11 @@ function itemBody(fixture: Fixture) {
  */
 async function mockApi(
 	page: Page,
-	{ items = ITEMS.length, pageSize = 8, pending = 0 } = {}
+	{ items = ITEMS.length, pageSize = 8, pending = 0, total = items } = {}
 ) {
 	const shown = ITEMS.slice(0, items);
+
+	await page.route('**/api/status', (route) => route.fulfill({ json: { items_total: total } }));
 
 	await page.route('**/api/items**', async (route) => {
 		const url = new URL(route.request().url());
@@ -97,9 +99,9 @@ async function visualOrder(page: Page): Promise<string[]> {
 
 const WIDTHS: Array<{ width: number; columns: number }> = [
 	{ width: 1280, columns: 4 },
-	{ width: 900, columns: 3 },
+	{ width: 900, columns: 4 },
 	{ width: 600, columns: 2 },
-	{ width: 320, columns: 1 }
+	{ width: 320, columns: 2 }
 ];
 
 for (const { width, columns } of WIDTHS) {
@@ -143,6 +145,27 @@ for (const { width, columns } of WIDTHS) {
 		expect(overflow).toBeLessThanOrEqual(0);
 	});
 }
+
+test('the toolbar shows the library total, not just the loaded page', async ({ page }) => {
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await mockApi(page, { items: 16, pageSize: 8, total: 1478 });
+	await page.goto('/');
+
+	await expect(page.locator('.toolbar .num')).toHaveText('1,478 items');
+});
+
+test('stored column choices apply to phones and the wide layout separately', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('harbor.columns', JSON.stringify({ mobile: 1, wide: 6 }));
+	});
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await mockApi(page);
+	await page.goto('/');
+	await expect(page.locator('.feed .col')).toHaveCount(6);
+
+	await page.setViewportSize({ width: 600, height: 900 });
+	await expect(page.locator('.feed .col')).toHaveCount(1);
+});
 
 test('a resize re-flows instead of leaving a stale column count', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 900 });

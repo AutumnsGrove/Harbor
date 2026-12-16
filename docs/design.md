@@ -879,8 +879,9 @@ Five surfaces, no folders and no settings maze:
 
 Smart Spaces appear as a horizontal row of chips below search; `auto` spaces evaluate live from
 their rule, `saved` ones open a query, `manual` ones (Read later, imported collections) open their
-membership. Masonry columns are responsive: 1 on phone, 2–4 on desktop. Colour/brand/visual search
-is a later addition, not a v1 surface.
+membership. Masonry columns are chosen in Settings per device class: 1–2 on phones (default 2),
+1–6 on tablets and desktops (default 4). Colour/brand/visual search is a later addition, not a v1
+surface.
 
 ### Visual direction (settled 2026-11-03; mockup in `design/mockup/`)
 
