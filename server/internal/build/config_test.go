@@ -34,15 +34,16 @@ func TestLoadValid(t *testing.T) {
 			name: "docker with an explicit contract",
 			env:  dockerEnv(),
 			want: Config{
-				Deployment:   DeploymentDocker,
-				Port:         defaultPort,
-				DataDir:      "/data",
-				UpdateDir:    "/update-signal",
-				AllowedLogin: "autumn@grove.place",
-				AllowedHosts: []string{"harbor.tailnet.ts.net", "localhost", "127.0.0.1"},
-				UID:          defaultUID,
-				GID:          defaultGID,
-				AIBudgetUSD:  defaultAIBudgetUSD,
+				Deployment:          DeploymentDocker,
+				Port:                defaultPort,
+				DataDir:             "/data",
+				UpdateDir:           "/update-signal",
+				AllowedLogin:        "autumn@grove.place",
+				AllowedHosts:        []string{"harbor.tailnet.ts.net", "localhost", "127.0.0.1"},
+				UID:                 defaultUID,
+				GID:                 defaultGID,
+				AIBudgetUSD:         defaultAIBudgetUSD,
+				SimilarityThreshold: defaultSimilarityThreshold,
 			},
 		},
 		{
@@ -52,15 +53,16 @@ func TestLoadValid(t *testing.T) {
 				EnvGID: "1001",
 			}),
 			want: Config{
-				Deployment:   DeploymentDocker,
-				Port:         defaultPort,
-				DataDir:      "/data",
-				UpdateDir:    "/update-signal",
-				AllowedLogin: "autumn@grove.place",
-				AllowedHosts: []string{"harbor.tailnet.ts.net", "localhost", "127.0.0.1"},
-				UID:          0,
-				GID:          1001,
-				AIBudgetUSD:  defaultAIBudgetUSD,
+				Deployment:          DeploymentDocker,
+				Port:                defaultPort,
+				DataDir:             "/data",
+				UpdateDir:           "/update-signal",
+				AllowedLogin:        "autumn@grove.place",
+				AllowedHosts:        []string{"harbor.tailnet.ts.net", "localhost", "127.0.0.1"},
+				UID:                 0,
+				GID:                 1001,
+				AIBudgetUSD:         defaultAIBudgetUSD,
+				SimilarityThreshold: defaultSimilarityThreshold,
 			},
 		},
 		{
@@ -69,15 +71,16 @@ func TestLoadValid(t *testing.T) {
 				EnvDevNoAuth: "1",
 			},
 			want: Config{
-				Deployment:   DeploymentDev,
-				Port:         defaultPort,
-				DataDir:      "data",
-				UpdateDir:    "update-signal",
-				AllowedHosts: []string{"localhost", "127.0.0.1", "[::1]"},
-				UID:          defaultUID,
-				GID:          defaultGID,
-				AIBudgetUSD:  defaultAIBudgetUSD,
-				DevNoAuth:    true,
+				Deployment:          DeploymentDev,
+				Port:                defaultPort,
+				DataDir:             "data",
+				UpdateDir:           "update-signal",
+				AllowedHosts:        []string{"localhost", "127.0.0.1", "[::1]"},
+				UID:                 defaultUID,
+				GID:                 defaultGID,
+				AIBudgetUSD:         defaultAIBudgetUSD,
+				SimilarityThreshold: defaultSimilarityThreshold,
+				DevNoAuth:           true,
 			},
 		},
 		{
@@ -89,15 +92,16 @@ func TestLoadValid(t *testing.T) {
 				EnvAllowedHosts: " Harbor.Tailnet.TS.NET , localhost ,, 127.0.0.1 , harbor.tailnet.ts.net ",
 			}),
 			want: Config{
-				Deployment:   DeploymentDocker,
-				Port:         9090,
-				DataDir:      "/data",
-				UpdateDir:    "/update-signal",
-				AllowedLogin: "Autumn@Grove.Place",
-				AllowedHosts: []string{"harbor.tailnet.ts.net", "localhost", "127.0.0.1"},
-				UID:          defaultUID,
-				GID:          defaultGID,
-				AIBudgetUSD:  defaultAIBudgetUSD,
+				Deployment:          DeploymentDocker,
+				Port:                9090,
+				DataDir:             "/data",
+				UpdateDir:           "/update-signal",
+				AllowedLogin:        "Autumn@Grove.Place",
+				AllowedHosts:        []string{"harbor.tailnet.ts.net", "localhost", "127.0.0.1"},
+				UID:                 defaultUID,
+				GID:                 defaultGID,
+				AIBudgetUSD:         defaultAIBudgetUSD,
+				SimilarityThreshold: defaultSimilarityThreshold,
 			},
 		},
 		{
@@ -108,18 +112,19 @@ func TestLoadValid(t *testing.T) {
 				EnvOpenRouterAPIKey: "sk-or-test",
 			}),
 			want: Config{
-				Deployment:       DeploymentDocker,
-				Port:             defaultPort,
-				DataDir:          "/data",
-				UpdateDir:        "/update-signal",
-				AllowedLogin:     "autumn@grove.place",
-				AllowedHosts:     []string{"harbor.tailnet.ts.net", "localhost", "127.0.0.1"},
-				UID:              defaultUID,
-				GID:              defaultGID,
-				AIBudgetUSD:      defaultAIBudgetUSD,
-				WorkerURL:        "https://harbor-worker.example.workers.dev",
-				WorkerToken:      "door-token",
-				OpenRouterAPIKey: "sk-or-test",
+				Deployment:          DeploymentDocker,
+				Port:                defaultPort,
+				DataDir:             "/data",
+				UpdateDir:           "/update-signal",
+				AllowedLogin:        "autumn@grove.place",
+				AllowedHosts:        []string{"harbor.tailnet.ts.net", "localhost", "127.0.0.1"},
+				UID:                 defaultUID,
+				GID:                 defaultGID,
+				AIBudgetUSD:         defaultAIBudgetUSD,
+				SimilarityThreshold: defaultSimilarityThreshold,
+				WorkerURL:           "https://harbor-worker.example.workers.dev",
+				WorkerToken:         "door-token",
+				OpenRouterAPIKey:    "sk-or-test",
 			},
 		},
 	}
@@ -349,5 +354,23 @@ func TestLoadAIBudget(t *testing.T) {
 	}
 	if cfg.AIBudgetUSD != defaultAIBudgetUSD {
 		t.Errorf("AIBudgetUSD = %v, want the %v default", cfg.AIBudgetUSD, defaultAIBudgetUSD)
+	}
+}
+
+// The similarity threshold is the one number a similar_to_item Space depends
+// on, so a bad value is refused at boot rather than discovered as a Space that
+// matches the wrong things.
+func TestLoadSimilarityThreshold(t *testing.T) {
+	cfg, err := Load(env(merged(dockerEnv(), map[string]string{EnvSimilarity: "0.8"})))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.SimilarityThreshold != 0.8 {
+		t.Errorf("SimilarityThreshold = %v, want 0.8", cfg.SimilarityThreshold)
+	}
+	for _, bad := range []string{"0", "-0.2", "1.5", "NaN", "high"} {
+		if _, err := Load(env(merged(dockerEnv(), map[string]string{EnvSimilarity: bad}))); err == nil {
+			t.Errorf("%s=%q was accepted", EnvSimilarity, bad)
+		}
 	}
 }

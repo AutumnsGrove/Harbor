@@ -39,6 +39,7 @@ const (
 	EnvWorkerToken      = "HARBOR_WORKER_TOKEN"
 	EnvOpenRouterAPIKey = "OPENROUTER_API_KEY"
 	EnvAIBudgetUSD      = "HARBOR_AI_BUDGET_USD"
+	EnvSimilarity       = "HARBOR_SIMILARITY_THRESHOLD"
 )
 
 // Dev defaults. They are the only defaults: docker mode insists on being told
@@ -57,6 +58,11 @@ const (
 	// a denominator for the Settings → AI usage bar, never a limit Harbor
 	// enforces: the provider does that (issue #52).
 	defaultAIBudgetUSD = 5
+
+	// defaultSimilarityThreshold matches spaces.SimilarityThreshold; it is
+	// repeated here because build owns the environment contract and does not
+	// import feature packages.
+	defaultSimilarityThreshold = 0.75
 )
 
 // Config is the whole environment contract of the binary (design.md §3). Load
@@ -86,6 +92,10 @@ type Config struct {
 	// AIBudgetUSD is what the key is allowed to spend in a calendar month. The
 	// usage panel divides by it; nothing here refuses a call.
 	AIBudgetUSD float64
+
+	// SimilarityThreshold is the cosine a similar_to_item candidate must reach.
+	// Config and not UI, so a Space keeps its meaning over time.
+	SimilarityThreshold float64
 }
 
 // Load builds a Config from getenv: os.Getenv in main, a map lookup in tests.
@@ -156,24 +166,35 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	similarity := defaultSimilarityThreshold
+	if raw := strings.TrimSpace(getenv(EnvSimilarity)); raw != "" {
+		parsed, err := strconv.ParseFloat(raw, 64)
+		if err != nil || parsed <= 0 || parsed > 1 || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+			problems = append(problems, fmt.Errorf("%s must be a number above 0 and at most 1, got %q", EnvSimilarity, raw))
+		} else {
+			similarity = parsed
+		}
+	}
+
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)
 	}
 
 	return Config{
-		Deployment:       deployment,
-		Port:             port,
-		DataDir:          filepath.Clean(dataDir),
-		UpdateDir:        filepath.Clean(updateDir),
-		AllowedLogin:     login,
-		AllowedHosts:     hosts,
-		UID:              uid,
-		GID:              gid,
-		DevNoAuth:        devNoAuth,
-		WorkerURL:        strings.TrimSpace(getenv(EnvWorkerURL)),
-		WorkerToken:      strings.TrimSpace(getenv(EnvWorkerToken)),
-		OpenRouterAPIKey: strings.TrimSpace(getenv(EnvOpenRouterAPIKey)),
-		AIBudgetUSD:      budget,
+		Deployment:          deployment,
+		Port:                port,
+		DataDir:             filepath.Clean(dataDir),
+		UpdateDir:           filepath.Clean(updateDir),
+		AllowedLogin:        login,
+		AllowedHosts:        hosts,
+		UID:                 uid,
+		GID:                 gid,
+		DevNoAuth:           devNoAuth,
+		WorkerURL:           strings.TrimSpace(getenv(EnvWorkerURL)),
+		WorkerToken:         strings.TrimSpace(getenv(EnvWorkerToken)),
+		OpenRouterAPIKey:    strings.TrimSpace(getenv(EnvOpenRouterAPIKey)),
+		AIBudgetUSD:         budget,
+		SimilarityThreshold: similarity,
 	}, nil
 }
 

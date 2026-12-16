@@ -25,6 +25,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/fetch"
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
 	"github.com/AutumnsGrove/Harbor/server/internal/queue"
+	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 	"github.com/AutumnsGrove/Harbor/server/internal/workerclient"
 	"github.com/AutumnsGrove/Harbor/server/internal/youtube"
@@ -202,7 +203,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers)).Handler(),
+		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithSimilarity(spaces.ScanSimilarity{Store: library, Threshold: cfg.SimilarityThreshold})).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,

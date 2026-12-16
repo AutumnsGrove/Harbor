@@ -57,10 +57,11 @@ type ItemInput struct {
 // ItemPatch is an edit. A nil field is left alone; that is the difference
 // between "the user changed this" and "the user did not touch it".
 type ItemPatch struct {
-	Title   *string
-	Note    *string
-	Summary *string
-	Kind    *model.Kind
+	Title     *string
+	Note      *string
+	Summary   *string
+	Kind      *model.Kind
+	ReadLater *bool
 }
 
 // ListOptions is one page of the home grid: newest saved first, soft-deleted
@@ -405,6 +406,17 @@ func (s *Store) UpdateItem(ctx context.Context, id string, p ItemPatch) (model.I
 			}
 			item.Kind = *p.Kind
 			item.KindSource = model.KindSourceManual // manual is never overwritten
+		}
+		if p.ReadLater != nil {
+			if *p.ReadLater {
+				if err := addToReadLater(ctx, tx, item.ID); err != nil {
+					return err
+				}
+			} else if _, err := tx.ExecContext(ctx,
+				`DELETE FROM space_items WHERE item_id = ?
+				 AND space_id IN (SELECT id FROM spaces WHERE slug = 'read-later')`, item.ID); err != nil {
+				return fmt.Errorf("removing %s from Read later: %w", item.ID, err)
+			}
 		}
 		item.UpdatedAt = time.Now().UTC()
 

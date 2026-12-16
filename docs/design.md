@@ -1123,6 +1123,10 @@ the first real import. Details, the milestone, and the cut list are in
   [#49](https://github.com/AutumnsGrove/nova/issues/49). Harbor is its first consumer.
 - Highlight anchors are quote + prefix/suffix against a versioned extraction (see H2).
 - Smart Spaces are user-defined rules plus AI suggestions the user can accept (see H3).
+- `similar_to_item` resolves through a `Similarity` interface to a cosine over the stored
+  embeddings at a configured threshold, default **0.75** (`HARBOR_SIMILARITY_THRESHOLD`, never a
+  UI slider), excluding the seed item itself. Phase 9 scans `item_embeddings`; phase 10 swaps in the
+  cache behind the same interface (2026-12-16).
 - Images are read by the same `deepseek/deepseek-v4.1-flash-1017` model as text enrichment;
   thumbnails (max 1600px) are generated locally with Go's `image` package.
 - Home is search + Spaces + pending + a **masonry** recent grid.
