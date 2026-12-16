@@ -10,6 +10,16 @@
 		type UsageResponse,
 		type VersionResponse
 	} from '#lib/api';
+	import {
+		COLUMN_OPTIONS,
+		COLUMNS_EVENT,
+		MAX_MOBILE_COLUMNS,
+		isPhoneWidth,
+		readColumns,
+		saveColumnChoice,
+		type ColumnKind,
+		type ColumnPrefs
+	} from '#lib/columns';
 	import { dailySeries } from '#lib/sparkline';
 
 	import Icon from '../../lib/components/Icon.svelte';
@@ -26,6 +36,19 @@
 	let restoring = $state<string | null>(null);
 	let usage = $state<UsageResponse | null>(null);
 	let usageProblem = $state<string | null>(null);
+	let columnPrefs = $state<ColumnPrefs>(readColumns());
+	let onPhone = $state(typeof window !== 'undefined' && isPhoneWidth(window.innerWidth));
+
+	// One toggle, editing the choice for the device class in use: a phone writes
+	// the mobile value and a tablet/desktop writes the wide one, so the two stay
+	// independent. Options that cannot fit on a phone are shown disabled.
+	const columnKind = $derived<ColumnKind>(onPhone ? 'mobile' : 'wide');
+	const columnCount = $derived(columnPrefs[columnKind]);
+
+	function chooseColumns(count: number) {
+		if (columnKind === 'mobile' && count > MAX_MOBILE_COLUMNS) return;
+		columnPrefs = saveColumnChoice(columnKind, count);
+	}
 
 	// Settings → AI usage (issue #52). The budget comes from the server so the
 	// bar has a denominator that is not hardcoded here.
@@ -185,6 +208,28 @@
 	onMount(() => {
 		void load();
 		void loadUsage();
+
+		// The feed picks --cols-mobile with @container app (max-width: 720px), which
+		// measures .app's content box rather than the viewport. Observe that same
+		// box so a scrollbar cannot make Settings edit one class while home renders
+		// the other.
+		const shell = document.querySelector<HTMLElement>('.app');
+		const syncViewport = () =>
+			(onPhone = isPhoneWidth(shell ? shell.clientWidth : window.innerWidth));
+		const syncColumns = () => (columnPrefs = readColumns());
+		syncViewport();
+		let observer: ResizeObserver | undefined;
+		if (shell && typeof ResizeObserver !== 'undefined') {
+			observer = new ResizeObserver(syncViewport);
+			observer.observe(shell);
+		}
+		window.addEventListener('resize', syncViewport);
+		window.addEventListener(COLUMNS_EVENT, syncColumns);
+		return () => {
+			observer?.disconnect();
+			window.removeEventListener('resize', syncViewport);
+			window.removeEventListener(COLUMNS_EVENT, syncColumns);
+		};
 	});
 </script>
 
@@ -199,6 +244,7 @@
 <div class="settings">
 	<nav class="snav" aria-label="Settings sections">
 		<a href="#deployment">Deployment</a>
+		<a href="#columns">Columns</a>
 		<a href="#sources">Sources</a>
 		<a href="#import">Import</a>
 		<a href="#ai-usage">AI usage</a>
@@ -275,6 +321,42 @@
 					{/if}
 				</dd>
 			</dl>
+		</section>
+
+		<section class="sset" id="columns">
+			<div class="row wrap">
+				<div class="grow">
+					<h2 class="h2">Columns</h2>
+					<p class="note">
+						{#if onPhone}
+							How many cards sit side by side on this phone. A phone fits up to two; the
+							other counts are for tablets and desktops.
+						{:else}
+							How many cards sit side by side on tablets and desktops. Phones keep their
+							own count.
+						{/if}
+					</p>
+				</div>
+				<span class="pill">{columnCount} {columnCount === 1 ? 'column' : 'columns'}</span>
+			</div>
+
+			<div class="seg" role="radiogroup" aria-label="Columns">
+				{#each COLUMN_OPTIONS as count (count)}
+					<button
+						type="button"
+						role="radio"
+						aria-checked={columnCount === count}
+						class:on={columnCount === count}
+						disabled={columnKind === 'mobile' && count > MAX_MOBILE_COLUMNS}
+						title={columnKind === 'mobile' && count > MAX_MOBILE_COLUMNS
+							? 'Too many for a phone'
+							: undefined}
+						onclick={() => chooseColumns(count)}
+					>
+						{count}
+					</button>
+				{/each}
+			</div>
 		</section>
 
 		<section class="sset" id="sources">

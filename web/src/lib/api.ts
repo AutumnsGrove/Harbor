@@ -21,6 +21,21 @@ export type VersionResponse = {
 	deployment: string;
 };
 
+/** The counts-only contract in docs/meridian.md; the home page reads items_total. */
+export type StatusResponse = {
+	status: string;
+	version: string;
+	uptimeSeconds: number;
+	items_total: number;
+	queue_depth: number;
+	failed: number;
+	saved_this_week: number;
+	mirror_pending: number;
+	disk_used_pct?: number;
+	last_backup: string | null;
+	last_link_check: string | null;
+};
+
 export type AvailableResponse = {
 	available: boolean;
 	digest?: string;
@@ -363,6 +378,8 @@ export type RotatedDoor = {
 
 export const api = {
 	version: () => request<VersionResponse>('/api/version'),
+
+	status: () => request<StatusResponse>('/api/status'),
 
 	items: {
 		/** Newest saved first. `deleted` asks for the Recently deleted view. */

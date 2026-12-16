@@ -764,11 +764,11 @@ a {
 /* The grid reads left to right: item i lands in column i % N, so the top row is
    the newest saves in save order. CSS multi-column layout cannot do that (it
    fills each column top to bottom before starting the next), so +page.svelte
-   does the split. The breakpoints stay here, where the container query can see
-   them: --cols is the single source of truth, read back by a ResizeObserver, so
-   the column count is never duplicated in JavaScript. */
+   does the split. The two stored choices arrive from +layout.svelte as custom
+   properties; --cols is the single source of truth here, read back by a
+   ResizeObserver, so the column count is never duplicated in JavaScript. */
 .feed {
-	--cols: 4;
+	--cols: var(--cols-wide, 4);
 	--feed-gap: 26px;
 	display: flex;
 	align-items: flex-start;
@@ -783,22 +783,10 @@ a {
 	gap: var(--feed-gap);
 }
 
-@container app (max-width: 1040px) {
-	.feed {
-		--cols: 3;
-	}
-}
-
 @container app (max-width: 720px) {
 	.feed {
-		--cols: 2;
+		--cols: var(--cols-mobile, 2);
 		--feed-gap: 16px;
-	}
-}
-
-@container app (max-width: 440px) {
-	.feed {
-		--cols: 1;
 	}
 }
 
@@ -1149,6 +1137,53 @@ a {
 .chip:focus-visible {
 	outline: 2px solid var(--acc);
 	outline-offset: 2px;
+}
+
+/* Settings → Columns: one numbered choice per count. Options the current device
+   class cannot fit are disabled rather than hidden, so the ceiling is visible. */
+.seg {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.seg button {
+	all: unset;
+	box-sizing: border-box;
+	cursor: pointer;
+	display: inline-grid;
+	place-items: center;
+	width: 42px;
+	height: 38px;
+	border-radius: 10px;
+	background: var(--surf);
+	color: var(--mute);
+	font-size: var(--t-m);
+	font-weight: 600;
+	transition:
+		background var(--dur),
+		color var(--dur);
+}
+
+.seg button:hover {
+	background: var(--surf2);
+	color: var(--ink);
+}
+
+.seg button.on {
+	background: var(--amb-soft);
+	color: var(--amb);
+}
+
+.seg button:focus-visible {
+	outline: 2px solid var(--acc);
+	outline-offset: 2px;
+}
+
+.seg button[disabled] {
+	opacity: 0.3;
+	cursor: default;
+	pointer-events: none;
 }
 
 kbd {

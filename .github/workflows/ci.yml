@@ -164,6 +164,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # A GitHub-hosted runner can carry stale Docker Hub credentials. setup-buildx-action
+      # boots from moby/buildkit on Docker Hub and fails with "authentication required"
+      # unless it falls back to an anonymous pull (docker/setup-buildx-action#509).
+      - name: Clear Docker Hub credentials
+        run: docker logout
       - uses: docker/setup-buildx-action@v4
       - name: Build
         run: |
@@ -188,6 +193,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # commit count for the version stamp
+
+      # Same stale-credential guard as the image job before buildx pulls BuildKit.
+      - name: Clear Docker Hub credentials
+        run: docker logout
 
       - uses: docker/setup-buildx-action@v4
 
