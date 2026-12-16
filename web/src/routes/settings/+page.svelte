@@ -14,7 +14,7 @@
 		COLUMN_OPTIONS,
 		COLUMNS_EVENT,
 		MAX_MOBILE_COLUMNS,
-		PHONE_BREAKPOINT,
+		isPhoneWidth,
 		readColumns,
 		saveColumnChoice,
 		type ColumnKind,
@@ -37,7 +37,7 @@
 	let usage = $state<UsageResponse | null>(null);
 	let usageProblem = $state<string | null>(null);
 	let columnPrefs = $state<ColumnPrefs>(readColumns());
-	let onPhone = $state(typeof window !== 'undefined' && window.innerWidth <= PHONE_BREAKPOINT);
+	let onPhone = $state(typeof window !== 'undefined' && isPhoneWidth(window.innerWidth));
 
 	// One toggle, editing the choice for the device class in use: a phone writes
 	// the mobile value and a tablet/desktop writes the wide one, so the two stay
@@ -209,12 +209,24 @@
 		void load();
 		void loadUsage();
 
-		const syncViewport = () => (onPhone = window.innerWidth <= PHONE_BREAKPOINT);
+		// The feed picks --cols-mobile with @container app (max-width: 720px), which
+		// measures .app's content box rather than the viewport. Observe that same
+		// box so a scrollbar cannot make Settings edit one class while home renders
+		// the other.
+		const shell = document.querySelector<HTMLElement>('.app');
+		const syncViewport = () =>
+			(onPhone = isPhoneWidth(shell ? shell.clientWidth : window.innerWidth));
 		const syncColumns = () => (columnPrefs = readColumns());
 		syncViewport();
+		let observer: ResizeObserver | undefined;
+		if (shell && typeof ResizeObserver !== 'undefined') {
+			observer = new ResizeObserver(syncViewport);
+			observer.observe(shell);
+		}
 		window.addEventListener('resize', syncViewport);
 		window.addEventListener(COLUMNS_EVENT, syncColumns);
 		return () => {
+			observer?.disconnect();
 			window.removeEventListener('resize', syncViewport);
 			window.removeEventListener(COLUMNS_EVENT, syncColumns);
 		};

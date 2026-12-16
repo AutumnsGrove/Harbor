@@ -13,10 +13,20 @@ afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 	localStorage.clear();
+	document.querySelectorAll('.app[data-test]').forEach((node) => node.remove());
 });
 
 function size(width: number) {
 	Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+}
+
+function appShell(width: number) {
+	const shell = document.createElement('div');
+	shell.className = 'app';
+	shell.dataset.test = '';
+	Object.defineProperty(shell, 'clientWidth', { value: width, configurable: true });
+	document.body.appendChild(shell);
+	return shell;
 }
 
 const json = (body: unknown) =>
@@ -69,6 +79,21 @@ describe('Settings → Columns', () => {
 		await fireEvent.click(buttons[0] as HTMLButtonElement);
 		expect(JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? '')).toEqual({ mobile: 1, wide: 4 });
 		expect(options()[0]?.getAttribute('aria-checked')).toBe('true');
+	});
+
+	it('measures the app shell width, like the feed container query, not the viewport', async () => {
+		// A vertical scrollbar can make the viewport wider than the shell. The
+		// shell is what the feed's @container query measures, so Settings follows it.
+		size(1000);
+		appShell(600);
+		stubApi();
+		render(Page);
+
+		await waitFor(() => expect(options()).toHaveLength(6));
+		await waitFor(() =>
+			expect(options().map((button) => button.disabled)).toEqual([false, false, true, true, true, true])
+		);
+		expect(options()[1]?.getAttribute('aria-checked')).toBe('true');
 	});
 
 	it('lets a tablet or desktop pick up to six and stores the wide value', async () => {

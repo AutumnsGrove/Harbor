@@ -84,6 +84,7 @@ export function saveColumnChoice(kind: ColumnKind, value: number): ColumnPrefs {
 	return next;
 }
 
-export function isPhoneViewport(width = typeof window === 'undefined' ? 0 : window.innerWidth): boolean {
+/** Matches the @container app (max-width: 720px) query in app.css. */
+export function isPhoneWidth(width: number): boolean {
 	return width <= PHONE_BREAKPOINT;
 }
