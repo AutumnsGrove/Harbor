@@ -82,7 +82,7 @@ documented, actually-run restore drill.
 ### C1. ~~Which model, and what exactly does it return?~~ — **settled: Jev + DeepSeek, two calls**
 Different model types for different jobs:
 
-- **Classification:** Jev (`typesafe/jev-1.14`) through Nova's `decide` — a `choice` question over
+- **Classification:** Jev (`typesafe/jev-1.16`, moved from `jev-1.14` on 2026-12-16) through Nova's `decide` — a `choice` question over
   the kind taxonomy, plus optional `noul` checks. Typed answers with probabilities; nothing to
   parse.
 - **Tags, summary, title:** `deepseek/deepseek-v4.1-flash-1017` through Nova's

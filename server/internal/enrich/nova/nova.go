@@ -29,9 +29,11 @@ import (
 
 const (
 	// Models are the ones design.md §6 settled on. A model change is a code
-	// change and a fresh prompt version, never a quiet config edit.
+	// change, never a quiet config edit, and the scored set is re-run before it
+	// moves: jev-1.14 → jev-1.16 on 2026-12-16 held at 95.1% kind accuracy on the
+	// same prompt, so no prompt version moved with it.
 	classifyRole  = "classify"
-	classifyModel = "typesafe/jev-1.14"
+	classifyModel = "typesafe/jev-1.16"
 	chatModel     = "deepseek/deepseek-v4.1-flash-1017"
 	embedRole     = "index"
 

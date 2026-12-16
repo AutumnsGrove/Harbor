@@ -369,6 +369,19 @@ Labels are the agent's reading of each captured page, one line each in `labels.j
 in a single edit. The exit demo's *"count what the human agrees with"* is still the owner's to run on
 the potato; this set gates the prompt, not her taste.
 
+## The Jev 1.16 re-score (2026-12-16)
+
+Jev 1.16 shipped on 2026-12-16 as TypeSafe's first LTSafe release (24-month lifespan, 12 months'
+retirement notice) at $0.021/M input — half of 1.14 — and 1.14 is not being deprecated. TypeSafe
+asks that a version change be evaluated on your own data before migrating, so the scored set ran on
+`typesafe/jev-1.16` before the constant moved:
+
+- **Kind accuracy 95.1% (39/41)** — unchanged, with the same two misses (Central Park and the
+  Wikimedia gallery as `article`). All 41 calls answered.
+- **Tag recall 43.5%** against 44.7% on 1.14. The write call (`deepseek-v4.1-flash-1017`) did not
+  change, so that movement is sampling noise, not the classifier.
+- The classify prompt was unchanged, so no prompt version moved with the model.
+
 ## Exit criteria
 
 Automated: golden extraction diffs reviewed; malformed-model suite green; `FuzzHTMLExtract` and
