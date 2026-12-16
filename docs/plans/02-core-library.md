@@ -1,6 +1,8 @@
 # Phase 2 — The core library: schema, poll loop, composer
 
-**Status:** in progress — server side and UI landed 2026-11-21, not deployed · **Design refs:** [§4](../design.md#4-architecture),
+**Status:** in progress — server side and UI landed 2026-11-21 and have run on the potato since
+2026-11-23; two demo demands unrecorded (kill mid-poll, a second `replay --since`) and the scheduler
+skeleton waits on phase 9 · **Design refs:** [§4](../design.md#4-architecture),
 [§5](../design.md#5-save-path), [§7](../design.md#7-data-model-sketch--open-in-details),
 [§11](../design.md#11-operations)
 **Depends on:** phase 1 · **Gate:** none · **Est:** 1 evening + part of a weekend

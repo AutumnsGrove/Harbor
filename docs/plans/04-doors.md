@@ -1,6 +1,8 @@
 # Phase 4 — Front doors: the gesture works everywhere
 
-**Status:** built, device demo outstanding · **Design refs:** [§5](../design.md#5-save-path),
+**Status:** built and deployed; the iPhone demo ran 2026-12-16 (Shortcut, Telegram link and note) —
+the quick page, rotation, 30 MB file and second-account checks were not run, and the Android share
+target is unverified (no Android device) · **Design refs:** [§5](../design.md#5-save-path),
 [D1–D4](../open-questions.md), [§11](../design.md#11-operations) (tokens)
 **Depends on:** phase 2 (3 for a library worth saving into) · **Gate:** none ·
 **Est:** 1 evening each
@@ -101,8 +103,8 @@ docs/shortcut.md             step-by-step Shortcut recipe with the exact field m
 ## Tasks
 
 - [x] Bot creation documented (BotFather), token into `.dev.vars`/Worker secret, `TELEGRAM_OWNER_ID`
-      set (find it once with the bot's `/start` echo in a dev run, then remove the echo), webhook set
-      to the Worker URL with a secret; `docs/doors.md` records the setup steps.
+      set (found once with `getUpdates` before a webhook existed — there is no `/start` echo), webhook
+      set to the Worker URL with a secret; `docs/doors.md` records the setup steps.
 - [x] Worker: Telegram webhook, `/admin/tokens`, and a new migration adding `telegram_updates`
       (unique `update_id`) — numbered in merge order, not reserved. The potato's claim sends
       `kinds=link,note` until phase 6.
@@ -128,20 +130,25 @@ docs/shortcut.md             step-by-step Shortcut recipe with the exact field m
 Automated: Worker telegram suite + fast-check properties green; token lifecycle tests green; PWA
 manifest test green; no service worker.
 
-Demo, on real devices — this phase cannot be signed off from a terminal:
+Demo, on real devices — this phase cannot be signed off from a terminal. Run on 2026-12-16 from an
+iPhone (no Android device):
 
-1. Share a link from Safari on the phone via the Shortcut → item appears, source `shortcut`.
-2. Share a link from an Android browser via the PWA share target (VPN on) → item appears, source
-   `share`; with the VPN off it fails visibly, never silently.
-3. Send a link and a text note to the bot → two items, each source `telegram`, each with a sensible
+1. ✅ Share a link from Safari on the phone via the Shortcut → item appears, source `shortcut`.
+2. ☐ Share a link from an Android browser via the PWA share target (VPN on) → item appears, source
+   `share`; with the VPN off it fails visibly, never silently. **Not run**: no Android device; what
+   `Sec-Fetch-Site` Chrome sends with a `share_target` is unverified.
+3. ✅ Send a link and a text note to the bot → two items, each source `telegram`, each with a sensible
    title, and a one-line "saved" reply. (Photos, documents and albums are demoed in phase 6.)
-4. Add the quick-save page to the iPhone home screen; save from the couch with the VPN off (it should
-   fail *visibly*, not silently); with the VPN on it works.
-5. Rotate the `shortcut` token; the old Shortcut fails (visibly, per the recipe) and the new one works;
-   Telegram keeps working throughout.
-6. Send a 30 MB video to the bot → a friendly rejection reply naming the 20 MB limit, no job row, no
-   orphan.
-7. Message the bot from a second Telegram account → no reply, no job row, no D1 write.
+4. ☐ Add the quick-save page to the iPhone home screen; save from the couch with the VPN off (it should
+   fail *visibly*, not silently); with the VPN on it works. **Not run**: the owner does not use the
+   quick page.
+5. ☐ Rotate the `shortcut` token; the old Shortcut fails (visibly, per the recipe) and the new one works;
+   Telegram keeps working throughout. **Not run** on the phone; the Worker's token-lifecycle tests
+   cover rotation and the door leaving the others alone.
+6. ☐ Send a 30 MB video to the bot → a friendly rejection reply naming the 20 MB limit, no job row, no
+   orphan. **Not run**; the Worker suite covers the rejection.
+7. ☐ Message the bot from a second Telegram account → no reply, no job row, no D1 write. **Not run**;
+   the Worker suite covers the owner check.
 
 ## Risks
 
