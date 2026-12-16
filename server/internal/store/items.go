@@ -62,6 +62,8 @@ type ItemPatch struct {
 	Summary   *string
 	Kind      *model.Kind
 	ReadLater *bool
+	// Tags replaces the manual tag set (phase 9); AI tags are left alone.
+	Tags *[]string
 }
 
 // ListOptions is one page of the home grid: newest saved first, soft-deleted
@@ -431,6 +433,14 @@ func (s *Store) UpdateItem(ctx context.Context, id string, p ItemPatch) (model.I
 		}
 		if err := updateItemRow(ctx, tx, item); err != nil {
 			return err
+		}
+		if p.Tags != nil {
+			if _, err := replaceTagsTx(ctx, tx, item.ID, *p.Tags, model.TagSourceManual); err != nil {
+				return err
+			}
+			if err := refreshTagsText(ctx, tx, item.Seq); err != nil {
+				return err
+			}
 		}
 		fresh, err := getItemTx(ctx, tx, id)
 		if err != nil {
