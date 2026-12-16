@@ -75,7 +75,7 @@ pulls one digest-pinned image like every other service in the homelab.
   cross-compiles stay trivial. Same as Polaris and Ivy.
 - **AI:** all AI goes through **Nova** (`github.com/AutumnsGrove/nova`), the in-house Go agent
   harness, with one OpenRouter key. Three surfaces:
-  - `decide` + `typesafe/jev-1.14` for **classification** (typed choice questions, probabilities,
+  - `decide` + `typesafe/jev-1.16` for **classification** (typed choice questions, probabilities,
     no generated text).
   - `provider/openrouter` + `deepseek/deepseek-v4.1-flash-1017` for **tags, summary, title**, and
     the same model (it accepts image input) for **OCR / image description / image tags**.
@@ -504,7 +504,7 @@ Per job:
    gates steps 4–7). Every save gets a single-file **HTML** archive and a **screenshot** (used as
    the card); **PDF is on demand**. Bytes go to R2 and the potato stores the R2 keys. Rendered
    archives are the one blob type that skips local storage.
-4. **Classify** through Nova's `decide` with Jev (`typesafe/jev-1.14`): a `choice` question over
+4. **Classify** through Nova's `decide` with Jev (`typesafe/jev-1.16`): a `choice` question over
    the 12 kinds — **article, product, book, recipe, video, tweet, note, image, paper, podcast,
    place, movie** — plus optional `noul` checks (`is_paywalled`, `is_video`). `article` is the
    catch-all for written pages and unclassifiable links (including code repos); the model is never
@@ -1112,8 +1112,12 @@ the first real import. Details, the milestone, and the cut list are in
 - Worker-rendered archives are written straight to R2 and referenced by key; they are never pulled
   down to the potato.
 - All AI goes through Nova with one OpenRouter key. Nothing runs locally.
-- Classification uses Jev (`typesafe/jev-1.14`) through Nova's `decide`; tags/summary/title use
+- Classification uses Jev (`typesafe/jev-1.16`) through Nova's `decide`; tags/summary/title use
   `deepseek/deepseek-v4.1-flash-1017` through `provider/openrouter`.
+- Classification moved from `typesafe/jev-1.14` to `typesafe/jev-1.16` on 2026-12-16: Jev 1.16 is
+  TypeSafe's first LTSafe release (24-month lifespan, 12 months' retirement notice) and costs half
+  as much ($0.021/M input). The 41-case scored set was re-run first and held at 95.1% kind accuracy
+  (the same two misses); the classify prompt was unchanged.
 - Embeddings use `perplexity/pplx-embed-v1-0.6b` (1024 dims, unnormalized → cosine) through
   Nova's `embed` primitive, which is issue
   [#49](https://github.com/AutumnsGrove/nova/issues/49). Harbor is its first consumer.
