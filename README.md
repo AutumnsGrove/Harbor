@@ -44,15 +44,17 @@ potato being down, and a nightly snapshot goes to R2 and to this MacBook.
 ## What it does
 
 - **Saves from anywhere:** iPhone Shortcut, a Telegram bot, a quick-save page, the Android share
-  target, and the in-app composer. Links, notes, images and PDFs.
+  target, and the in-app composer. Links and notes, plus PDFs saved as links — their text is read
+  and searchable.
 - **Files itself:** a model reads each save for its kind, title, tags and summary, and searches over
   it (full text plus local vectors) without you filing anything.
 - **Tags and Spaces** for the handful of things you do want to group, with bulk actions.
 - **Import** from Raindrop CSV or Netscape HTML, so the switch from the paid service is real.
 - **Owned outright:** one SQLite file, a full export, and a nightly backup you can restore from.
 
-Reader view and highlights, video transcripts, archiving, and a browser extension are planned, not
-built. Each phase and its state is in [docs/plans/README.md](docs/plans/README.md#progress).
+Images and document uploads, reader view and highlights, video transcripts, archiving, and a browser
+ extension are planned, not built. Each phase and its state is in
+[docs/plans/README.md](docs/plans/README.md#progress).
 
 ## Stack
 
