@@ -2566,3 +2566,66 @@ p.ambc {
 	font: inherit;
 	border: 0;
 }
+
+/* bulk selection (phase 9) */
+.cardwrap {
+	position: relative;
+}
+.pickbtn {
+	all: unset;
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	cursor: pointer;
+	border-radius: var(--r-m);
+	box-sizing: border-box;
+	background: transparent;
+}
+.pickbtn.on {
+	outline: 2px solid var(--acc);
+	background: color-mix(in srgb, var(--acc) 12%, transparent);
+}
+.pickbtn.on::after {
+	content: '✓';
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	background: var(--acc);
+	color: var(--acc-ink);
+	font-size: 13px;
+}
+.bulkbar {
+	position: fixed;
+	left: 50%;
+	transform: translateX(-50%);
+	bottom: calc(96px + env(safe-area-inset-bottom));
+	z-index: 31;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	max-width: min(720px, calc(100vw - 32px));
+	padding: 10px 14px;
+	border-radius: var(--r-l);
+	box-shadow: 0 20px 46px -18px rgba(0, 0, 0, 0.9);
+}
+.bulkcount {
+	font-size: var(--t-s);
+	color: var(--ink);
+	font-weight: 550;
+	white-space: nowrap;
+}
+.bulkproblem {
+	font-size: var(--t-xs);
+	color: var(--amb);
+}
+.bulk-tag {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
