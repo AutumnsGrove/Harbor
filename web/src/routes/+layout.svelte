@@ -31,7 +31,10 @@
 
 <div class="app" style:--cols-mobile={columns.mobile} style:--cols-wide={columns.wide}>
 	<header class="top">
-		<a class="brand" href="/" aria-label="Harbor, home"><Wordmark size={24} /></a>
+		<a class="brand" href="/" aria-label="Harbor, home">
+			<img class="brand-icon" src="/favicon.svg" alt="" width="28" height="28" />
+			<Wordmark size={24} />
+		</a>
 
 		<!-- No search field until search exists (#107): a disabled input on the most
 		     valuable strip in the app announces a later phase rather than a feature. -->
