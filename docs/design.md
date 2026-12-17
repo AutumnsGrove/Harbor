@@ -1222,7 +1222,11 @@ the first real import. Details, the milestone, and the cut list are in
   normalised text, its hash, the block count, `highlightable` and the item's highlights placed
   against that text. Only an `article` with extracted text is highlightable (`readable` on the item
   DTO, the same rule for the reader and the item page's Read button); PDFs and other kinds are
-  view-only in the reader. The browser paints each placed highlight by rune offset over the
+  view-only in the reader. **The item page is the way in** (settled 2026-12-17): cards and search
+  hits open the item page as before, its primary Read button opens the reader, and the reader
+  carries the link to the original page beside the text; the item page stays one click away from
+  the reader's header for tags, notes and editing. The browser paints each placed highlight by rune
+  offset over the
   server's HTML, one `<mark>` per highlight; a span overlapping an already-painted one is left
   unpainted (still listed and editable) rather than nested. Paint simply wraps text, so it never
   changes the text the offsets are measured in.

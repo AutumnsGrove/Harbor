@@ -72,7 +72,7 @@ type itemDTO struct {
 	Details map[string]any `json:"details,omitempty"`
 
 	// Readable marks an article whose extraction wrote text: the item page
-	// offers Read and opens it in the reader. One item only; absent otherwise.
+	// offers Read, which opens it in the reader. One item only; absent otherwise.
 	Readable bool `json:"readable,omitempty"`
 
 	// Filed without its page, which is not a failure (design §6, issue #76).

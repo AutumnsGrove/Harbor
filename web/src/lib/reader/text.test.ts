@@ -79,6 +79,15 @@ describe('flatten and indexed', () => {
 		expect(normalise(flatten(root))).toBe('one two three four');
 	});
 
+	it('normalises a singleton code point that NFC would compose (U+212B -> U+00C5)', () => {
+		const root = fixture('<p>The \u212b is the unit.</p>');
+		const text = 'The \u00c5 is the unit.';
+		expect(indexed(root).text).toBe(text);
+		expect(normalise('\u212b')).toBe('\u00c5');
+		const range = domRangeForSpan(root, text, 4, 5);
+		expect(range?.toString()).toBe('\u212b');
+	});
+
 	it('maps a composed character back to the text node it came from', () => {
 		const root = fixture('<p>The cafe\u0301 is open.</p>');
 		expect(indexed(root).text).toBe('The caf\u00e9 is open.');

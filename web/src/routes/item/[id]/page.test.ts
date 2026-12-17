@@ -91,6 +91,17 @@ describe('item page highlights', () => {
 		const link = container.querySelector('a.hl-row');
 		expect(link?.getAttribute('href')).toBe('/reader/item-1');
 		expect(link?.textContent).toContain('the lamp is lit.');
+		expect(link?.querySelector('.hl-dot.hl-amber')).toBeTruthy();
+	});
+
+	it('lists an imported highlight without a span and without inventing a colour', async () => {
+		stubFetch(itemFixture({ readable: true }), [
+			highlightFixture({ id: 'h3', quote: 'kept from raindrop', note: '', imported: true, start: undefined, end: undefined })
+		]);
+		const { container } = render(Page);
+		await waitFor(() => expect(container.textContent).toContain('kept from raindrop'));
+		expect(container.textContent).toContain('Kept from your import');
+		expect(container.querySelector('.hl-dot.hl-imported')).not.toBeNull();
 	});
 
 	it('shows detached highlights with their reason and deletes after confirming', async () => {

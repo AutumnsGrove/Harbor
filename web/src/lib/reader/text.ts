@@ -151,11 +151,9 @@ function entriesFor(root: Node): Entry[] {
 		const cluster = raw.slice(i, j);
 		const first = cluster[0];
 		if (!first) break;
-		if (cluster.length === 1) {
-			out.push(first);
-			i = j;
-			continue;
-		}
+		// Every cluster goes through NFC, singleton ones included: a single
+		// code point can still have a canonical decomposition (U+212B ANGSTROM
+		// SIGN normalises to U+00C5), and the server's text is composed.
 		const composed = [...cluster.map((e) => String.fromCodePoint(e.cp)).join('').normalize('NFC')];
 		const nonNull = cluster.filter((e) => e.src.node !== null);
 		const firstNode = nonNull[0];

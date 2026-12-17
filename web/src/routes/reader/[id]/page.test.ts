@@ -151,6 +151,12 @@ describe('reader page', () => {
 		expect(mark.className).toContain('hl-amber');
 		expect(mark.textContent).toBe(FIRST_QUOTE);
 		expect(container.textContent).toContain('the good line');
+		// The list dot carries the same colour class.
+		expect(container.querySelector('.hl-dot.hl-amber')).toBeTruthy();
+
+		// The reader is the main viewer; the original page is one click away.
+		const original = screen.getByRole('link', { name: /Open original page/ });
+		expect(original.getAttribute('href')).toBe('https://example.test/harbor');
 	});
 
 	it('lists detached highlights separately with their reason', async () => {
@@ -185,7 +191,10 @@ describe('reader page', () => {
 		select(container, 'the boats come home');
 		await waitFor(() => expect(screen.getByRole('toolbar', { name: 'Highlight this selection' })).toBeTruthy());
 		for (const color of ['amber', 'magenta', 'teal', 'blue']) {
-			expect(screen.getByRole('button', { name: `Highlight in ${color}` })).toBeTruthy();
+			const button = screen.getByRole('button', { name: `Highlight in ${color}` });
+			expect(button).toBeTruthy();
+			// The colour class that sets --hl, not a name app.css does not style.
+			expect(button.querySelector(`.hl-swatch.hl-${color}`)).toBeTruthy();
 		}
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Highlight in teal' }));
@@ -251,6 +260,18 @@ describe('reader page', () => {
 		await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
 		expect(calls.find((c) => c.method === 'DELETE')!.path).toBe('/api/highlights/h2');
 		await waitFor(() => expect(container.textContent).not.toContain('a line that is gone'));
+	});
+
+	it('lists an imported highlight as kept from the import', async () => {
+		stubFetch(
+			readerFixture([
+				highlightFixture({ id: 'h3', quote: 'kept from raindrop', note: '', imported: true, start: undefined, end: undefined })
+			])
+		);
+		const { container } = render(Page);
+		await waitFor(() => expect(container.textContent).toContain('kept from raindrop'));
+		expect(container.textContent).toContain('Kept from your import');
+		expect(container.querySelector('.hl-dot.hl-imported')).not.toBeNull();
 	});
 
 	it('says view-only for a piece that cannot be highlighted', async () => {

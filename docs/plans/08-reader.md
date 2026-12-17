@@ -2,7 +2,7 @@
 
 **Status:** in progress — the anchor, the reader renderer, the highlight store and API, the
 re-extraction hook, the reader route and the item page's highlight list have landed; the note
-preview toggle, the reader-as-default question and the phone/desktop demo are outstanding ·
+preview toggle and the phone/desktop demo are outstanding ·
 **Design refs:** [§9](../design.md#9-ui-sveltekit-embedded) (Reader, highlights),
 [A3](../open-questions.md), [H2](../open-questions.md), [L1/L3](../open-questions.md)
 **Depends on:** phase 3 (extraction) · **Gate:** none · **Est:** a weekend
@@ -130,9 +130,11 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
 - [ ] Accessibility: selecting text with the keyboard (shift+arrows) works; the toolbar is reachable;
       the focus ring is magenta and visible; highlight colours have text/shape indicators, not colour
       alone.
-- [ ] Reader is the default view for an article item; the archive link (phase 11) sits beside it.
-      (Today the item page offers a primary Read button; the home grid still opens the item page.
-      Choosing whether a card click goes straight to the reader is a product call, not made here.)
+- [x] Reader is the default view for an article item; the archive link (phase 11) sits beside it.
+      Settled by Autumn (2026-12-17): cards and search hits still open the item page, whose primary
+      Read button opens the reader; the reader has an "Open original page" link beside the text
+      (the primary archive link joins it in phase 11) and its header links back to the item page
+      for tags, notes and edits.
 
 ## Exit criteria
 

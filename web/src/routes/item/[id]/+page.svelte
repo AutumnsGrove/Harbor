@@ -282,10 +282,13 @@
 		}
 	}
 
+	// Placed highlights in text order, then the imported ones (which have a
+	// quote but no span to sort on) after them; detached ones live in their own
+	// group below.
 	function placedHighlights(): Highlight[] {
 		return highlights
-			.filter((hl) => !hl.detached && hl.start !== undefined && hl.end !== undefined)
-			.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+			.filter((hl) => !hl.detached)
+			.sort((a, b) => (a.start ?? Number.MAX_SAFE_INTEGER) - (b.start ?? Number.MAX_SAFE_INTEGER));
 	}
 
 	function detachedHighlights(): Highlight[] {
@@ -527,7 +530,7 @@
 				{#each placedHighlights() as hl (hl.id)}
 					<a class="hl-row" href={`/reader/${entry.id}`}>
 						<span
-							class="hl-dot hl-swatch-{hl.color}"
+							class="hl-dot hl-{hl.color}"
 							class:hl-imported={hl.imported}
 							aria-hidden="true"
 						></span>
@@ -544,7 +547,7 @@
 						<p class="hint">The text around these highlights has changed since they were made.</p>
 						{#each detachedHighlights() as hl (hl.id)}
 							<div class="hl-row">
-								<span class="hl-dot hl-swatch-{hl.color}" aria-hidden="true"></span>
+								<span class="hl-dot hl-{hl.color}" aria-hidden="true"></span>
 								<span class="hl-row-text">
 									<span class="hl-quote">{hl.quote}</span>
 									{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}

@@ -323,6 +323,12 @@
 					<i class="dot"></i>
 				{/if}
 				<span>Saved {day(entry.savedAt)}</span>
+				{#if entry.url}
+					<!-- Reading happens here; the page it came from is one click away. -->
+					<a class="btn sm" href={entry.url} target="_blank" rel="noreferrer">
+						<Icon name="external-link" size={13} /> Open original page
+					</a>
+				{/if}
 			</div>
 		</header>
 
@@ -368,7 +374,7 @@
 						onclick={() => createHighlight(color)}
 						disabled={busy}
 					>
-						<span class="hl-swatch hl-swatch-{color}" aria-hidden="true"></span>
+						<span class="hl-swatch hl-{color}" aria-hidden="true"></span>
 						<span class="hl-pick-name">{color}</span>
 					</button>
 				{/each}
@@ -381,7 +387,7 @@
 				{#each highlights.filter((hl) => !hl.detached) as hl (hl.id)}
 					<button type="button" class="hl-row" onclick={() => openEditor(hl)}>
 						<span
-							class="hl-dot hl-swatch-{hl.color}"
+							class="hl-dot hl-{hl.color}"
 							class:hl-imported={hl.imported}
 							aria-hidden="true"
 						></span>
@@ -401,7 +407,7 @@
 				<p class="hint">The text around these highlights has changed since they were made.</p>
 				{#each detached as hl (hl.id)}
 					<div class="hl-row">
-						<span class="hl-dot hl-swatch-{hl.color}" aria-hidden="true"></span>
+						<span class="hl-dot hl-{hl.color}" aria-hidden="true"></span>
 						<span class="hl-row-text">
 							<span class="hl-quote">{hl.quote}</span>
 							{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
@@ -449,7 +455,7 @@
 							aria-label={`Colour: ${color}`}
 							onclick={() => (editing && (editing.color = color))}
 						>
-							<span class="hl-swatch hl-swatch-{color}" aria-hidden="true"></span>
+							<span class="hl-swatch hl-{color}" aria-hidden="true"></span>
 							<span class="hl-pick-name">{color}</span>
 						</button>
 					{/each}
