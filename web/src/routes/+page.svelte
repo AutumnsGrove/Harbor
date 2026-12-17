@@ -9,6 +9,7 @@
 
 	import Card from '../lib/components/Card.svelte';
 	import Composer from '../lib/components/Composer.svelte';
+	import CoverArt from '../lib/components/CoverArt.svelte';
 	import SearchBar from '../lib/components/SearchBar.svelte';
 	import Icon from '../lib/components/Icon.svelte';
 
@@ -487,7 +488,8 @@
 					{#if entry.kind === 'pending'}
 						<article class="card pending" aria-label={`${entry.job.title} — saving`}>
 							<div class="cover">
-								<span class="kindmark"><Icon name="clock" size={20} /></span>
+								<CoverArt id={entry.job.id} />
+								<span class="pendinglbl"><Icon name="clock" size={13} /> Saving…</span>
 							</div>
 							<div class="body">
 								<h3>{pendingTitle(entry.job)}</h3>

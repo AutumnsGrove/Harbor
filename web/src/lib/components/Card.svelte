@@ -1,21 +1,21 @@
 <script lang="ts">
 	// One card in the masonry feed. The cover is the page's own og:image, proxied
-	// by this origin (issue #49); a card without one keeps the gradient and the
-	// kind glyph, which is the honest placeholder for a note or a failed fetch.
+	// by this origin (issue #49); a card without one wears one of the eight
+	// painted cover feels (plans/15) instead of an empty box.
 	import type { Item } from '#lib/api';
-	import { coverRatio, lightAt, seedOf } from '#lib/art';
+	import { coverRatio, seedOf } from '#lib/art';
 	import { kindIcons } from '#lib/kinds';
 
+	import CoverArt from './CoverArt.svelte';
 	import Icon from './Icon.svelte';
 
 	let { item }: { item: Item } = $props();
 
-	// A wall of identical placeholders reads as broken, so the item id decides
-	// the proportion and where the light falls (lib/art.ts). The item page uses
-	// the same seed, so the card and the page it opens look like one thing.
+	// The item id decides the proportion, so the card and the item page it opens
+	// agree, and the same seed picks the fallback feel when the model has not
+	// answered yet (lib/art.ts and lib/feel.ts).
 	const seed = $derived(seedOf(item.id));
 	const ratio = $derived(coverRatio(item.kind, seed));
-	const light = $derived(lightAt(seed));
 
 	// A cover that fails to load is the same as no cover: one silent fallback,
 	// not a broken-image icon.
@@ -101,7 +101,7 @@
 			</p>
 		</div>
 	{:else}
-		<div class="cover" style:--ax={light.x} style:--ay={light.y} style:--ratio={ratio}>
+		<div class="cover" style:--ratio={ratio}>
 			{#if showCover}
 				<img
 					class="coverimg"
@@ -114,10 +114,7 @@
 					onerror={() => (coverFailed = true)}
 				/>
 			{:else}
-				<span class="kindmark">
-					<Icon name={kindIcons[item.kind] ?? 'link'} size={24} />
-				</span>
-				<span class="kindtag">{kindNames[item.kind] ?? 'Link'}</span>
+				<CoverArt id={item.id} coverFeel={item.coverFeel} />
 			{/if}
 			{#if item.readLater}
 				<span class="rl" title="Read later"><Icon name="clock" size={14} /></span>

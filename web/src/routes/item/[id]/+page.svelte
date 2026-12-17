@@ -6,9 +6,12 @@
 	import { page } from '$app/state';
 
 	import { api, isApiError, type Highlight, type Item } from '#lib/api';
-	import { coverRatio, lightAt, seedOf } from '#lib/art';
-	import { kindHeadings, kindIcons, kinds } from '#lib/kinds';
+	import { coverRatio, seedOf } from '#lib/art';
+	import { feelName } from '#lib/feel';
+	import { kindIcons, kinds } from '#lib/kinds';
 
+	import CoverArt from '../../../lib/components/CoverArt.svelte';
+	import FeelPicker from '../../../lib/components/FeelPicker.svelte';
 	import Icon from '../../../lib/components/Icon.svelte';
 	import KindPanel from '../../../lib/components/KindPanel.svelte';
 	import SummaryBlock from '../../../lib/components/SummaryBlock.svelte';
@@ -49,13 +52,12 @@
 	let titleEl = $state<HTMLTextAreaElement | null>(null);
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
-	// The art column: the page's own cover when it has one, otherwise the same
-	// lit placeholder the card showed. Same seed as the card, so the shape and
-	// the light match the thing you clicked. A cover that fails is no cover.
+	// The art column: the page's own cover when it has one, otherwise the painted
+	// cover feel (plans/15). Same seed as the card, so the shape matches the thing
+	// you clicked; the picker under it changes the model's pick in one tap.
 	let coverFailed = $state(false);
 	const seed = $derived(seedOf(id));
 	const ratio = $derived(coverRatio(item?.kind ?? 'article', seed));
-	const light = $derived(lightAt(seed));
 
 	// Notes and posts are text, and the feed already shows them as text cards
 	// (Card.svelte's isText), so their page has no art column: the words are it.
@@ -412,7 +414,7 @@
 
 		<div class="hero" class:solo>
 		{#if !solo}
-		<div class="hero-art" style:--ratio={ratio} style:--ax={light.x} style:--ay={light.y}>
+		<div class="hero-art" style:--ratio={ratio}>
 			{#if entry.cover && !coverFailed}
 				<!-- The same stored cover the card uses (#49), cropped to the
 				     proportion the card chose. A failure falls back to the art. -->
@@ -427,9 +429,16 @@
 				/>
 			{:else}
 				<div class="item-art" aria-hidden="true">
-					<span class="kindmark"><Icon name={kindIcons[entry.kind]} size={36} /></span>
-					<span class="kindtag">{kindHeadings[entry.kind]}</span>
+					<CoverArt id={entry.id} coverFeel={entry.coverFeel} />
 				</div>
+				<FeelPicker
+					id={entry.id}
+					coverFeel={entry.coverFeel}
+					onpick={(key) => {
+						if (item) item = { ...item, coverFeel: key };
+						say(`Cover feel: ${feelName(key)}`);
+					}}
+				/>
 			{/if}
 		</div>
 		{/if}

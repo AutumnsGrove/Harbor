@@ -814,14 +814,8 @@ a {
 	aspect-ratio: var(--ratio, 16 / 10);
 	border-radius: 16px;
 	overflow: hidden;
-	/* The light falls somewhere different on every placeholder (--ax/--ay come
-	   from the item id in Card.svelte). A real cover paints over all of it. */
-	background:
-		radial-gradient(70% 90% at var(--ax, 30%) var(--ay, 20%), rgba(242, 184, 102, 0.22), transparent 72%),
-		linear-gradient(150deg, var(--surf2), var(--surf) 60%, var(--surf3));
+	background: var(--surf);
 	box-shadow: var(--lift);
-	display: grid;
-	place-items: center;
 	transition:
 		transform var(--dur) var(--ease),
 		box-shadow var(--dur) var(--ease);
@@ -835,15 +829,29 @@ a {
 		0 0 0 1px rgba(242, 184, 102, 0.16);
 }
 
-.card .kindtag {
+/* The eight painted covers (plans/15): inline SVG filling whatever cover box it
+   sits in, on cards, the item page and pending cards alike. */
+.coverart {
 	position: absolute;
-	left: 12px;
+	inset: 0;
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.pendinglbl {
+	position: absolute;
+	left: 10px;
 	bottom: 10px;
-	color: var(--mute);
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: rgba(6, 12, 14, 0.66);
+	backdrop-filter: blur(8px);
+	color: var(--amb);
 	font-size: var(--t-xs);
-	font-weight: 500;
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
 }
 
 /* A fade, not a slide: nothing about a card's position may change after it is
@@ -867,17 +875,6 @@ a {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
-}
-
-.card .kindmark {
-	color: var(--mute);
-	display: grid;
-	place-items: center;
-	width: 56px;
-	height: 56px;
-	border-radius: 50%;
-	background: rgba(9, 18, 20, 0.5);
-	box-shadow: inset 0 0 0 1px rgba(232, 236, 230, 0.1);
 }
 
 .card .rl {
@@ -1794,37 +1791,59 @@ input.switch:checked::after {
 	object-fit: cover;
 }
 
-/* No picture: the card's lamp-lit placeholder, larger. The same light falls in
-   the same place as on the card (--ax / --ay), so it is recognisably that item. */
+/* No picture: the painted cover fills the art column; the picker sits under it
+   and changes the model's pick in one tap (plans/15). */
 .item-art {
 	position: relative;
-	display: grid;
-	place-items: center;
-	background:
-		radial-gradient(75% 85% at var(--ax, 30%) var(--ay, 20%), rgba(242, 184, 102, 0.26), transparent 72%),
-		linear-gradient(150deg, var(--surf2), var(--surf) 60%, var(--surf3));
+	display: block;
+	overflow: hidden;
+	background: var(--surf);
 }
 
-.item-art .kindmark {
+.feelpick {
 	display: grid;
-	place-items: center;
-	width: 96px;
-	height: 96px;
-	border-radius: 50%;
-	color: var(--mute);
-	background: rgba(9, 18, 20, 0.5);
-	box-shadow: inset 0 0 0 1px rgba(232, 236, 230, 0.1);
+	gap: 8px;
+	margin-top: 14px;
 }
 
-.item-art .kindtag {
-	position: absolute;
-	left: 22px;
-	bottom: 20px;
-	color: var(--mute);
-	font-size: var(--t-s);
-	font-weight: 500;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
+.feelopts {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.feelopt {
+	all: unset;
+	box-sizing: border-box;
+	cursor: pointer;
+	display: block;
+	position: relative;
+	aspect-ratio: 16 / 10;
+	border-radius: 10px;
+	overflow: hidden;
+	box-shadow: 0 0 0 1px rgba(232, 236, 230, 0.07);
+}
+
+.feelopt:hover {
+	box-shadow: 0 0 0 1px rgba(232, 236, 230, 0.24);
+}
+
+.feelopt[aria-pressed='true'] {
+	box-shadow: 0 0 0 2px var(--acc);
+}
+
+.feelopt:focus-visible {
+	outline: 2px solid var(--acc);
+	outline-offset: 2px;
+}
+
+.feelopt[disabled] {
+	opacity: 0.6;
+	pointer-events: none;
+}
+
+.feelproblem {
+	color: var(--acc);
 }
 
 .item-source {
@@ -2164,12 +2183,6 @@ p.ambc {
 .card.pending .cover {
 	background: var(--amb-soft);
 	border: 1px dashed rgba(242, 184, 102, 0.45);
-}
-
-.card.pending .kindmark {
-	color: var(--amb);
-	background: none;
-	box-shadow: none;
 }
 
 .pending-note {

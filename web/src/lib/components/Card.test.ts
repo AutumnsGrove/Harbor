@@ -3,6 +3,7 @@ import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 
 import type { Item } from '#lib/api';
+import { fallbackFeel } from '#lib/feel';
 
 import Card from './Card.svelte';
 
@@ -44,15 +45,31 @@ describe('Card', () => {
 		expect(image?.getAttribute('loading')).toBe('lazy');
 		expect(image?.getAttribute('decoding')).toBe('async');
 
-		// The gradient stays behind the image; the glyph is not drawn over it.
+		// The real cover paints over the art; no painted cover is drawn under it.
 		expect(container.querySelector('.kindmark')).toBeNull();
+		expect(container.querySelector('svg.coverart')).toBeNull();
 	});
 
-	it('keeps the placeholder for an item with no cover', () => {
+	it('draws a painted cover for an item with no cover, never a kind glyph', () => {
 		const { container } = render(Card, { item: item() });
 
 		expect(container.querySelector('img.coverimg')).toBeNull();
-		expect(container.querySelector('.kindmark')).not.toBeNull();
+		expect(container.querySelector('.kindmark')).toBeNull();
+		const art = container.querySelector('svg.coverart');
+		expect(art).not.toBeNull();
+		expect(art?.getAttribute('aria-hidden')).toBe('true');
+		// No stored pick: the seeded fallback draws, and the same id draws the same feel.
+		expect(art?.getAttribute('data-feel')).toBe(fallbackFeel('item-1'));
+	});
+
+	it('draws the model pick when the item has one, and the fallback for a stray value', () => {
+		const stored = render(Card, { item: item({ coverFeel: 'lamp' }) });
+		expect(stored.container.querySelector('svg.coverart')?.getAttribute('data-feel')).toBe('lamp');
+
+		const stray = render(Card, { item: item({ coverFeel: 'purple' }) });
+		expect(stray.container.querySelector('svg.coverart')?.getAttribute('data-feel')).toBe(
+			fallbackFeel('item-1')
+		);
 	});
 
 	// Issue #76: a save the page refused is filed, not failed, so the card says
@@ -98,9 +115,10 @@ describe('Card', () => {
 		image?.dispatchEvent(new Event('error'));
 		await Promise.resolve();
 
-		// The card is still a card: no broken-image box, the glyph returns.
+		// The card is still a card: no broken-image box, the painted cover returns.
 		expect(container.querySelector('.cover')).not.toBeNull();
 		expect(container.querySelector('img.coverimg')).toBeNull();
-		expect(container.querySelector('.kindmark')).not.toBeNull();
+		expect(container.querySelector('.kindmark')).toBeNull();
+		expect(container.querySelector('svg.coverart')).not.toBeNull();
 	});
 });
