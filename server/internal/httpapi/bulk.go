@@ -3,11 +3,13 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
+	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 )
 
@@ -50,8 +52,21 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		changed, err = s.library.BulkAddToSpace(ctx, req.IDs, req.SpaceID)
 	case "refresh":
 		changed, err = s.library.BulkRefresh(ctx, req.IDs)
+	case "purge":
+		var result store.PurgeResult
+		result, err = s.library.BulkPurge(ctx, req.IDs)
+		if err == nil {
+			// The commit already recorded the cleanup entries; run them on a
+			// context that survives the request so a disconnect does not cancel
+			// the Worker call. Anything still left is retried by the daily loop.
+			cleanupCtx := context.WithoutCancel(ctx)
+			if cleanupErr := purge.Cleanup(cleanupCtx, s.cfg.DataDir, s.objects, s.log, s.library); cleanupErr != nil {
+				s.log.Warn("purge cleanup will be retried", "error", cleanupErr)
+			}
+			changed = result.Deleted
+		}
 	default:
-		writeError(w, http.StatusBadRequest, "action must be delete, tag, add-to-space or refresh")
+		writeError(w, http.StatusBadRequest, "action must be delete, tag, add-to-space, refresh or purge")
 		return
 	}
 	switch {
