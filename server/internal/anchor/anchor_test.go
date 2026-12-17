@@ -81,6 +81,8 @@ func TestNormalise(t *testing.T) {
 		{"drops soft hyphen", "har\u00adbor", "harbor"},
 		{"non-breaking space is whitespace", "the\u00a0lamp is lit", "the lamp is lit"},
 		{"NFC composes", "e\u0301", "\u00e9"},
+		{"NFC composes once a dropped rune is out of the way", "e\u200b\u0301", "\u00e9"},
+		{"NFC composes around a dropped soft hyphen", "e\u00ad\u0301", "\u00e9"},
 		{"already normal", "the lamp is lit", "the lamp is lit"},
 		{"empty", " \n\t ", ""},
 		{"punctuation stays", "the lamp is lit — quietly.", "the lamp is lit — quietly."},
@@ -256,6 +258,30 @@ func TestResolve(t *testing.T) {
 		}
 		if res.Anchor != a {
 			t.Fatalf("a detached result must leave the anchor alone: %+v", res.Anchor)
+		}
+	})
+
+	t.Run("a decomposed quote left by a dropped zero-width character still round-trips", func(t *testing.T) {
+		// pi-review #140: dropping a ZWSP between e and a combining acute must
+		// still leave composed NFC, or the rewritten anchor detaches on the
+		// next resolve against the same text.
+		text := "The cafe\u200b\u0301 is open."
+		a, err := Build(text, "cafe\u200b\u0301 is open", "", "", 0, "en")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Quote != "caf\u00e9 is open" {
+			t.Fatalf("quote = %q, want the composed NFC quote", a.Quote)
+		}
+		res := Resolve(text, a)
+		if !res.Matched {
+			t.Fatalf("detached: %s", res.Reason)
+		}
+		assertSpan(t, res, text, a.Quote)
+		again := Resolve(text, res.Anchor)
+		if !again.Matched || again.Start != res.Start || again.End != res.End {
+			t.Fatalf("rewritten anchor is not a fixed point: matched=%v start=%d end=%d reason=%q",
+				again.Matched, again.Start, again.End, again.Reason)
 		}
 	})
 

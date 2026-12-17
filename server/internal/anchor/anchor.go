@@ -75,7 +75,11 @@ func Normalise(s string) string {
 		b.WriteRune(r)
 		wrote = true
 	}
-	return b.String()
+	// NFC again, because dropping a zero-width character can leave a base rune
+	// and a combining mark that the first pass could not compose ("e\u200b\u0301"
+	// only becomes "é" once the ZWSP is gone). Without this the output is not
+	// NFC and not idempotent, and a resolved anchor would not resolve again.
+	return norm.NFC.String(b.String())
 }
 
 // dropped is what foldRune returns for a rune Normalise removes entirely
