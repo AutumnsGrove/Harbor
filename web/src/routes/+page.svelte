@@ -83,6 +83,10 @@
 
 	async function load() {
 		const seq = ++feedSeq;
+		// A full reload supersedes any in-flight chip switch or load-more; its
+		// finally will skip the reset (stale seq), so clear the shared spinner
+		// here or it could stay stuck true.
+		loadingMore = false;
 		problem = null;
 		try {
 			const [page, status] = await Promise.all([
