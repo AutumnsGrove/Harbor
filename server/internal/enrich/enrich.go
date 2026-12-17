@@ -524,7 +524,46 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		enrichment.ContentText = item.Note
 	}
 	_, err = e.Store.ApplyEnrichment(ctx, item.ID, enrichment)
-	return err
+	if err != nil {
+		return err
+	}
+	// Every enrichment pass checks the item's highlights against what the
+	// reader can now see — including a pass that emptied the text, which
+	// detaches everything. ReanchorHighlights is a no-op when the version hash
+	// is still the one the anchors were placed against.
+	e.reanchorHighlights(ctx, item.ID)
+	return nil
+}
+
+// highlightReanchorer is the part of the store that re-places reader highlights
+// against a new extraction. It is separate from Store and checked for
+// optionally, so a store without re-anchoring (or a test double) still
+// enriches: the reader resolves highlights against the current text every time
+// it lists them, so a missed pass shows a right span and only rewrites the
+// stored anchor on the next extraction change.
+type highlightReanchorer interface {
+	ReanchorHighlights(ctx context.Context, itemID string) (reanchored, detached int, err error)
+}
+
+// reanchorHighlights re-places the item's highlights after the extraction wrote
+// new text, and logs the counts (plans/08). It never fails the enrichment: the
+// row is already written, and a highlight is a note about the text, not the
+// text itself.
+func (e *Enricher) reanchorHighlights(ctx context.Context, itemID string) {
+	reanchorer, ok := e.Store.(highlightReanchorer)
+	if !ok {
+		return
+	}
+	reanchored, detached, err := reanchorer.ReanchorHighlights(ctx, itemID)
+	if err != nil {
+		if e.Log != nil {
+			e.Log.Warn("re-anchoring highlights failed", "item", itemID, "error", err)
+		}
+		return
+	}
+	if (reanchored > 0 || detached > 0) && e.Log != nil {
+		e.Log.Info("highlights re-anchored", "item", itemID, "reanchored", reanchored, "detached", detached)
+	}
 }
 
 // tryVideoMetadata files a video the page would not give up: its public
