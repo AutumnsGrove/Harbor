@@ -246,7 +246,7 @@ func TestCoverVersionChangesWhenTheImageDoes(t *testing.T) {
 	}
 
 	// The same item with a new og:image, which is what a re-enrichment writes.
-	if _, err := library.ApplyEnrichment(context.Background(), "a", store.Enrichment{
+	if _, _, err := library.ApplyEnrichment(context.Background(), "a", store.Enrichment{
 		OGJSON:     `{"image":"https://example.test/two.png"}`,
 		Kind:       model.KindArticle,
 		KindSource: model.KindSourceAI,

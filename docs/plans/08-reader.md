@@ -116,9 +116,9 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
       reader.
 - [x] Re-extraction hook: when `text_hash` changes, re-anchor in the enrichment job, set
       `highlights.detached` on each, and log the counts (`reanchored`, `detached`). The store CRUD
-      (`CreateHighlight`, `Highlight`, `UpdateHighlight`, `DeleteHighlight`, `ReanchorHighlights`,
-      `ResolveHighlights`), the HTTP routes and the `enrich` pass are in. The item page's detached
-      count belongs to the item-page task above and is still to build.
+      (`CreateHighlight`, `Highlight`, `UpdateHighlight`, `DeleteHighlight`, `ResolveHighlights`),
+      the HTTP routes, and the re-anchor pass inside `ApplyEnrichment`'s transaction are in. The
+      item page's detached count belongs to the item-page task above and is still to build.
 - [ ] Markdown notes: render `items.note` with a preview toggle through the same sanitiser (phase 2
       shipped a plain textarea); `FuzzMarkdownNote` covers both the note path and the reader.
       (`extract.RenderNote` and `FuzzMarkdownNote` have landed; the item page's preview toggle is

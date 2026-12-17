@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/anchor"
 	"github.com/AutumnsGrove/Harbor/server/internal/extract"
@@ -366,7 +367,7 @@ func TestDeletingAnItemCascadesHighlights(t *testing.T) {
 	}
 }
 
-func TestReanchorHighlights(t *testing.T) {
+func TestReanchorOnExtractionChange(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("an unchanged extraction processes nothing", func(t *testing.T) {
@@ -375,12 +376,9 @@ func TestReanchorHighlights(t *testing.T) {
 		if _, err := s.CreateHighlight(ctx, item.ID, HighlightInput{Quote: "a quote that never was"}); err != nil {
 			t.Fatal(err)
 		}
-		reanchored, detached, err := s.ReanchorHighlights(ctx, item.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reanchored != 0 || detached != 0 {
-			t.Fatalf("reanchored=%d detached=%d, want 0 and 0 when the text is unchanged", reanchored, detached)
+		// Re-extracting the same text is a no-op, detached highlight included.
+		if counts := setContent(t, s, item.ID, highlightMD); counts.Reanchored != 0 || counts.Detached != 0 {
+			t.Fatalf("counts = %+v, want 0 and 0 when the text is unchanged", counts)
 		}
 	})
 
@@ -393,14 +391,8 @@ func TestReanchorHighlights(t *testing.T) {
 		}
 
 		edited := "A fresh opening paragraph that was not there before.\n\n" + highlightMD
-		setContent(t, s, item.ID, edited)
-
-		reanchored, detached, err := s.ReanchorHighlights(ctx, item.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reanchored != 1 || detached != 0 {
-			t.Fatalf("reanchored=%d detached=%d, want 1 and 0", reanchored, detached)
+		if counts := setContent(t, s, item.ID, edited); counts.Reanchored != 1 || counts.Detached != 0 {
+			t.Fatalf("counts = %+v, want 1 reanchored and 0 detached", counts)
 		}
 		got, err := s.Highlight(ctx, h.ID)
 		if err != nil {
@@ -425,12 +417,8 @@ func TestReanchorHighlights(t *testing.T) {
 		}
 
 		// A second pass on the same text has nothing left to do.
-		reanchored, detached, err = s.ReanchorHighlights(ctx, item.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reanchored != 0 || detached != 0 {
-			t.Fatalf("second pass reanchored=%d detached=%d, want 0 and 0", reanchored, detached)
+		if counts := setContent(t, s, item.ID, edited); counts.Reanchored != 0 || counts.Detached != 0 {
+			t.Fatalf("second pass counts = %+v, want 0 and 0", counts)
 		}
 	})
 
@@ -448,14 +436,8 @@ func TestReanchorHighlights(t *testing.T) {
 
 		edited := strings.Replace(highlightMD, "By noon the gulls sit on the railings and the lamp is lit.",
 			"By noon the crows gather on the roof and the lamp is lit.", 1)
-		setContent(t, s, item.ID, edited)
-
-		reanchored, detached, err := s.ReanchorHighlights(ctx, item.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reanchored != 0 || detached != 1 {
-			t.Fatalf("reanchored=%d detached=%d, want 0 and 1", reanchored, detached)
+		if counts := setContent(t, s, item.ID, edited); counts.Reanchored != 0 || counts.Detached != 1 {
+			t.Fatalf("counts = %+v, want 0 reanchored and 1 detached", counts)
 		}
 		got, err := s.Highlight(ctx, h.ID)
 		if err != nil {
@@ -476,23 +458,14 @@ func TestReanchorHighlights(t *testing.T) {
 		}
 
 		// Not retried until the text changes again.
-		reanchored, detached, err = s.ReanchorHighlights(ctx, item.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reanchored != 0 || detached != 0 {
-			t.Fatalf("a detached highlight was retried on the same text: reanchored=%d detached=%d", reanchored, detached)
+		if counts := setContent(t, s, item.ID, edited); counts.Reanchored != 0 || counts.Detached != 0 {
+			t.Fatalf("a detached highlight was retried on the same text: counts = %+v", counts)
 		}
 
 		// The sentence coming back is an extraction change: it places again and
 		// the detached flag clears.
-		setContent(t, s, item.ID, highlightMD)
-		reanchored, detached, err = s.ReanchorHighlights(ctx, item.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reanchored != 1 || detached != 0 {
-			t.Fatalf("restored text: reanchored=%d detached=%d, want 1 and 0", reanchored, detached)
+		if counts := setContent(t, s, item.ID, highlightMD); counts.Reanchored != 1 || counts.Detached != 0 {
+			t.Fatalf("restored text: counts = %+v, want 1 reanchored and 0 detached", counts)
 		}
 		got, err = s.Highlight(ctx, h.ID)
 		if err != nil {
@@ -521,13 +494,8 @@ func TestReanchorHighlights(t *testing.T) {
 		}
 
 		edited := "Lead paragraph.\n\n" + highlightMD
-		setContent(t, s, item.ID, edited)
-		reanchored, detached, err := s.ReanchorHighlights(ctx, item.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reanchored != 1 || detached != 0 {
-			t.Fatalf("reanchored=%d detached=%d, want 1 and 0 (the reader highlight only)", reanchored, detached)
+		if counts := setContent(t, s, item.ID, edited); counts.Reanchored != 1 || counts.Detached != 0 {
+			t.Fatalf("counts = %+v, want 1 reanchored and 0 detached (the reader highlight only)", counts)
 		}
 
 		after, err := s.HighlightsForItem(ctx, item.ID)
@@ -605,21 +573,143 @@ func readerText(markdown string) string {
 	return extract.RenderReader(markdown).Text
 }
 
-// setContent pretends an extraction wrote new Markdown for the item.
-func setContent(t *testing.T, s *Store, itemID, markdown string) {
+// setContent pretends an extraction wrote new Markdown for the item, the way
+// the enrichment job writes one, and returns what that pass did to the item's
+// highlights (which ApplyEnrichment re-anchors in the same transaction).
+func setContent(t *testing.T, s *Store, itemID, markdown string) ReanchorCounts {
 	t.Helper()
 	item, err := s.GetItem(context.Background(), itemID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Written the way the enrichment job writes a new extraction.
-	if _, err := s.ApplyEnrichment(context.Background(), itemID, Enrichment{
+	_, counts, err := s.ApplyEnrichment(context.Background(), itemID, Enrichment{
 		Summary: item.Summary, Title: item.Title, Kind: item.Kind, KindSource: item.KindSource,
 		PromptVersion: item.PromptVersion, ExtractVersion: item.ExtractVersion,
 		ContentText: item.ContentText, ContentMD: markdown,
 		DetailsJSON: item.DetailsJSON, OGJSON: item.OGJSON,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("ApplyEnrichment: %v", err)
+	}
+	return counts
+}
+
+// pi-review #143: one corrupt anchor_json row must not take the item's other
+// highlights with it — not from the list, and not from the re-anchor pass.
+func TestMalformedAnchorDoesNotBreakTheItem(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	item := highlightedItem(t, s, highlightMD)
+	good, err := s.CreateHighlight(ctx, item.ID, selectionOf(t, readerText(highlightMD), "the gulls sit on the railings", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO highlights (id, item_id, quote, note, color, anchor_json, detached, created_at)
+		 VALUES ('malformed', ?, 'x', '', 'amber', '{not json', 0, ?)`,
+		item.ID, Stamp(time.Now().UTC())); err != nil {
+		t.Fatalf("inserting a malformed highlight: %v", err)
+	}
+
+	list, err := s.HighlightsForItem(ctx, item.ID)
+	if err != nil {
+		t.Fatalf("one malformed row failed the whole list: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("list has %d highlights, want 2", len(list))
+	}
+	for _, v := range ResolveHighlights(readerText(highlightMD), list) {
+		if v.Highlight.ID == "malformed" && (v.Matched || v.Reason == "") {
+			t.Fatalf("malformed highlight resolved as %+v, want detached with a reason", v)
+		}
+	}
+
+	// A new extraction re-anchors the valid highlight and detaches the bad one;
+	// the bad row does not stop the pass.
+	edited := "A fresh opening paragraph that was not there before.\n\n" + highlightMD
+	counts := setContent(t, s, item.ID, edited)
+	if counts.Reanchored != 1 || counts.Detached != 1 {
+		t.Fatalf("counts = %+v, want 1 reanchored and 1 detached", counts)
+	}
+	reanchored, err := s.Highlight(ctx, good.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reanchored.Detached {
+		t.Fatal("the valid highlight was not re-anchored")
+	}
+	bad, err := s.Highlight(ctx, "malformed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bad.Detached {
+		t.Fatal("the malformed highlight was not marked detached")
+	}
+}
+
+// pi-review #143: the re-anchor pass runs inside ApplyEnrichment's transaction,
+// so a failure leaves the item to be enriched again rather than marked ready
+// against text its highlights were never placed in.
+func TestApplyEnrichmentRollsBackWhenReanchorFails(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	item := highlightedItem(t, s, highlightMD)
+	if _, err := s.CreateHighlight(ctx, item.ID, selectionOf(t, readerText(highlightMD), "the gulls sit on the railings", 0)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.HighlightsForItem(ctx, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Make any attempt to rewrite a highlight fail inside SQLite.
+	if _, err := s.db.ExecContext(ctx,
+		`CREATE TRIGGER refuse_highlight_update BEFORE UPDATE ON highlights
+		 BEGIN SELECT RAISE(ABORT, 'refusing'); END`); err != nil {
+		t.Fatalf("creating the trigger: %v", err)
+	}
+
+	edited := "A fresh opening paragraph that was not there before.\n\n" + highlightMD
+	_, _, err = s.ApplyEnrichment(ctx, item.ID, Enrichment{
+		Kind:           item.Kind,
+		KindSource:     item.KindSource,
+		Title:          item.Title,
+		Summary:        item.Summary,
+		ContentText:    item.ContentText,
+		ContentMD:      edited,
+		PromptVersion:  item.PromptVersion,
+		ExtractVersion: item.ExtractVersion,
+	})
+	if err == nil {
+		t.Fatal("ApplyEnrichment succeeded even though the re-anchor pass failed")
+	}
+
+	// The whole pass rolled back: the item still has its old text and state,
+	// and the highlight's stored anchor and flag are untouched.
+	after, err := s.GetItem(ctx, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.ContentMD != item.ContentMD {
+		t.Fatalf("the new text was committed without its re-anchor pass")
+	}
+	if after.State != item.State {
+		t.Fatalf("state = %q, want it left as %q for a retry", after.State, item.State)
+	}
+	highlights, err := s.HighlightsForItem(ctx, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(highlights) != len(before) || highlights[0].AnchorJSON != before[0].AnchorJSON || highlights[0].Detached {
+		t.Fatalf("highlights changed by a rolled-back pass: %+v", highlights)
+	}
+
+	// With the failure gone, the retry succeeds and re-anchors.
+	if _, err := s.db.ExecContext(ctx, `DROP TRIGGER refuse_highlight_update`); err != nil {
+		t.Fatal(err)
+	}
+	if counts := setContent(t, s, item.ID, edited); counts.Reanchored != 1 || counts.Detached != 0 {
+		t.Fatalf("retry counts = %+v, want 1 reanchored and 0 detached", counts)
 	}
 }
 

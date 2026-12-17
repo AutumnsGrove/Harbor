@@ -407,7 +407,7 @@ func TestProcessSkipsAnUnchangedReadyItem(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	item := createItem(t, s, store.ItemInput{ID: "a", Note: "x"})
-	enriched, err := s.ApplyEnrichment(ctx, item.ID, store.Enrichment{
+	enriched, _, err := s.ApplyEnrichment(ctx, item.ID, store.Enrichment{
 		Kind: model.KindNote, KindSource: model.KindSourceAI,
 		Summary: "done", PromptVersion: DefaultPromptVersion, ExtractVersion: DefaultExtractVersion,
 	})
@@ -429,7 +429,7 @@ func TestPromptDriftReenriches(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	item := createItem(t, s, store.ItemInput{ID: "a", Note: "x"})
-	enriched, err := s.ApplyEnrichment(ctx, item.ID, store.Enrichment{
+	enriched, _, err := s.ApplyEnrichment(ctx, item.ID, store.Enrichment{
 		Kind: model.KindNote, KindSource: model.KindSourceAI,
 		Summary: "old prompt", PromptVersion: "tag.v0", ExtractVersion: DefaultExtractVersion,
 	})
@@ -1498,7 +1498,7 @@ func TestReenrichmentReanchorsHighlights(t *testing.T) {
 // it without losing what the extraction wrote.
 func agePrompt(t *testing.T, s *store.Store, item model.Item) model.Item {
 	t.Helper()
-	if _, err := s.ApplyEnrichment(context.Background(), item.ID, store.Enrichment{
+	if _, _, err := s.ApplyEnrichment(context.Background(), item.ID, store.Enrichment{
 		Kind:           item.Kind,
 		KindSource:     item.KindSource,
 		Title:          item.Title,

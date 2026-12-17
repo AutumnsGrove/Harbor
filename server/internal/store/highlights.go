@@ -68,7 +68,8 @@ func (s *Store) ReplaceImportedHighlights(ctx context.Context, itemID string, qu
 			return nil
 		}
 		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM highlights WHERE item_id = ? AND json_extract(anchor_json, '$.source') = ?`,
+			`DELETE FROM highlights
+			 WHERE item_id = ? AND json_valid(anchor_json) AND json_extract(anchor_json, '$.source') = ?`,
 			itemID, importedAnchorSource); err != nil {
 			return fmt.Errorf("clearing imported highlights for %s: %w", itemID, err)
 		}
@@ -89,12 +90,20 @@ func (s *Store) ReplaceImportedHighlights(ctx context.Context, itemID string, qu
 	})
 }
 
+// highlightOrder is oldest first, an imported row's index breaking a tie (its
+// created_at stamps already carry it, but old rows may share one), then id.
+// json_extract is guarded by json_valid: one corrupt anchor_json is a row to
+// detach, never a reason for the item's other highlights to vanish or fail to
+// re-anchor.
+const highlightOrder = `ORDER BY created_at,
+	CASE WHEN json_valid(anchor_json) THEN json_extract(anchor_json, '$.index') ELSE 0 END, id`
+
 // HighlightsForItem is the item page's read, in the order they were made.
 func (s *Store) HighlightsForItem(ctx context.Context, itemID string) ([]model.Highlight, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+highlightColumns+`
 		FROM highlights WHERE item_id = ?
-		ORDER BY created_at, COALESCE(json_extract(anchor_json, '$.index'), 0), id`, itemID)
+		`+highlightOrder, itemID)
 	if err != nil {
 		return nil, fmt.Errorf("highlights for %s: %w", itemID, err)
 	}
@@ -116,8 +125,8 @@ func (s *Store) HighlightsForItem(ctx context.Context, itemID string) ([]model.H
 func importedQuotesTx(ctx context.Context, tx *sql.Tx, itemID string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT quote FROM highlights
-		WHERE item_id = ? AND json_extract(anchor_json, '$.source') = ?
-		ORDER BY created_at, COALESCE(json_extract(anchor_json, '$.index'), 0), id`,
+		WHERE item_id = ? AND json_valid(anchor_json) AND json_extract(anchor_json, '$.source') = ?
+		`+highlightOrder,
 		itemID, importedAnchorSource)
 	if err != nil {
 		return nil, fmt.Errorf("reading imported highlights for %s: %w", itemID, err)
@@ -291,93 +300,83 @@ func (s *Store) DeleteHighlight(ctx context.Context, id string) error {
 	})
 }
 
-// ReanchorHighlights re-places an item's reader highlights against the item's
-// current reader text, once per extraction change (plans/08 "Risks").
-//
-// Every reader highlight whose stored text_hash differs from the current text's
-// is resolved again: a match has its anchor rewritten and detached cleared; a
-// miss keeps its anchor (its original context and quote) with the new version
-// stamped on it and detached set, so it is not retried until the text changes
-// again — there is no automatic retry, only the next extraction. Imported
-// highlights have no reader anchor and are left alone.
-//
-// The counts are what was processed in one pass: reanchored + detached is the
-// number of highlights whose stored version was out of date.
-func (s *Store) ReanchorHighlights(ctx context.Context, itemID string) (reanchored, detached int, err error) {
-	err = s.withTx(ctx, func(tx *sql.Tx) error {
-		item, err := getItemTx(ctx, tx, itemID)
-		if err != nil {
-			return err
-		}
-		reader := extract.RenderReader(item.ContentMD)
+// ReanchorCounts is what one extraction pass did to an item's reader
+// highlights: how many were placed again, and how many could not be.
+type ReanchorCounts struct {
+	Reanchored int
+	Detached   int
+}
 
-		rows, err := tx.QueryContext(ctx, `
-			SELECT id, item_id, quote, note, color, anchor_json, detached, created_at
-			FROM highlights WHERE item_id = ?
-			ORDER BY created_at, COALESCE(json_extract(anchor_json, '$.index'), 0), id`, itemID)
-		if err != nil {
-			return fmt.Errorf("reading highlights for %s: %w", itemID, err)
-		}
-		var all []model.Highlight
-		for rows.Next() {
-			h, err := scanHighlight(rows)
-			if err != nil {
-				rows.Close()
-				return err
-			}
-			all = append(all, h)
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
-		rows.Close()
+// reanchorHighlightsTx is the re-anchor pass itself, inside the caller's
+// transaction. An error here rolls that transaction back — for ApplyEnrichment
+// that means the item is not marked ready against the new text, so the
+// enrichment is retried instead of leaving stored anchors stale forever.
+func reanchorHighlightsTx(ctx context.Context, tx *sql.Tx, item model.Item) (ReanchorCounts, error) {
+	var counts ReanchorCounts
+	reader := extract.RenderReader(item.ContentMD)
 
-		for _, h := range all {
-			if isImportedAnchor(h.AnchorJSON) {
-				continue
-			}
-			a, err := anchor.Parse([]byte(h.AnchorJSON))
-			if err != nil {
-				// A malformed reader anchor is detached, not a failed extraction.
-				if _, err := tx.ExecContext(ctx,
-					`UPDATE highlights SET detached = 1 WHERE id = ?`, h.ID); err != nil {
-					return fmt.Errorf("detaching highlight %s: %w", h.ID, err)
-				}
-				detached++
-				continue
-			}
-			if a.TextHash == reader.Hash {
-				continue // this extraction has already been placed against
-			}
-			res := anchor.Resolve(reader.Text, a)
-			stored := a
-			isDetached := true
-			if res.Matched {
-				stored = res.Anchor
-				isDetached = false
-				reanchored++
-			} else {
-				// Keep the original context; only the version moves forward.
-				stored.TextHash = reader.Hash
-				detached++
-			}
-			raw, err := json.Marshal(stored)
-			if err != nil {
-				return fmt.Errorf("encoding the anchor for highlight %s: %w", h.ID, err)
-			}
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE highlights SET anchor_json = ?, detached = ? WHERE id = ?`,
-				string(raw), boolInt(isDetached), h.ID); err != nil {
-				return fmt.Errorf("re-anchoring highlight %s: %w", h.ID, err)
-			}
-		}
-		return nil
-	})
+	rows, err := tx.QueryContext(ctx, `
+		SELECT `+highlightColumns+`
+		FROM highlights WHERE item_id = ?
+		`+highlightOrder, item.ID)
 	if err != nil {
-		return 0, 0, err
+		return counts, fmt.Errorf("reading highlights for %s: %w", item.ID, err)
 	}
-	return reanchored, detached, nil
+	var all []model.Highlight
+	for rows.Next() {
+		h, err := scanHighlight(rows)
+		if err != nil {
+			rows.Close()
+			return counts, err
+		}
+		all = append(all, h)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return counts, err
+	}
+	rows.Close()
+
+	for _, h := range all {
+		if isImportedAnchor(h.AnchorJSON) {
+			continue
+		}
+		a, err := anchor.Parse([]byte(h.AnchorJSON))
+		if err != nil {
+			// A malformed reader anchor is detached, not a failed extraction.
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE highlights SET detached = 1 WHERE id = ?`, h.ID); err != nil {
+				return counts, fmt.Errorf("detaching highlight %s: %w", h.ID, err)
+			}
+			counts.Detached++
+			continue
+		}
+		if a.TextHash == reader.Hash {
+			continue // this extraction has already been placed against
+		}
+		res := anchor.Resolve(reader.Text, a)
+		stored := a
+		isDetached := true
+		if res.Matched {
+			stored = res.Anchor
+			isDetached = false
+			counts.Reanchored++
+		} else {
+			// Keep the original context; only the version moves forward.
+			stored.TextHash = reader.Hash
+			counts.Detached++
+		}
+		raw, err := json.Marshal(stored)
+		if err != nil {
+			return counts, fmt.Errorf("encoding the anchor for highlight %s: %w", h.ID, err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE highlights SET anchor_json = ?, detached = ? WHERE id = ?`,
+			string(raw), boolInt(isDetached), h.ID); err != nil {
+			return counts, fmt.Errorf("re-anchoring highlight %s: %w", h.ID, err)
+		}
+	}
+	return counts, nil
 }
 
 // HighlightView is a highlight with its place in the item's current reader
@@ -398,7 +397,8 @@ type HighlightView struct {
 
 // ResolveHighlights places each highlight against the item's current text. It
 // writes nothing: the stored anchor is rewritten only when the extraction
-// changes (ReanchorHighlights), while reading stays a read.
+// changes (the pass ApplyEnrichment runs in its transaction), while reading
+// stays a read.
 func ResolveHighlights(text string, highlights []model.Highlight) []HighlightView {
 	out := make([]HighlightView, 0, len(highlights))
 	for _, h := range highlights {

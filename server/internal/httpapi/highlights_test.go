@@ -33,7 +33,7 @@ At night the boats come home past the breakwater and the lamp is lit. Every wind
 func articleItem(t *testing.T, h http.Handler, library *store.Store, markdown string) (itemID, text string) {
 	t.Helper()
 	saved := saveItem(t, h, map[string]any{"url": "https://example.com/article/" + uuid.NewString()})
-	if _, err := library.ApplyEnrichment(context.Background(), saved.Item.ID, store.Enrichment{
+	if _, _, err := library.ApplyEnrichment(context.Background(), saved.Item.ID, store.Enrichment{
 		Kind:        model.KindArticle,
 		ContentMD:   markdown,
 		ContentText: "a plain text stand-in",

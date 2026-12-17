@@ -236,7 +236,7 @@ type Embedder interface {
 // small: a pipeline that can reach anything is a pipeline whose failures are
 // hard to reason about.
 type Store interface {
-	ApplyEnrichment(ctx context.Context, id string, e store.Enrichment) (model.Item, error)
+	ApplyEnrichment(ctx context.Context, id string, e store.Enrichment) (model.Item, store.ReanchorCounts, error)
 	ApplyVideoMetadata(ctx context.Context, id string, m store.VideoMetadata) (model.Item, error)
 	ApplyUnreadable(ctx context.Context, id string, u store.Unreadable) (model.Item, error)
 	RecordEnrichmentFailure(ctx context.Context, id, message string, next *time.Time) (model.Item, error)
@@ -523,47 +523,18 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	if !hasURL(item) {
 		enrichment.ContentText = item.Note
 	}
-	_, err = e.Store.ApplyEnrichment(ctx, item.ID, enrichment)
+	// ApplyEnrichment re-anchors the item's reader highlights in the same
+	// transaction as the new text, so a failure here fails the whole pass and
+	// the job retries; the counts it returns are logged once.
+	_, reanchor, err := e.Store.ApplyEnrichment(ctx, item.ID, enrichment)
 	if err != nil {
 		return err
 	}
-	// Every enrichment pass checks the item's highlights against what the
-	// reader can now see — including a pass that emptied the text, which
-	// detaches everything. ReanchorHighlights is a no-op when the version hash
-	// is still the one the anchors were placed against.
-	e.reanchorHighlights(ctx, item.ID)
+	if reanchor.Reanchored > 0 || reanchor.Detached > 0 {
+		e.Log.Info("highlights re-anchored", "item", item.ID,
+			"reanchored", reanchor.Reanchored, "detached", reanchor.Detached)
+	}
 	return nil
-}
-
-// highlightReanchorer is the part of the store that re-places reader highlights
-// against a new extraction. It is separate from Store and checked for
-// optionally, so a store without re-anchoring (or a test double) still
-// enriches: the reader resolves highlights against the current text every time
-// it lists them, so a missed pass shows a right span and only rewrites the
-// stored anchor on the next extraction change.
-type highlightReanchorer interface {
-	ReanchorHighlights(ctx context.Context, itemID string) (reanchored, detached int, err error)
-}
-
-// reanchorHighlights re-places the item's highlights after the extraction wrote
-// new text, and logs the counts (plans/08). It never fails the enrichment: the
-// row is already written, and a highlight is a note about the text, not the
-// text itself.
-func (e *Enricher) reanchorHighlights(ctx context.Context, itemID string) {
-	reanchorer, ok := e.Store.(highlightReanchorer)
-	if !ok {
-		return
-	}
-	reanchored, detached, err := reanchorer.ReanchorHighlights(ctx, itemID)
-	if err != nil {
-		if e.Log != nil {
-			e.Log.Warn("re-anchoring highlights failed", "item", itemID, "error", err)
-		}
-		return
-	}
-	if (reanchored > 0 || detached > 0) && e.Log != nil {
-		e.Log.Info("highlights re-anchored", "item", itemID, "reanchored", reanchored, "detached", detached)
-	}
 }
 
 // tryVideoMetadata files a video the page would not give up: its public

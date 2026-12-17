@@ -80,19 +80,26 @@ type Enrichment struct {
 
 // ApplyEnrichment writes one successful pass and marks the item ready. A manual
 // kind is never overwritten (design.md §6; plans/03 test 10).
-func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (model.Item, error) {
+//
+// When the pass wrote reader text, the item's highlights are re-anchored to it
+// in the same transaction, and the counts come back for the caller to log. A
+// failure in that pass rolls the whole enrichment back: the item is not marked
+// ready against text its highlights were never placed in, so the job retries
+// rather than leaving stored anchors and detached flags stale.
+func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (model.Item, ReanchorCounts, error) {
 	if !e.Kind.Valid() {
-		return model.Item{}, fmt.Errorf("store: %q is not a kind", e.Kind)
+		return model.Item{}, ReanchorCounts{}, fmt.Errorf("store: %q is not a kind", e.Kind)
 	}
 	if e.KindSource == "" {
 		e.KindSource = model.KindSourceAI
 	}
 	if !e.KindSource.Valid() {
-		return model.Item{}, fmt.Errorf("store: %q is not a kind source", e.KindSource)
+		return model.Item{}, ReanchorCounts{}, fmt.Errorf("store: %q is not a kind source", e.KindSource)
 	}
 
 	now := time.Now().UTC()
 	var out model.Item
+	var counts ReanchorCounts
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		item, err := getItemTx(ctx, tx, id)
 		if err != nil {
@@ -147,16 +154,20 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 				return err
 			}
 		}
+		counts, err = reanchorHighlightsTx(ctx, tx, fresh)
+		if err != nil {
+			return err
+		}
 		out = fresh
 		return nil
 	})
 	if err != nil {
-		return model.Item{}, err
+		return model.Item{}, ReanchorCounts{}, err
 	}
 	if len(e.Embedding) > 0 {
 		s.notifyEmbedding(id, e.EmbeddingModel, e.Embedding)
 	}
-	return out, nil
+	return out, counts, nil
 }
 
 // SaveEmbedding stores one vector, replacing any previous one for the item.
