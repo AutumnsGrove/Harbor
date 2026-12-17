@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -55,7 +56,13 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		var result store.PurgeResult
 		result, err = s.library.BulkPurge(ctx, req.IDs)
 		if err == nil {
-			purge.Cleanup(ctx, s.cfg.DataDir, s.objects, s.log, result)
+			// The commit already recorded the cleanup entries; run them on a
+			// context that survives the request so a disconnect does not cancel
+			// the Worker call. Anything still left is retried by the daily loop.
+			cleanupCtx := context.WithoutCancel(ctx)
+			if cleanupErr := purge.Cleanup(cleanupCtx, s.cfg.DataDir, s.objects, s.log, s.library); cleanupErr != nil {
+				s.log.Warn("purge cleanup will be retried", "error", cleanupErr)
+			}
 			changed = result.Deleted
 		}
 	default:

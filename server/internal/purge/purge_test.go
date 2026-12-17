@@ -15,10 +15,16 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 )
 
-type fakeDeleter struct{ keys []string }
+type fakeDeleter struct {
+	keys []string
+	fail bool
+}
 
 func (f *fakeDeleter) DeleteObjects(_ context.Context, keys []string) (int, error) {
 	f.keys = append(f.keys, keys...)
+	if f.fail {
+		return 0, os.ErrPermission
+	}
 	return len(keys), nil
 }
 
@@ -90,5 +96,56 @@ func TestLoopPassPurgesExpiredItems(t *testing.T) {
 	}
 	if _, err := library.GetItem(ctx, "fresh"); err != nil {
 		t.Errorf("the fresh deleted item was purged: %v", err)
+	}
+}
+
+func TestCleanupRetriesAFailedWorkerDelete(t *testing.T) {
+	dir := t.TempDir()
+	library, err := store.Open(dir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer library.Close()
+	ctx := context.Background()
+	sha := strings.Repeat("c", 64)
+
+	url := "https://example.test/retry"
+	if _, err := library.CreateItem(ctx, store.ItemInput{ID: "retry", URL: &url, Title: "Retry", Kind: model.KindArticle}); err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+	if _, err := library.AddMedia(ctx, model.Media{
+		ItemID: "retry", Kind: model.MediaImage, SHA256: sha,
+		LocalPath: "dd/" + sha, R2Key: "media/dd/" + sha,
+	}); err != nil {
+		t.Fatalf("AddMedia: %v", err)
+	}
+	if err := library.SoftDeleteItem(ctx, "retry"); err != nil {
+		t.Fatalf("SoftDeleteItem: %v", err)
+	}
+	raw, err := sql.Open("sqlite", "file:"+library.Path()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatalf("opening raw db: %v", err)
+	}
+	defer raw.Close()
+	if _, err := raw.ExecContext(ctx,
+		`UPDATE items SET deleted_at = ? WHERE id = 'retry'`,
+		store.Stamp(time.Now().UTC().Add(-40*24*time.Hour))); err != nil {
+		t.Fatalf("backdating: %v", err)
+	}
+
+	deleter := &fakeDeleter{fail: true}
+	loop := &Loop{Store: library, DataDir: dir, Objects: deleter}
+	if _, err := loop.Pass(ctx); err == nil {
+		t.Fatal("Pass swallowed a failed Worker delete")
+	}
+	if _, keys, _ := library.PendingCleanup(ctx); len(keys) != 1 {
+		t.Fatalf("pending r2 keys after failure = %v, want the one key retained", keys)
+	}
+	deleter.fail = false
+	if _, err := loop.Pass(ctx); err != nil {
+		t.Fatalf("retry Pass: %v", err)
+	}
+	if local, keys, _ := library.PendingCleanup(ctx); len(local) != 0 || len(keys) != 0 {
+		t.Errorf("queue after retry = %v %v, want empty", local, keys)
 	}
 }

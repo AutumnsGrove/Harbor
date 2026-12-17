@@ -10,16 +10,21 @@ import (
 	"time"
 )
 
-// PurgeResult is what a hard delete leaves behind: the local media paths and R2
-// keys no remaining row references, which the caller removes from disk and R2.
+// PurgeResult is what a hard delete did: the rows deleted, and how many
+// cleanup entries the commit recorded for the files and R2 keys that became
+// unreferenced.
 type PurgeResult struct {
-	Deleted    int
-	LocalPaths []string
-	R2Keys     []string
+	Deleted int
+	Cleanup int
 }
 
-// BulkPurge hard-deletes rows, retracting FTS first, and reports the media that
-// became unreferenced. The whole batch is one transaction.
+// BulkPurge hard-deletes rows, retracting FTS first, and records in
+// cleanup_queue the local media paths and R2 keys that no remaining row
+// references. It is one transaction: the deletion and the cleanup entries
+// commit together, so a failed or cancelled cleanup is retried later rather
+// than leaking the object. Media is reference-counted by sha256: a file is
+// orphaned only when no media row still carries that hash (an empty r2_key
+// means unmirrored, not a shared reference).
 func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error) {
 	ids = uniqueIDs(ids)
 	if err := checkBatch(ids); err != nil {
@@ -32,7 +37,7 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 		if err != nil {
 			return err
 		}
-		type candidate struct{ path, key string }
+		type candidate struct{ sha, path, key string }
 		var candidates []candidate
 		seenSHA := map[string]bool{}
 		for _, item := range items {
@@ -49,7 +54,7 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 				}
 				if !seenSHA[sha] {
 					seenSHA[sha] = true
-					candidates = append(candidates, candidate{path: path, key: key})
+					candidates = append(candidates, candidate{sha: sha, path: path, key: key})
 				}
 			}
 			err = rows.Err()
@@ -67,22 +72,35 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 			}
 			result.Deleted++
 		}
-		seenPath := map[string]bool{}
-		seenKey := map[string]bool{}
+		now := Stamp(time.Now().UTC())
 		for _, c := range candidates {
 			var n int
-			if err := tx.QueryRowContext(ctx,
-				`SELECT count(*) FROM media WHERE local_path = ? OR r2_key = ?`, c.path, c.key).Scan(&n); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM media WHERE sha256 = ?`, c.sha).Scan(&n); err != nil {
 				return err
 			}
-			if n == 0 {
-				if c.path != "" && !seenPath[c.path] {
-					seenPath[c.path] = true
-					result.LocalPaths = append(result.LocalPaths, c.path)
+			if n > 0 {
+				continue
+			}
+			if c.path != "" {
+				res, err := tx.ExecContext(ctx,
+					`INSERT INTO cleanup_queue (kind, ref, created_at) VALUES ('local', ?, ?)
+					 ON CONFLICT(kind, ref) DO NOTHING`, c.path, now)
+				if err != nil {
+					return fmt.Errorf("queueing local cleanup %q: %w", c.path, err)
 				}
-				if c.key != "" && !seenKey[c.key] {
-					seenKey[c.key] = true
-					result.R2Keys = append(result.R2Keys, c.key)
+				if affected, _ := res.RowsAffected(); affected > 0 {
+					result.Cleanup++
+				}
+			}
+			if c.key != "" {
+				res, err := tx.ExecContext(ctx,
+					`INSERT INTO cleanup_queue (kind, ref, created_at) VALUES ('r2', ?, ?)
+					 ON CONFLICT(kind, ref) DO NOTHING`, c.key, now)
+				if err != nil {
+					return fmt.Errorf("queueing r2 cleanup %q: %w", c.key, err)
+				}
+				if affected, _ := res.RowsAffected(); affected > 0 {
+					result.Cleanup++
 				}
 			}
 		}
@@ -92,6 +110,44 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 		return PurgeResult{}, err
 	}
 	return result, nil
+}
+
+// PendingCleanup lists the recorded cleanup work, oldest first.
+func (s *Store) PendingCleanup(ctx context.Context) (localPaths []string, r2Keys []string, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, ref FROM cleanup_queue ORDER BY created_at, kind, ref`)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading cleanup queue: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, ref string
+		if err := rows.Scan(&kind, &ref); err != nil {
+			return nil, nil, err
+		}
+		switch kind {
+		case "local":
+			localPaths = append(localPaths, ref)
+		case "r2":
+			r2Keys = append(r2Keys, ref)
+		}
+	}
+	return localPaths, r2Keys, rows.Err()
+}
+
+// ClearCleanup removes the entries whose removal succeeded. Empty slices are a
+// no-op.
+func (s *Store) ClearCleanup(ctx context.Context, kind string, refs []string) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		for _, ref := range refs {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM cleanup_queue WHERE kind = ? AND ref = ?`, kind, ref); err != nil {
+				return fmt.Errorf("clearing cleanup %s %q: %w", kind, ref, err)
+			}
+		}
+		return nil
+	})
 }
 
 // ExpiredDeleted returns the ids of items soft-deleted before cutoff, oldest

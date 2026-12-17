@@ -6,6 +6,7 @@ package purge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -19,39 +20,71 @@ import (
 const Retention = 30 * 24 * time.Hour
 
 // ObjectDeleter is the Worker's DELETE /objects. Nil means no Worker is
-// configured: local files still go and the keys stay (a later purge cannot see
-// them, so the Worker's orphan sweep is the backstop).
+// configured: local files still go and the R2 keys stay queued (a later pass
+// retries when a Worker is back).
 type ObjectDeleter interface {
 	DeleteObjects(ctx context.Context, keys []string) (int, error)
 }
 
-// Cleanup removes the local files under dataDir/media and the R2 keys a purge
-// reported. Paths from the database are still checked: nothing relative may
-// escape the media directory.
-func Cleanup(ctx context.Context, dataDir string, objects ObjectDeleter, log *slog.Logger, result store.PurgeResult) {
+// Queue is the durable cleanup work (cleanup_queue): what a committed purge
+// still has to remove from disk and R2. The store implements it.
+type Queue interface {
+	PendingCleanup(ctx context.Context) (localPaths []string, r2Keys []string, err error)
+	ClearCleanup(ctx context.Context, kind string, refs []string) error
+}
+
+// Cleanup drains the pending cleanup queue: removes local media files under
+// dataDir/media and asks the Worker to delete the R2 keys. An entry is cleared
+// only when its removal actually succeeded, so a failure or cancellation leaves
+// it queued for the next pass instead of leaking the object. Paths from the
+// database are still checked: nothing relative may escape the media directory.
+func Cleanup(ctx context.Context, dataDir string, objects ObjectDeleter, log *slog.Logger, queue Queue) error {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	if queue == nil {
+		return nil
+	}
+	local, keys, err := queue.PendingCleanup(ctx)
+	if err != nil {
+		return err
+	}
 	mediaDir := filepath.Join(dataDir, "media")
-	for _, rel := range result.LocalPaths {
+	removed := make([]string, 0, len(local))
+	for _, rel := range local {
 		cleaned := filepath.Clean(filepath.FromSlash(rel))
 		if cleaned == "." || cleaned == ".." || filepath.IsAbs(cleaned) ||
 			strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
-			log.Warn("refusing a purge path outside the media directory", "path", rel)
+			log.Warn("dropping a cleanup path outside the media directory", "path", rel)
+			removed = append(removed, rel) // drop it: retrying can never succeed
 			continue
 		}
 		if err := os.Remove(filepath.Join(mediaDir, cleaned)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			log.Warn("removing a purged media file", "path", rel, "error", err)
+			continue // leave queued for the next pass
 		}
+		removed = append(removed, rel)
 	}
-	if objects != nil && len(result.R2Keys) > 0 {
-		deleted, err := objects.DeleteObjects(ctx, result.R2Keys)
-		if err != nil {
-			log.Warn("asking the Worker to delete purged objects", "keys", len(result.R2Keys), "error", err)
-			return
-		}
-		log.Info("deleted purged objects", "requested", len(result.R2Keys), "deleted", deleted)
+	if err := queue.ClearCleanup(ctx, "local", removed); err != nil {
+		return err
 	}
+	if len(keys) == 0 || objects == nil {
+		return nil
+	}
+	deleted, err := objects.DeleteObjects(ctx, keys)
+	if err != nil {
+		log.Warn("asking the Worker to delete purged objects", "keys", len(keys), "error", err)
+		return err
+	}
+	if deleted != len(keys) {
+		log.Warn("Worker deleted fewer objects than asked", "asked", len(keys), "deleted", deleted)
+		// The Worker deletes idempotently and answers the count it processed;
+		// clear only when it confirms the whole batch so a partial failure is
+		// retried rather than lost.
+		return fmt.Errorf("purge: Worker deleted %d of %d objects", deleted, len(keys))
+	}
+	log.Info("deleted purged objects", "count", deleted)
+	return queue.ClearCleanup(ctx, "r2", keys)
 }
 
 // Loop runs the 30-day purge: immediately on start, then once a day. A Pass
@@ -86,8 +119,12 @@ func (l *Loop) Pass(ctx context.Context) (int, error) {
 		if err != nil {
 			return total, err
 		}
-		Cleanup(ctx, l.DataDir, l.Objects, l.Log, result)
 		total += result.Deleted
+	}
+	// Always drain leftovers too: a previous pass's failed cleanup, or an
+	// HTTP purge that was cancelled after commit.
+	if err := Cleanup(ctx, l.DataDir, l.Objects, l.Log, l.Store); err != nil {
+		return total, err
 	}
 	return total, nil
 }
