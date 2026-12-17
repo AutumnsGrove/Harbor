@@ -253,8 +253,6 @@
 				{items.length}{next ? '+' : ''} item{items.length === 1 ? '' : 's'}
 			{/if}
 		</span>
-		<span class="sp"></span>
-		<button class="btn pri" onclick={() => (composing = true)}><Icon name="plus" /> Save</button>
 	</div>
 
 	{#if problem}
@@ -329,6 +327,10 @@
 			</button>
 		</div>
 	{/if}
+
+	<button class="fab" type="button" aria-label="Save" onclick={() => (composing = true)}>
+		<Icon name="plus" size={26} />
+	</button>
 {/if}
 
 {#if composing}
