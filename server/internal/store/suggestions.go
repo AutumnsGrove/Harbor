@@ -117,7 +117,7 @@ func (s *Store) RecentTagCounts(ctx context.Context, since time.Time, min int) (
 		JOIN items i ON i.id = it.item_id AND i.deleted_at IS NULL AND i.saved_at >= ?
 		GROUP BY t.id, t.name
 		HAVING count(i.id) >= ?
-		ORDER BY count(i.id) DESC, t.name ASC LIMIT 10`, Stamp(since), min)
+		ORDER BY count(i.id) DESC, t.name ASC LIMIT 200`, Stamp(since), min)
 	if err != nil {
 		return nil, fmt.Errorf("recent tag counts: %w", err)
 	}
@@ -146,7 +146,7 @@ func (s *Store) RecentKindCounts(ctx context.Context, since time.Time, min int) 
 		SELECT kind, count(*) FROM items
 		WHERE deleted_at IS NULL AND saved_at >= ?
 		GROUP BY kind HAVING count(*) >= ?
-		ORDER BY count(*) DESC, kind ASC LIMIT 10`, Stamp(since), min)
+		ORDER BY count(*) DESC, kind ASC LIMIT 200`, Stamp(since), min)
 	if err != nil {
 		return nil, fmt.Errorf("recent kind counts: %w", err)
 	}

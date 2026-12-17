@@ -110,6 +110,11 @@ func DetectSuggestions(ctx context.Context, library *store.Store, now time.Time)
 			out = append(out, Suggestion{Fingerprint: fp, Label: fmt.Sprintf("Recent %s", plural(kc.Kind)), Rule: rule})
 		}
 	}
+	// Cap after filtering: the store returns every qualifying pattern so a
+	// covered tag high in the ranking cannot hide an uncovered one below it.
+	if len(out) > 10 {
+		out = out[:10]
+	}
 	return out, nil
 }
 

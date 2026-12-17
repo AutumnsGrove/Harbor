@@ -117,3 +117,53 @@ func TestSuggestionLoopDedupeDismissAndAccept(t *testing.T) {
 		t.Errorf("dismiss after accept = %v, want ErrNotFound", err)
 	}
 }
+
+func TestUncoveredPatternBehindCoveredOnesIsStillSuggested(t *testing.T) {
+	dir := t.TempDir()
+	library, err := store.Open(dir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer library.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+
+	// 11 qualifying tags; the first 10 in count order are covered by Spaces and
+	// the 11th must still be suggested.
+	for tagIdx := 0; tagIdx < 11; tagIdx++ {
+		tag := "tag" + string(rune('a'+tagIdx))
+		// Earlier tags get more items so they rank first: 11-i... simply give
+		// every tag five items and rely on name order (taa < ...), covering taa..tja.
+		for i := 0; i < 5; i++ {
+			id := tag + "-" + string(rune('0'+i))
+			u := "https://example.test/" + id
+			if _, err := library.CreateItem(ctx, store.ItemInput{
+				ID: id, URL: &u, Title: id, Kind: model.KindArticle,
+				Tags: []string{tag}, SavedAt: now.Add(-time.Hour),
+			}); err != nil {
+				t.Fatalf("CreateItem %s: %v", id, err)
+			}
+		}
+		if tagIdx < 10 {
+			if _, err := library.CreateSpace(ctx, "cover "+tag, model.SpaceAuto,
+				`{"tags_any":["`+tag+`"],"kinds":["article"]}`); err != nil {
+				t.Fatalf("CreateSpace %s: %v", tag, err)
+			}
+		}
+	}
+	got, err := DetectSuggestions(ctx, library, now)
+	if err != nil {
+		t.Fatalf("DetectSuggestions: %v", err)
+	}
+	found := false
+	for _, sg := range got {
+		for _, tag := range sg.Rule.TagsAll {
+			if tag == "tagk" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Errorf("uncovered tag tagk was missed behind 10 covered ones: %+v", got)
+	}
+}
