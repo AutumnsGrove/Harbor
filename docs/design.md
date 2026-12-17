@@ -688,8 +688,6 @@ CREATE TABLE items (
                                                      -- enrichment writes 'dead' too)
   last_checked_at DATETIME,
   deleted_at      DATETIME,                          -- NULL = live; purged after 30 days
-  attention_dismissed_at DATETIME,                   -- NULL = shows in Needs attention (phase 14); cleared
-                                                     -- by a retry or a new failure
   -- three clocks: when it was made, when it was last saved, when it was last edited
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- original date (import preserves it)
   saved_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- last save; re-save bumps; home sorts on this
@@ -756,16 +754,6 @@ CREATE TABLE spaces (
   name       TEXT NOT NULL,
   kind       TEXT NOT NULL DEFAULT 'auto',
   rule_json  TEXT NOT NULL DEFAULT '{}',   -- see open-questions H3 for the exact vocabulary
-  icon       TEXT NOT NULL DEFAULT '',     -- phase 14: curated icon key; '' falls back to a folder
-  group_id   TEXT REFERENCES space_groups(id) ON DELETE SET NULL, -- phase 14: the shelf's heading
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
--- Phase 14: the user-named headings on the Spaces list and the desktop drawer. Order is position;
--- deleting a group moves its Spaces to the first remaining group in the same transaction.
-CREATE TABLE space_groups (
-  id         TEXT PRIMARY KEY,
-  name       TEXT NOT NULL,
-  position   INTEGER NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE space_items (
@@ -833,6 +821,11 @@ CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL,
 Migration numbering is **strictly sequential in merge order** (`0001`, `0002`, …), named for the
 phase that introduced them (`0003_transcripts.sql`). Phases 4–10 may be built in any order, so a
 phase never claims a number in advance.
+
+Later columns live in their phase's migration, never in the block above —
+`TestMigration0001IsDesignSection7Verbatim` and `TestStructsMatchDesignDDL` hold that block to the
+shipped `0001_init.sql` verbatim. So far: phase 14 adds `space_groups(id, name, position,
+created_at)`, `spaces.icon`, `spaces.group_id` and `items.attention_dismissed_at`.
 
 Still undecided: multiple attachments per item (the table allows it; the UI picks).
 
