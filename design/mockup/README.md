@@ -72,7 +72,7 @@ reloads.
   in the real app.
 - **Covers: eight feels.** A save with no picture — or one still being read (pending cards take one by
   job-id hash) — wears one of eight simple abstract covers, `ember`, `tide`, `moss`, `dusk`, `paper`,
-  `lamp`, `storm`, `clay` (phase 15). The classify model picks which one the page feels like; the item
+  `lamp`, `storm`, `clay` (phase 15). A Jev `feel` question picks which one the page feels like; the item
   page carries the same eight as a swatch picker so a wrong guess is one tap. Design system → **Covers,
   eight feels** shows all eight; the imageless sample cards and the item page draw them from
   `covers.js`'s `feelArt`.
@@ -88,7 +88,8 @@ reloads.
 - `feelArt` in `js/covers.js` is the reference for the app's `CoverArt.svelte`: eight inline-SVG
   templates keyed by `ember|tide|moss|dusk|paper|lamp|storm|clay`; the item id (FNV-1a, `art.ts`'s
   `seedOf`) nudges a position and a radius so two cards of one feel differ. The model's choice lives in
-  `items.cover_feel`, picked by the `feel` question in the classify call (`classify.v2.md`) and
+  `items.cover_feel`, picked by the `feel` question in its own one-question decide call (`feel.v1.md`,
+  whose failure is swallowed — the fallback draws) and
   changable on the item page; empty or unknown falls back to `FEEL_LIST[seedOf(id) % 8]`.
 
 - `tokens.css` becomes the app's root CSS variables unchanged.

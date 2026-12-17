@@ -508,11 +508,14 @@ Per job:
    the 12 kinds — **article, product, book, recipe, video, tweet, note, image, paper, podcast,
    place, movie** — plus optional `noul` checks (`is_paywalled`, `is_video`). `article` is the
    catch-all for written pages and unclassifiable links (including code repos); the model is never
-   allowed to answer `unknown`. Typed answers with probabilities, no text to parse. The same request
-   asks one more `choice` — **which of the eight painted covers the page feels like** (`ember`,
-   `tide`, `moss`, `dusk`, `paper`, `lamp`, `storm`, `clay`, phase 15) — from the page's text, never
-   the site's palette; an empty or unknown answer leaves `cover_feel` blank and the seeded fallback
-   draws. Prompt `classify.v2.md`; one call, no extra round trip.
+   allowed to answer `unknown`. Typed answers with probabilities, no text to parse.
+   **The cover's feel** is a second, small `decide` call (same Jev model, prompt `feel.v1.md`): one
+   `choice` question asking which of the eight painted covers the page feels like (`ember`, `tide`,
+   `moss`, `dusk`, `paper`, `lamp`, `storm`, `clay`, phase 15), from the page's text and never the
+   site's palette. It is its own request on purpose: Nova's `decide` rejects a choice answer outside
+   its criteria, so a missing or invented feel can only fail *this* call — the pipeline logs it, files
+   the item with `cover_feel` blank and the seeded fallback draws. The answer is stored in
+   `items.cover_feel` when empty and recorded in `usage_calls` under `feel`.
 5. **Tag + summarize** with `deepseek/deepseek-v4.1-flash-1017`: 3–6 tags, a two-sentence summary,
    a cleaned title. Free-form text, strict JSON schema, prompt version stored.
 6. **Embed** with Nova's `embed` surface and `perplexity/pplx-embed-v1-0.6b` (1024 dims). The
@@ -668,8 +671,6 @@ CREATE TABLE items (
   content_md      TEXT NOT NULL DEFAULT '',          -- extracted Markdown; the reader renders this
   details_json    TEXT NOT NULL DEFAULT '{}',        -- per-kind fields from JSON-LD (recipe, product, place…)
   og_json         TEXT NOT NULL DEFAULT '{}',        -- cover, description, site, author, published, excerpt
-  cover_feel      TEXT NOT NULL DEFAULT '',          -- phase 15: ember|tide|moss|dusk|paper|lamp|storm|clay;
-                                                     -- '' = the seeded fallback draws
   tags_text       TEXT NOT NULL DEFAULT '',          -- denormalised tag names, for FTS5 only
   source          TEXT NOT NULL DEFAULT 'app',       -- app|telegram|shortcut|quick|share|import
   import_ref      TEXT NOT NULL DEFAULT '',          -- Raindrop id / bookmark path, for re-import
@@ -831,7 +832,8 @@ phase never claims a number in advance.
 Later columns live in their phase's migration, never in the block above —
 `TestMigration0001IsDesignSection7Verbatim` and `TestStructsMatchDesignDDL` hold that block to the
 shipped `0001_init.sql` verbatim. So far: phase 14 adds `space_groups(id, name, position,
-created_at)`, `spaces.icon`, `spaces.group_id` and `items.attention_dismissed_at`.
+created_at)`, `spaces.icon`, `spaces.group_id` and `items.attention_dismissed_at`; phase 15 adds
+`items.cover_feel`.
 
 Still undecided: multiple attachments per item (the table allows it; the UI picks).
 
@@ -953,7 +955,7 @@ pattern with a floating glass bar.
   icon is this same harbor from straight above, in Meridian's own colours.
 - **Depth is allowed, borders still are not.** Cards and covers carry a tinted shadow (`--lift`) and lift
   on hover. A save with no picture gets one of eight simple abstract covers — `ember`, `tide`, `moss`,
-  `dusk`, `paper`, `lamp`, `storm`, `clay` — chosen by the classify model (`cover_feel`) and drawn as
+  `dusk`, `paper`, `lamp`, `storm`, `clay` — chosen by a Jev `decide` question (`cover_feel`) and drawn as
   inline SVG from the item id (phase 15); the item id picks one as the fallback and while a save is
   still being read, and the item page carries a picker to override the model. Headings run 700 at 48 px with
   -0.04em tracking so hierarchy comes from weight and scale, not colour.
@@ -1356,13 +1358,15 @@ the first real import. Details, the milestone, and the cut list are in
 
 - A save without a picture gets one of **eight simple abstract covers** (`ember`, `tide`, `moss`,
   `dusk`, `paper`, `lamp`, `storm`, `clay`), drawn inline from the item id, instead of the dark gradient
-  and kind glyph. The classify call's Jev request asks one more `choice`: which cover the page feels
-  like; the answer is stored in `items.cover_feel`, written only when empty (a pick made on the item
-  page is never overwritten), and an empty or unknown answer draws the seeded fallback
+  and kind glyph. A second, small Jev `decide` call (prompt `feel.v1.md`) asks one `choice`: which
+  cover the page feels like. It is separate from classify because Nova rejects a choice outside its
+  criteria, so a missing or invented answer can only lose the cover — the fallback draws — and never
+  fails the save. The answer is stored in `items.cover_feel`, written only when empty (a pick made on
+  the item page is never overwritten); a blank answer draws the seeded fallback
   (`FEEL_LIST[seedOf(id) % 8]`), which also covers pending cards. The item page carries a picker of
-  the eight, and `harbor feel` fills existing rows with a single-question decide call, `--dry-run`
-  first (count + estimate from `usage_calls`, no network, no write — the run waits for Autumn's
-  number). Prompt `classify.v2.md`. Full plan: [`plans/15-something-to-look-at.md`](plans/15-something-to-look-at.md).
+  the eight, and `harbor feel` fills existing rows with the same single-question decide call,
+  `--dry-run` first (count + estimate from `usage_calls`, no network, no write — the run waits for
+  Autumn's number). Full plan: [`plans/15-something-to-look-at.md`](plans/15-something-to-look-at.md).
 
 **Also settled**
 
