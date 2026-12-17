@@ -71,6 +71,10 @@ type itemDTO struct {
 	// only; a list stays lean, and an unenriched row has nothing to send.
 	Details map[string]any `json:"details,omitempty"`
 
+	// Readable marks an article whose extraction wrote text: the item page
+	// offers Read, which opens it in the reader. One item only; absent otherwise.
+	Readable bool `json:"readable,omitempty"`
+
 	// Filed without its page, which is not a failure (design §6, issue #76).
 	// Walled is a site that refused this client; LinkStatus says "dead" when the
 	// page is gone. Each is an amber badge on the card, and neither appears in
@@ -357,6 +361,13 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 		s.coverImage(w, r, id)
 	case "highlights":
 		s.itemHighlights(w, r, id)
+	case "reader":
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.reader(w, r, id)
 	case "related":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -460,6 +471,7 @@ func (s *Server) restoreItem(w http.ResponseWriter, r *http.Request, id string) 
 // read-later flag is already real because the composer sets it.
 func (s *Server) detail(r *http.Request, item model.Item) itemDTO {
 	dto := toDTO(item)
+	dto.Readable = readable(item)
 	dto.ReadLater = s.library.InReadLater(r.Context(), item.ID)
 	if sources, err := s.library.TagsForItemWithSource(r.Context(), item.ID); err == nil {
 		dto.TagSources = make(map[string]string, len(sources))
