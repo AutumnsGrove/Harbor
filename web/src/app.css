@@ -2510,3 +2510,19 @@ p.ambc {
 .search-chip-input::placeholder {
 	color: var(--dim);
 }
+
+/* Space chips under the home toolbar (phase 9/10) */
+.space-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 18px;
+}
+.space-chips a.search-chip {
+	text-decoration: none;
+	text-transform: none;
+}
+.chip-count {
+	color: var(--dim);
+	font-variant-numeric: tabular-nums;
+}

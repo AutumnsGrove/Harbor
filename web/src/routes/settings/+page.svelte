@@ -247,6 +247,8 @@
 		<a href="#columns">Columns</a>
 		<a href="#sources">Sources</a>
 		<a href="#import">Import</a>
+		<a href="/settings/tags">Tags</a>
+		<a href="/settings/spaces">Spaces</a>
 		<a href="#ai-usage">AI usage</a>
 		<a href="#recently-deleted">Recently deleted</a>
 	</nav>
@@ -382,6 +384,17 @@
 					</p>
 				</div>
 				<a class="btn" href="/settings/import">Open <Icon name="arrow-right" size={15} /></a>
+			</div>
+		</section>
+
+		<section class="sset" id="tags-spaces">
+			<div class="row wrap">
+				<div class="grow">
+					<h2 class="h2">Tags and Spaces</h2>
+					<p class="note">Rename, merge or delete canonical tags; build rule-driven Spaces and the manual collections.</p>
+				</div>
+				<a class="btn" href="/settings/tags">Tags <Icon name="arrow-right" size={15} /></a>
+				<a class="btn" href="/settings/spaces">Spaces <Icon name="arrow-right" size={15} /></a>
 			</div>
 		</section>
 
