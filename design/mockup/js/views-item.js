@@ -9,8 +9,10 @@ function mediaBlock(it){
   return `<div class="frame${tall}">${cover(it)}${play}${it.dead?`<span class="badge warn" style="left:12px;bottom:12px">${ico('unlink')}Link dead</span>`:''}</div>`;
 }
 function feelPicker(it){
-  if(!it.cv)return '';
-  const cur=it.cv.t==='art'?it.cv.k:'';
+  // Only a save with no picture has a feel to pick: a real cover (a fetched image, screenshot or
+  // upload) stays and the feel is irrelevant under it.
+  if(!it.cv||it.cv.t!=='art')return '';
+  const cur=it.cv.k;
   return `<div class="feelpick" role="group" aria-label="Cover feel"><div class="lab">Cover feel <span class="dim">— the model's pick for this page; click another to change it</span></div><div class="feelopts">${FEEL_LIST.map(k=>`<button type="button" class="feelopt" data-act="item-feel" data-k="${k}" aria-pressed="${cur===k}" aria-label="${FEELS[k]}" title="${FEELS[k]} — ${esc(FEEL_WHY[k])}">${cover({id:it.id,cv:{t:'art',k,ar:1.3}})}</button>`).join('')}</div></div>`;
 }
 function facts(rows){return `<dl class="facts">${rows.filter(r=>r[1]).map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`}
@@ -89,7 +91,7 @@ ACT['tag-rm']=el=>{const it=find(S.route.arg),t=el.dataset.t;it.m=it.m.filter(x=
 ACT.rl=el=>{const it=find(el.dataset.id);it.rl=it.rl?0:1;toast(it.rl?'Added to Read later':'Removed from Read later');route()};
 ACT.toast=el=>toast(el.dataset.m);
 ACT['kind-pick']=el=>{const it=find(el.dataset.id);openMenu(el,Object.entries(KINDS).map(([k,v])=>({label:v.n,icon:v.i,v:k,on:it.kind===k})),i=>{it.kind=i.v;toast(`Changed kind to ${KINDS[i.v].n}`);route()})};
-ACT['item-feel']=el=>{const it=find(S.route.arg);if(!it||!it.cv)return;it.cv={t:'art',k:el.dataset.k,ar:it.cv.ar||1.4};toast(`Cover feel: ${FEELS[el.dataset.k]}`);route(true)};
+ACT['item-feel']=el=>{const it=find(S.route.arg);if(!it||!it.cv||it.cv.t!=='art')return;it.cv={t:'art',k:el.dataset.k,ar:it.cv.ar||1.4};toast(`Cover feel: ${FEELS[el.dataset.k]}`);route(true)};
 ACT['item-space']=el=>{const it=find(el.dataset.id),man=S.spaces.filter(s=>s.t==='manual');openMenu(el,man.map(s=>({label:s.n,v:s.id,on:s.id==='later'?!!it.rl:(s.ids||[]).includes(it.id)})),i=>{if(i.v==='later')it.rl=it.rl?0:1;else{const sp=S.spaces.find(s=>s.id===i.v);sp.ids=sp.ids||[];const k=sp.ids.indexOf(it.id);k<0?sp.ids.push(it.id):sp.ids.splice(k,1)}toast('Spaces updated');route()})};
 ACT['item-more']=el=>{const it=find(el.dataset.id);openMenu(el,[{label:'Copy link',icon:'link',v:'copy'},{label:'Refresh',icon:'refresh-cw',v:'refresh'},'-',{label:'Delete',icon:'trash-2',v:'del'}],i=>{
   if(i.v==='copy')toast('Link copied');if(i.v==='refresh')toast('Refreshing metadata, screenshot and archive');

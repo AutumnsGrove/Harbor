@@ -3,7 +3,10 @@
    (phase 15): the model picks which one the page feels like, and the item id picks one as the
    fallback. Each is a colour field and two or three shapes, nothing illustrated. */
 let uid=0;
-function rng(seed){let s=0;for(const ch of seed)s=(s*31+ch.charCodeAt(0))>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+/* FNV-1a, the same seed as web/src/lib/art.ts's seedOf, so the mockup and the app pick the same
+   fallback feel and the same jitter for the same item id. */
+function fnv1a(id){let h=2166136261;for(const ch of String(id)){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function rng(seed){let s=typeof seed==='string'?fnv1a(seed):(seed>>>0);return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
 function rgb(h){const n=parseInt(h.slice(1),16);return[(n>>16)&255,(n>>8)&255,n&255].map(v=>v/255)}
 const FEELS={ember:'Ember',tide:'Tide',moss:'Moss',dusk:'Dusk',paper:'Paper',lamp:'Lamp',storm:'Storm',clay:'Clay'};
 const FEEL_LIST=['ember','tide','moss','dusk','paper','lamp','storm','clay'];
@@ -17,7 +20,7 @@ const FEEL_WHY={
   storm:'slate and a single pale shaft — news, security, money, hard problems',
   clay:'terracotta discs — making logs, pottery, woodwork, the workshop'
 };
-const fallbackFeel=id=>FEEL_LIST[Math.floor(rng(id||'x')()*8)];
+const fallbackFeel=id=>FEEL_LIST[fnv1a(id||'x')%8];
 /* The eight painted covers. A colour field, a gradient, two or three big soft shapes; the item's rng
    nudges a position and a radius so two cards of the same feel are never identical. */
 function feelArt(k,W,H,r,g){
