@@ -406,6 +406,8 @@ export type SearchSpaceRule = {
 
 export type Tag = { id: number; name: string; count: number };
 
+export type SpaceSuggestion = { id: string; label: string; rule: SearchSpaceRule };
+
 export const api = {
 	version: () => request<VersionResponse>('/api/version'),
 
@@ -490,6 +492,14 @@ export const api = {
 		tags?: string[];
 		spaceId?: string;
 	}) => request<{ changed: number }>('/api/bulk', jsonRequest('POST', input)),
+
+	suggestions: {
+		list: () => request<{ suggestions: SpaceSuggestion[] }>('/api/suggestions'),
+		accept: (id: string, name: string) =>
+			request<{ space: Space }>(`/api/suggestions/${encodeURIComponent(id)}/accept`, jsonRequest('POST', { name })),
+		dismiss: (id: string) =>
+			request<void>(`/api/suggestions/${encodeURIComponent(id)}/dismiss`, { method: 'POST' })
+	},
 
 	tags: {
 		list: () => request<{ tags: Tag[] }>('/api/tags'),

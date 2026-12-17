@@ -3,7 +3,7 @@
 	// live count comes from POST /api/spaces/preview, the real evaluator.
 	import { onMount } from 'svelte';
 
-	import { api, type SearchSpaceRule, type Space, type SpaceKind } from '#lib/api';
+	import { api, type SearchSpaceRule, type Space, type SpaceKind, type SpaceSuggestion } from '#lib/api';
 	import Icon from '../../../lib/components/Icon.svelte';
 
 	let spaces = $state<Space[]>([]);
@@ -18,6 +18,8 @@
 	let editRule = $state('');
 	let editPreview = $state<number | null>(null);
 	let busy = $state(false);
+	let suggestions = $state<SpaceSuggestion[]>([]);
+	let suggestionNames = $state<Record<string, string>>({});
 
 	function parseRule(raw: string): SearchSpaceRule | null {
 		try {
@@ -37,6 +39,43 @@
 			spaces = (await api.spaces.list()).spaces;
 		} catch (error) {
 			fail(error);
+		}
+	}
+
+	async function loadSuggestions() {
+		try {
+			suggestions = (await api.suggestions.list()).suggestions;
+		} catch {
+			suggestions = [];
+		}
+	}
+
+	async function acceptSuggestion(sg: SpaceSuggestion) {
+		const name = (suggestionNames[sg.id] ?? '').trim();
+		if (!name) return;
+		busy = true;
+		problem = null;
+		try {
+			await api.suggestions.accept(sg.id, name);
+			delete suggestionNames[sg.id];
+			await Promise.all([reload(), loadSuggestions()]);
+		} catch (error) {
+			fail(error);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function dismissSuggestion(sg: SpaceSuggestion) {
+		busy = true;
+		problem = null;
+		try {
+			await api.suggestions.dismiss(sg.id);
+			await loadSuggestions();
+		} catch (error) {
+			fail(error);
+		} finally {
+			busy = false;
 		}
 	}
 
@@ -133,7 +172,10 @@
 		}
 	}
 
-	onMount(reload);
+	onMount(() => {
+		void reload();
+		void loadSuggestions();
+	});
 </script>
 
 <svelte:head>
@@ -182,6 +224,40 @@
 			<button class="btn pri" type="button" onclick={create} disabled={busy}>Create Space</button>
 		</div>
 	</section>
+
+	{#if suggestions.length > 0}
+		<section class="sec">
+			<div class="eyebrow">Suggested Spaces</div>
+			<p class="hint">Patterns from the last 30 days. Nothing becomes a Space until you name it and keep it.</p>
+			{#each suggestions as sg (sg.id)}
+				<div class="sset">
+					<div class="row wrap">
+						<div class="grow">
+							<strong>{sg.label}</strong>
+							<span class="dim"> · {JSON.stringify(sg.rule)}</span>
+						</div>
+						<input
+							class="input sm"
+							placeholder="Name it…"
+							value={suggestionNames[sg.id] ?? ''}
+							oninput={(event) =>
+								(suggestionNames[sg.id] = (event.currentTarget as HTMLInputElement).value)}
+							aria-label={`Name the suggested Space ${sg.label}`}
+						/>
+						<button
+							class="btn sm pri"
+							type="button"
+							onclick={() => acceptSuggestion(sg)}
+							disabled={busy || !(suggestionNames[sg.id] ?? '').trim()}>Keep it</button
+						>
+						<button class="btn sm ghost" type="button" onclick={() => dismissSuggestion(sg)} disabled={busy}>
+							Dismiss
+						</button>
+					</div>
+				</div>
+			{/each}
+		</section>
+	{/if}
 
 	<section class="sec">
 		<div class="eyebrow">Your Spaces</div>
