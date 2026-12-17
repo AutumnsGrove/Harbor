@@ -35,6 +35,22 @@ func checkBatch(ids []string) error {
 	return nil
 }
 
+// uniqueIDs drops duplicates while preserving order. A duplicated id would make
+// the FTS retraction run twice on the same snapshot, which FTS5 treats as a
+// corrupt index, and would over-report what changed.
+func uniqueIDs(ids []string) []string {
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
 func bulkItemsTx(ctx context.Context, tx *sql.Tx, ids []string) ([]model.Item, error) {
 	items := make([]model.Item, 0, len(ids))
 	for _, id := range ids {
@@ -50,6 +66,7 @@ func bulkItemsTx(ctx context.Context, tx *sql.Tx, ids []string) ([]model.Item, e
 // BulkDelete soft-deletes every item in the batch. Already-deleted items are
 // skipped, so the count is what changed.
 func (s *Store) BulkDelete(ctx context.Context, ids []string) (int, error) {
+	ids = uniqueIDs(ids)
 	if err := checkBatch(ids); err != nil {
 		return 0, err
 	}
@@ -80,6 +97,7 @@ func (s *Store) BulkDelete(ctx context.Context, ids []string) (int, error) {
 // BulkTag unions tags into every item in the batch through the same write path
 // as the composer and the AI prompt, and refreshes tags_text + FTS per item.
 func (s *Store) BulkTag(ctx context.Context, ids []string, names []string, source model.TagSource) (int, error) {
+	ids = uniqueIDs(ids)
 	if err := checkBatch(ids); err != nil {
 		return 0, err
 	}
@@ -126,6 +144,7 @@ func (s *Store) BulkTag(ctx context.Context, ids []string, names []string, sourc
 // BulkAddToSpace pins every item in a manual Space. A rule-driven Space refuses
 // the batch, like a single pin does.
 func (s *Store) BulkAddToSpace(ctx context.Context, ids []string, spaceID string) (int, error) {
+	ids = uniqueIDs(ids)
 	if err := checkBatch(ids); err != nil {
 		return 0, err
 	}
@@ -162,6 +181,7 @@ func (s *Store) BulkAddToSpace(ctx context.Context, ids []string, spaceID string
 // already queued or enriching is skipped, so a second click does not double the
 // jobs (and a batch larger than the cap is refused before anything changes).
 func (s *Store) BulkRefresh(ctx context.Context, ids []string) (int, error) {
+	ids = uniqueIDs(ids)
 	if err := checkBatch(ids); err != nil {
 		return 0, err
 	}
@@ -182,9 +202,19 @@ func (s *Store) BulkRefresh(ctx context.Context, ids []string) (int, error) {
 			if item.State == model.StateQueued || item.State == model.StateEnriching {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE items SET state = 'queued', attempts = 0, last_error = '',
-				 next_attempt_at = NULL, updated_at = ? WHERE id = ?`, now, item.ID); err != nil {
+			// The same marker cleanup RetryItem does, so a ready wall or dead row
+			// does not keep its badge after a successful refresh, and a failed row
+			// keeps the reason it failed for. priority -1 is the settled bulk
+			// backlog priority (open-questions N4): a refresh must not push old
+			// items ahead of a freshly saved link.
+			if _, err := tx.ExecContext(ctx, `UPDATE items
+				SET state = 'queued', priority = -1, attempts = 0, last_error = '',
+				    next_attempt_at = NULL, updated_at = ?,
+				    prompt_version = CASE WHEN state = 'failed' THEN prompt_version ELSE '' END,
+				    extract_error = CASE WHEN state = 'failed' THEN extract_error ELSE '' END,
+				    link_status = CASE WHEN state = 'failed' THEN link_status ELSE 'ok' END,
+				    last_checked_at = CASE WHEN state = 'failed' THEN last_checked_at ELSE NULL END
+				WHERE id = ?`, now, item.ID); err != nil {
 				return fmt.Errorf("re-queueing %s: %w", item.ID, err)
 			}
 			changed++
