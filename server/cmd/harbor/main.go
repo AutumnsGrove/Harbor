@@ -253,7 +253,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithSimilarity(spaces.ScanSimilarity{Store: library, Threshold: cfg.SimilarityThreshold}), httpapi.WithSearch(searchCache, embedder)).Handler(),
+		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithSimilarity(spaces.CacheSimilarity{Cache: searchCache, Threshold: cfg.SimilarityThreshold}), httpapi.WithSearch(searchCache, embedder)).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,

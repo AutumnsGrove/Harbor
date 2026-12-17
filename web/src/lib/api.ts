@@ -405,7 +405,10 @@ export const api = {
 			request<{ item: Item }>(`/api/items/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
 		/** The merge question lives on the server; the UI never re-implements it. */
 		lookup: (url: string) =>
-			request<LookupResponse>(`/api/items/lookup?url=${encodeURIComponent(url)}`)
+			request<LookupResponse>(`/api/items/lookup?url=${encodeURIComponent(url)}`),
+		/** Quiet "similar items" row: up to six embedding neighbours, never self. */
+		related: (id: string) =>
+			request<{ items: Item[] }>(`/api/items/${encodeURIComponent(id)}/related`)
 	},
 
 	doors: {

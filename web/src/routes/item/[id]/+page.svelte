@@ -27,6 +27,7 @@
 	let confirmingDelete = $state(false);
 	let problem = $state<string | null>(null);
 	let notice = $state<string | null>(null);
+	let related = $state<Item[]>([]);
 	let titleEl = $state<HTMLTextAreaElement | null>(null);
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -80,6 +81,12 @@
 		try {
 			const answer = await api.items.get(id);
 			adopt(answer.item);
+			// The related row is quiet and optional: a missing semantic index
+			// (or an empty one) leaves it out rather than showing an error.
+			api.items
+				.related(answer.item.id)
+				.then((res) => (related = res.items))
+				.catch(() => (related = []));
 			// The callout says what can be done; the Go error is a diagnostic and belongs
 			// in the console, not on the page (#107).
 			if (answer.item.state === 'failed' && answer.item.lastError) {
@@ -360,6 +367,20 @@
 				</p>
 			{/if}
 		</section>
+
+		{#if related.length > 0}
+			<section class="sec">
+				<div class="eyebrow">Related</div>
+				<div class="related-row">
+					{#each related as rel (rel.id)}
+						<a class="related-card" href={`/item/${rel.id}`}>
+							<span class="related-kind">{rel.kind}</span>
+							<strong>{rel.title || rel.url || 'Untitled'}</strong>
+						</a>
+					{/each}
+				</div>
+			</section>
+		{/if}
 
 		<section class="sec">
 			<div class="eyebrow">Details</div>

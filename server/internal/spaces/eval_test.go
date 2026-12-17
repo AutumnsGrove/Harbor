@@ -11,6 +11,7 @@ import (
 	"pgregory.net/rapid"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
+	"github.com/AutumnsGrove/Harbor/server/internal/search"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 )
 
@@ -342,5 +343,26 @@ func TestScanSimilarityFindsNeighbours(t *testing.T) {
 	}
 	if ids, err := sim.Neighbours(ctx, "missing"); err != nil || len(ids) != 0 {
 		t.Fatalf("unknown seed = %v, %v, want no neighbours", ids, err)
+	}
+}
+
+func TestCacheSimilarityAgreesWithTheScan(t *testing.T) {
+	cache := search.NewCache()
+	if err := cache.Load([]search.Embedding{
+		{ItemID: "seed", Model: "m", Vec: []float32{1, 0}},
+		{ItemID: "near", Model: "m", Vec: []float32{0.9, 0.1}},
+		{ItemID: "far", Model: "m", Vec: []float32{0, 1}},
+	}); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	ids, err := CacheSimilarity{Cache: cache, Threshold: 0.75}.Neighbours(context.Background(), "seed")
+	if err != nil {
+		t.Fatalf("Neighbours: %v", err)
+	}
+	if len(ids) != 1 || ids[0] != "near" {
+		t.Errorf("cache neighbours = %v, want [near]", ids)
+	}
+	if ids, err := (CacheSimilarity{Cache: search.NewCache()}).Neighbours(context.Background(), "seed"); err != nil || len(ids) != 0 {
+		t.Errorf("empty cache neighbours = %v, %v, want none", ids, err)
 	}
 }
