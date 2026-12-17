@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go driver: CGO_ENABLED=0, so cross-builds stay trivial
@@ -28,6 +29,9 @@ const DBFile = "harbor.db"
 type Store struct {
 	db   *sql.DB
 	path string
+
+	hookMu sync.RWMutex
+	hook   EmbeddingHook
 }
 
 // Open prepares dataDir/harbor.db: it creates the directory if the volume is

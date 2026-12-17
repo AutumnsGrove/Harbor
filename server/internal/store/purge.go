@@ -118,6 +118,9 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 	if err != nil {
 		return PurgeResult{}, err
 	}
+	if result.Deleted > 0 {
+		s.notifyEmbeddingsRemoved(ids)
+	}
 	return result, nil
 }
 

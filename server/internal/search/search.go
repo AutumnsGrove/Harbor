@@ -22,6 +22,9 @@ const (
 	MaxTerms         = 16
 	RelatedThreshold = 0.6
 	RelatedLimit     = 6
+	// VectorMinScore is the lowest cosine a vector hit may have to join the
+	// fused ranking; without it every item would appear in every search.
+	VectorMinScore = 0.3
 )
 
 var (

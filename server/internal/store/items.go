@@ -460,7 +460,7 @@ func (s *Store) UpdateItem(ctx context.Context, id string, p ItemPatch) (model.I
 // SoftDeleteItem marks an item deleted and drops it from FTS, so both the grid
 // and search stop seeing it without losing the row (plans/02 test 6).
 func (s *Store) SoftDeleteItem(ctx context.Context, id string) error {
-	return s.withTx(ctx, func(tx *sql.Tx) error {
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		item, err := getItemTx(ctx, tx, id)
 		if err != nil {
 			return err
@@ -476,11 +476,15 @@ func (s *Store) SoftDeleteItem(ctx context.Context, id string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		s.notifyEmbeddingsRemoved([]string{id})
+	}
+	return err
 }
 
 // RestoreItem brings a soft-deleted item back and reindexes it.
 func (s *Store) RestoreItem(ctx context.Context, id string) error {
-	return s.withTx(ctx, func(tx *sql.Tx) error {
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		item, err := getItemTx(ctx, tx, id)
 		if err != nil {
 			return err
@@ -496,12 +500,18 @@ func (s *Store) RestoreItem(ctx context.Context, id string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		if modelName, vec, _, embedErr := s.GetEmbedding(ctx, id); embedErr == nil {
+			s.notifyEmbedding(id, modelName, vec)
+		}
+	}
+	return err
 }
 
 // PurgeItem is the hard delete the 30-day sweep and "delete permanently" use.
 // Children go by cascade; FTS is cleaned first with the old values.
 func (s *Store) PurgeItem(ctx context.Context, id string) error {
-	return s.withTx(ctx, func(tx *sql.Tx) error {
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		item, err := getItemTx(ctx, tx, id)
 		if err != nil {
 			return err
@@ -523,6 +533,10 @@ func (s *Store) PurgeItem(ctx context.Context, id string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		s.notifyEmbeddingsRemoved([]string{id})
+	}
+	return err
 }
 
 // TagsForItem returns the item's tag names, sorted for a stable UI.

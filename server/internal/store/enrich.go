@@ -153,6 +153,9 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 	if err != nil {
 		return model.Item{}, err
 	}
+	if len(e.Embedding) > 0 {
+		s.notifyEmbedding(id, e.EmbeddingModel, e.Embedding)
+	}
 	return out, nil
 }
 
@@ -169,9 +172,13 @@ func (s *Store) SaveEmbedding(ctx context.Context, itemID, modelName string, vec
 	if contentHash == "" {
 		return errors.New("store: an embedding needs a content hash")
 	}
-	return s.withTx(ctx, func(tx *sql.Tx) error {
+	if err := s.withTx(ctx, func(tx *sql.Tx) error {
 		return saveEmbeddingTx(ctx, tx, itemID, modelName, vec, contentHash)
-	})
+	}); err != nil {
+		return err
+	}
+	s.notifyEmbedding(itemID, modelName, vec)
+	return nil
 }
 
 func saveEmbeddingTx(ctx context.Context, tx *sql.Tx, itemID, modelName string, vec []float32, contentHash string) error {

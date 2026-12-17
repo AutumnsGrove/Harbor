@@ -91,6 +91,9 @@ func (s *Store) BulkDelete(ctx context.Context, ids []string) (int, error) {
 		}
 		return nil
 	})
+	if err == nil && changed > 0 {
+		s.notifyEmbeddingsRemoved(ids)
+	}
 	return changed, err
 }
 

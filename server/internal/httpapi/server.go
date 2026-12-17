@@ -22,6 +22,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/build"
 	"github.com/AutumnsGrove/Harbor/server/internal/cover"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
+	"github.com/AutumnsGrove/Harbor/server/internal/search"
 	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 	"github.com/AutumnsGrove/Harbor/server/internal/workerclient"
@@ -100,6 +101,11 @@ type Server struct {
 	// objects is the Worker's DELETE /objects for a purge. Nil when no Worker
 	// is configured: local media still goes, R2 keys are left for the sweep.
 	objects purge.ObjectDeleter
+
+	// searchCache is the in-memory embedding cache; embedder turns a typed
+	// query into a vector. Either being nil degrades search to FTS only.
+	searchCache *search.Cache
+	embedder    QueryEmbedder
 }
 
 // PendingSource is the Worker's read-only pending list (design.md §5). It is an
@@ -138,6 +144,14 @@ func WithSimilarity(sim spaces.Similarity) Option {
 // WithObjects lets a purge ask the Worker to delete R2 keys.
 func WithObjects(objects purge.ObjectDeleter) Option {
 	return func(s *Server) { s.objects = objects }
+}
+
+// WithSearch gives search its embedding cache and query embedder.
+func WithSearch(cache *search.Cache, embedder QueryEmbedder) Option {
+	return func(s *Server) {
+		s.searchCache = cache
+		s.embedder = embedder
+	}
 }
 
 // New builds a Server around an embedded frontend. assets is web.Assets() in the
@@ -184,6 +198,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/doors/", s.doorByPath)
 	mux.HandleFunc("/api/pending", s.only(http.MethodGet, s.pendingJobs))
 	mux.HandleFunc("/api/attention", s.only(http.MethodGet, s.attention))
+	mux.HandleFunc("/api/search", s.searchHandler)
 	mux.HandleFunc("/api/bulk", s.only(http.MethodPost, s.bulk))
 	mux.HandleFunc("/api/import", s.only(http.MethodPost, s.importStart))
 	mux.HandleFunc("/api/import/status", s.only(http.MethodGet, s.importStatus))
