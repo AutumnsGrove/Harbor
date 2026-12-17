@@ -35,8 +35,8 @@ In:
    not in `harbor.db`.
 3. **Rename and the rest.** A visible edit control for the title on the item page, a quick rename
    from a card, and editable summary and link. Site and author join them if the page shows them.
-4. **Edits stick.** Any field the person has edited is never overwritten by enrichment, `harbor
-   retry`, re-save or merge.
+4. **Edits stick.** Any field the person has edited is never overwritten by enrichment, a retry
+   (**Try again**, `harbor enrich --refile-failed`), re-save or merge.
 5. **Reproduce "can't rename" first.** By the code the title is editable, so confirm on the potato
    whether rename is broken or only hidden. A real break is fixed before the rest.
 
@@ -49,7 +49,7 @@ Out: highlight anchors, merging items, bulk date editing, undo history for edits
   it, and say so in the response rather than failing. `updated_at` moves on every edit.
 - **Picture.** A new `PUT /api/items/{id}/cover` takes an image body (type-sniffed, size-capped, the
   same limits as the cover fetcher) or `{ "url": ... }` which Harbor fetches itself through the
-  existing guarded fetcher. `DELETE` clears the page image. A `source` of `custom`, `page` or `none`
+  existing guarded fetcher. `DELETE` clears the page image. A `cover_source` of `custom`, `page` or `none`
   is stored on the item so the grid knows whether the cover is the person's, the page's, or the
   painted fallback. No new table: one column and the existing cover store key.
 - **Sticky edits.** Record which fields were hand-edited (one small `edited_fields` set on the item)
@@ -76,15 +76,15 @@ Out: highlight anchors, merging items, bulk date editing, undo history for edits
 1. Reproduce rename on the potato; note the result on #149.
 2. `ItemPatch` + `PATCH` for `createdAt`, `savedAt`, `url`, plus tests.
 3. Sticky-edit rule and its test; wire enrichment, retry, re-save and merge through it.
-4. Cover `PUT`/`DELETE`, the `source` column (forward-only migration), and cover-store writes.
+4. Cover `PUT`/`DELETE`, the `cover_source` column (forward-only migration; `items.source` already means save provenance), and cover-store writes.
 5. Item page: title edit control, date fields, **Change picture**, summary and link editing.
 6. Card menu **Rename**; bulk bar is unchanged.
-7. Update design.md §9 and the mockup; make the "every field editable" line true.
+7. Update design.md: §9 and the mockup; §7 and §13, where "re-save bumps `saved_at`" gains the exception that a hand-edited date stays, and the edited-fields set is documented; and make the "every field editable" line true.
 
 ## Exit criteria
 
 On the real library: rename an item from its card; fix an imported item's date and watch it move;
-swap a cover for an uploaded image, then restore the page's own; run `harbor retry` and see none of
+swap a cover for an uploaded image, then restore the page's own; press **Try again** on it and run `harbor enrich --refile-failed`, and see none of
 it undone. `make check` is green.
 
 ## Risks
