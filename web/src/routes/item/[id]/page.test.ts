@@ -58,7 +58,8 @@ function stubFetch(item: Item, highlights: Highlight[]) {
 			if (path === '/api/items/item-1/highlights') return json({ highlights });
 			if (path === '/api/notes/preview' && method === 'POST') {
 				const note = (body as { note: string }).note;
-				return json({ html: `<p>rendered:${note}</p>` });
+				// An empty note renders empty, like the real sanitiser does.
+				return json({ html: note ? `<p>rendered:${note}</p>` : '' });
 			}
 			if (path.startsWith('/api/highlights/') && method === 'DELETE') {
 				return new Response(null, { status: 204 });
@@ -111,7 +112,9 @@ describe('item page highlights', () => {
 		expect(post.body).toEqual({ note: 'A **bold** note' });
 
 		const preview = await screen.findByRole('region', { name: 'Note preview' });
-		expect(preview.textContent).toContain('rendered:A **bold** note');
+		// Wait for the render to land: the panel exists (showing "Rendering…")
+		// before the response sets the HTML.
+		await waitFor(() => expect(preview.textContent).toContain('rendered:A **bold** note'));
 		expect(screen.queryByLabelText('Your note')).toBeNull();
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Write' }));
@@ -120,10 +123,13 @@ describe('item page highlights', () => {
 	});
 
 	it('says there is nothing to preview for an empty note', async () => {
-		stubFetch(itemFixture({ note: '' }), []);
+		const calls = stubFetch(itemFixture({ note: '' }), []);
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: 'Preview' }));
-		await waitFor(() => expect(screen.getByRole('region', { name: 'Note preview' }).textContent).toContain('Nothing to preview yet.'));
+		await waitFor(() => expect(calls.some((c) => c.path === '/api/notes/preview')).toBe(true));
+		await waitFor(() =>
+			expect(screen.getByRole('region', { name: 'Note preview' }).textContent).toContain('Nothing to preview yet.')
+		);
 	});
 
 	it('lists an imported highlight without a span and without inventing a colour', async () => {

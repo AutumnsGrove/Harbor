@@ -561,8 +561,10 @@
 				</button>
 			</div>
 			{#if notePreview}
-				<div class="note-preview" role="region" aria-label="Note preview">
-					{#if previewProblem}
+				<div class="note-preview" role="region" aria-label="Note preview" aria-busy={previewBusy}>
+					{#if previewBusy}
+						<p class="hint">Rendering…</p>
+					{:else if previewProblem}
 						<p class="hint" role="alert">{previewProblem}</p>
 					{:else if previewHtml}
 						{@html previewHtml}
