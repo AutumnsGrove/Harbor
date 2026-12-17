@@ -21,6 +21,7 @@ import (
 
 	"github.com/AutumnsGrove/Harbor/server/internal/build"
 	"github.com/AutumnsGrove/Harbor/server/internal/cover"
+	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 	"github.com/AutumnsGrove/Harbor/server/internal/workerclient"
 )
@@ -90,6 +91,10 @@ type Server struct {
 	// covers serves the stored page image. Nil answers 404 for every cover,
 	// which is the same thing a failed fetch does (issue #49).
 	covers *cover.Store
+
+	// similarity resolves similar_to_item; nil falls back to a scan over the
+	// library's embeddings with the default threshold.
+	similarity spaces.Similarity
 }
 
 // PendingSource is the Worker's read-only pending list (design.md §5). It is an
@@ -117,6 +122,12 @@ func WithCovers(covers *cover.Store) Option {
 // WithPending lets /api/pending show the saves that are still at the Worker.
 func WithPending(source PendingSource) Option {
 	return func(s *Server) { s.pending = source }
+}
+
+// WithSimilarity lets Spaces resolve similar_to_item through the configured
+// implementation and threshold.
+func WithSimilarity(sim spaces.Similarity) Option {
+	return func(s *Server) { s.similarity = sim }
 }
 
 // New builds a Server around an embedded frontend. assets is web.Assets() in the
@@ -156,6 +167,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/items", s.items)
 	mux.HandleFunc("/api/items/lookup", s.only(http.MethodGet, s.lookupItem))
 	mux.HandleFunc("/api/items/", s.itemByPath)
+	mux.HandleFunc("/api/spaces", s.spacesCollection)
+	mux.HandleFunc("/api/spaces/preview", s.only(http.MethodPost, s.spacePreview))
+	mux.HandleFunc("/api/spaces/", s.spaceByPath)
 	mux.HandleFunc("/api/doors", s.only(http.MethodGet, s.listDoors))
 	mux.HandleFunc("/api/doors/", s.doorByPath)
 	mux.HandleFunc("/api/pending", s.only(http.MethodGet, s.pendingJobs))

@@ -383,15 +383,16 @@ func (s *Server) getItem(w http.ResponseWriter, r *http.Request, id string) {
 
 func (s *Server) updateItem(w http.ResponseWriter, r *http.Request, id string) {
 	var req struct {
-		Title   *string     `json:"title"`
-		Note    *string     `json:"note"`
-		Summary *string     `json:"summary"`
-		Kind    *model.Kind `json:"kind"`
+		Title     *string     `json:"title"`
+		Note      *string     `json:"note"`
+		Summary   *string     `json:"summary"`
+		Kind      *model.Kind `json:"kind"`
+		ReadLater *bool       `json:"readLater"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	patch := store.ItemPatch{Title: req.Title, Note: req.Note, Summary: req.Summary, Kind: req.Kind}
+	patch := store.ItemPatch{Title: req.Title, Note: req.Note, Summary: req.Summary, Kind: req.Kind, ReadLater: req.ReadLater}
 	if patch == (store.ItemPatch{}) {
 		writeError(w, http.StatusBadRequest, "nothing to change")
 		return
