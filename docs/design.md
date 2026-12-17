@@ -850,9 +850,12 @@ model swap detectable and re-embeddable, and the brute-force cache reads whateve
 - **S3 measured (2026-12-17, Apple M2):** reading and decoding 10k 1024-dim BLOBs from SQLite takes
   46.5 ms (`store.BenchmarkAllEmbeddings10k`), normalising them into the cache takes 19.3 ms and
   41.8 MB (40.96 MB of float32 + ~0.85 MB overhead), and a top-50 cosine query is 11.4 ms
-  single-threaded (34 ms at 30k, 57 ms at 50k). Boot load is therefore ~66 ms plus the query's 11 ms.
-  Never measured on the potato itself — re-check there before trusting the numbers at scale. The
-  brute-force slice stands; **revisit at 50k** (latency and ~200 MB of vectors), never by vibes.
+  single-threaded (34 ms at 30k, 57 ms at 50k). Boot load is ~66 ms plus the query's 11 ms. Peak RSS
+  on the M2 is 102 MB for the SQLite read benchmark and 139 MB while the input rows and cache
+  coexist during boot; the steady-state cache is 41.8 MB — the spike's original ~60 MB gate was
+  revised to ~42 MB steady state and under ~200 MB transient boot peak at 10k. Never measured on
+  the potato itself — re-check there before trusting the numbers at scale. The brute-force slice
+  stands; **revisit at 50k** (latency and ~200 MB of vectors), never by vibes.
 - **Instant search:** results update as you type (~200 ms debounce, minimum 2 characters), with
   filter chips for kind, tag, source, and date. There is no separate search page or submit step.
 - Later, maybe: colour/brand/visual search (mymind's "Same Vibe" is cosine similarity over
