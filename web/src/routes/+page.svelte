@@ -506,9 +506,11 @@
 							onpointercancel={cancelPress}
 							onpointermove={cancelPress}
 							onclickcapture={(event) => {
-								if (selecting) {
+								const target = event.target as Element | null;
+								if (selecting && !target?.closest('.pickbtn')) {
+									// Cancel the anchor's navigation, but let a click on the
+									// pick button reach its own handler.
 									event.preventDefault();
-									event.stopPropagation();
 									return;
 								}
 								if (suppressClick) {
