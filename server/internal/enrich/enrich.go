@@ -194,6 +194,18 @@ type Decider interface {
 	Decide(ctx context.Context, input ClassifyInput) (Classification, error)
 }
 
+// FeelInput is the feel question's view of a page: the same evidence classify
+// sees, without an instruction to file anything (plans/15-something-to-look-at.md).
+type FeelInput = ClassifyInput
+
+// Feeler asks which of the eight painted covers the page feels like. It is its
+// own call, separate from Decider: Nova rejects a choice answer outside its
+// criteria, and a feel failure must never fail a save (it just leaves the
+// seeded fallback drawing).
+type Feeler interface {
+	Feel(ctx context.Context, input FeelInput) (model.Feel, error)
+}
+
 // ContentInput is the chat call's view: what the page is, and the tag
 // vocabulary the model should reuse.
 type ContentInput struct {
@@ -262,6 +274,9 @@ type Enricher struct {
 	// Videos is the public metadata fallback for a video whose page could not be
 	// read (spike S8: YouTube answers a datacenter fetch with /sorry/).
 	Videos VideoSource
+
+	// Feeler asks the eight-feel cover question (phase 15). Nil disables it.
+	Feeler Feeler
 }
 
 // New wires the real dependencies with the current versions.
@@ -523,6 +538,19 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	if !hasURL(item) {
 		enrichment.ContentText = item.Note
 	}
+	// The cover's feel (plans/15): only for a save that will draw one — a URL
+	// item with no picture, and not a text card or a photo. Its own decide call;
+	// a failure is a warning, because the seeded fallback draws, and a colour
+	// must never cost a save its enrichment.
+	if e.Feeler != nil && hasURL(item) && drawsFeel(kind, extracted) {
+		if feel, err := e.Feeler.Feel(ctx, e.classifyInput(item, extracted)); err != nil {
+			e.Log.Warn("feel question failed; the seeded cover draws", "item", item.ID, "error", err)
+		} else if feel.Valid() {
+			enrichment.CoverFeel = feel
+		} else {
+			e.Log.Warn("feel answer outside the eight; the seeded cover draws", "item", item.ID, "feel", feel)
+		}
+	}
 	// ApplyEnrichment re-anchors the item's reader highlights in the same
 	// transaction as the new text, so a failure here fails the whole pass and
 	// the job retries; the counts it returns are logged once.
@@ -535,6 +563,17 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 			"reanchored", reanchor.Reanchored, "detached", reanchor.Detached)
 	}
 	return nil
+}
+
+// drawsFeel reports whether an item will actually draw a painted cover: no
+// page image, and not a text card (note, tweet) or an item whose own picture is
+// the cover (image). Covered items never pay for a feel they would not show.
+func drawsFeel(kind model.Kind, extracted *extract.Result) bool {
+	switch kind {
+	case model.KindNote, model.KindTweet, model.KindImage:
+		return false
+	}
+	return extracted == nil || extracted.CoverURL == ""
 }
 
 // tryVideoMetadata files a video the page would not give up: its public

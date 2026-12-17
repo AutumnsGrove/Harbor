@@ -154,7 +154,7 @@ func (s *Store) BulkAddToSpace(ctx context.Context, ids []string, spaceID string
 	changed := 0
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		space, err := scanSpace(tx.QueryRowContext(ctx,
-			`SELECT id, slug, name, kind, rule_json, created_at FROM spaces WHERE id = ?`, spaceID))
+			`SELECT `+spaceColumns+` FROM spaces WHERE id = ?`, spaceID))
 		if err != nil {
 			return err
 		}

@@ -96,7 +96,7 @@ func exportTags(ctx context.Context, tx *sql.Tx) (map[string][]string, error) {
 
 func exportSpaces(ctx context.Context, tx *sql.Tx) ([]model.Space, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id, slug, name, kind, rule_json, created_at FROM spaces ORDER BY id`)
+		SELECT `+spaceColumns+` FROM spaces ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -108,14 +108,19 @@ func exportSpaces(ctx context.Context, tx *sql.Tx) ([]model.Space, error) {
 			space   model.Space
 			slug    sql.NullString
 			kind    string
+			groupID sql.NullString
 			created string
 		)
-		if err := rows.Scan(&space.ID, &slug, &space.Name, &kind, &space.RuleJSON, &created); err != nil {
+		if err := rows.Scan(&space.ID, &slug, &space.Name, &kind, &space.RuleJSON, &space.Icon, &groupID, &created); err != nil {
 			return nil, err
 		}
 		if slug.Valid {
 			value := slug.String
 			space.Slug = &value
+		}
+		if groupID.Valid {
+			value := groupID.String
+			space.GroupID = &value
 		}
 		space.Kind = model.SpaceKind(kind)
 		if space.CreatedAt, err = parseStamp(created); err != nil {

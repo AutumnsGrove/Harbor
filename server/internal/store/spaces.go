@@ -35,7 +35,7 @@ func (s *Store) EnsureManualSpace(ctx context.Context, name string) (model.Space
 	var space model.Space
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		found, err := scanSpaceRow(tx.QueryRowContext(ctx,
-			`SELECT id, slug, name, kind, rule_json, created_at FROM spaces
+			`SELECT `+spaceColumns+` FROM spaces
 			 WHERE kind = 'manual' AND lower(name) = lower(?) ORDER BY created_at, id LIMIT 1`, name))
 		switch {
 		case err == nil:
@@ -57,7 +57,7 @@ func (s *Store) EnsureManualSpace(ctx context.Context, name string) (model.Space
 			return fmt.Errorf("creating the manual Space %q: %w", name, err)
 		}
 		stored, err := scanSpaceRow(tx.QueryRowContext(ctx,
-			`SELECT id, slug, name, kind, rule_json, created_at FROM spaces WHERE id = ?`, created.ID))
+			`SELECT `+spaceColumns+` FROM spaces WHERE id = ?`, created.ID))
 		if err != nil {
 			return fmt.Errorf("reading back the manual Space %q: %w", name, err)
 		}
@@ -78,7 +78,7 @@ func (s *Store) FindManualSpace(ctx context.Context, name string) (model.Space, 
 		return model.Space{}, false, nil
 	}
 	space, err := scanSpaceRow(s.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, kind, rule_json, created_at FROM spaces
+		`SELECT `+spaceColumns+` FROM spaces
 		 WHERE kind = 'manual' AND lower(name) = lower(?) ORDER BY created_at, id LIMIT 1`, name))
 	switch {
 	case err == nil:
@@ -115,12 +115,12 @@ func (s *Store) AddItemToSpace(ctx context.Context, spaceID, itemID string) erro
 // seeded with.
 func (s *Store) SpaceBySlug(ctx context.Context, slug string) (model.Space, error) {
 	return scanSpaceRow(s.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, kind, rule_json, created_at FROM spaces WHERE slug = ?`, slug))
+		`SELECT `+spaceColumns+` FROM spaces WHERE slug = ?`, slug))
 }
 
 func (s *Store) spaceByID(ctx context.Context, id string) (model.Space, error) {
 	return scanSpaceRow(s.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, kind, rule_json, created_at FROM spaces WHERE id = ?`, id))
+		`SELECT `+spaceColumns+` FROM spaces WHERE id = ?`, id))
 }
 
 func scanSpaceRow(row rowScanner) (model.Space, error) {
@@ -128,9 +128,10 @@ func scanSpaceRow(row rowScanner) (model.Space, error) {
 		space   model.Space
 		slug    sql.NullString
 		kind    string
+		groupID sql.NullString
 		created string
 	)
-	err := row.Scan(&space.ID, &slug, &space.Name, &kind, &space.RuleJSON, &created)
+	err := row.Scan(&space.ID, &slug, &space.Name, &kind, &space.RuleJSON, &space.Icon, &groupID, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Space{}, ErrNotFound
 	}
@@ -139,6 +140,9 @@ func scanSpaceRow(row rowScanner) (model.Space, error) {
 	}
 	if slug.Valid {
 		space.Slug = &slug.String
+	}
+	if groupID.Valid {
+		space.GroupID = &groupID.String
 	}
 	space.Kind = model.SpaceKind(kind)
 	if space.CreatedAt, err = parseStamp(created); err != nil {

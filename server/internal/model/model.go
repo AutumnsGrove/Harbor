@@ -26,6 +26,7 @@ type Item struct {
 	ContentMD   string `db:"content_md"`
 	DetailsJSON string `db:"details_json"`
 	OGJSON      string `db:"og_json"`
+	CoverFeel   Feel   `db:"cover_feel"` // '' = the seeded fallback draws (phase 15)
 	TagsText    string `db:"tags_text"` // denormalised tag names, for FTS5 only
 
 	Source    Source `db:"source"`
@@ -50,6 +51,9 @@ type Item struct {
 	LinkStatus    string     `db:"link_status"` // ok|dead|error
 	LastCheckedAt *time.Time `db:"last_checked_at"`
 	DeletedAt     *time.Time `db:"deleted_at"` // nil = live
+	// attention_dismissed_at is when a person dismissed this failure from Needs
+	// attention (phase 14). NULL = it shows; a retry or a new failure clears it.
+	AttentionDismissedAt *time.Time `db:"attention_dismissed_at"`
 
 	// Three clocks: made, last saved (home sorts on it), last edited.
 	CreatedAt time.Time `db:"created_at"`
@@ -150,5 +154,16 @@ type Space struct {
 	Name      string    `db:"name"`
 	Kind      SpaceKind `db:"kind"`
 	RuleJSON  string    `db:"rule_json"`
+	Icon      string    `db:"icon"`     // curated key; '' = folder (phase 14)
+	GroupID   *string   `db:"group_id"` // the shelf heading; nil = ungrouped (phase 14)
+	CreatedAt time.Time `db:"created_at"`
+}
+
+// SpaceGroup is a user-named heading on the Spaces list and the desktop drawer
+// (phase 14). The order is Position, then creation.
+type SpaceGroup struct {
+	ID        string    `db:"id"`
+	Name      string    `db:"name"`
+	Position  int       `db:"position"`
 	CreatedAt time.Time `db:"created_at"`
 }

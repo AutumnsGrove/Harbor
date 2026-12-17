@@ -122,7 +122,7 @@ func (s *Store) AcceptSuggestion(ctx context.Context, id, name string) (model.Sp
 			return fmt.Errorf("accepting the Space suggestion: %w", err)
 		}
 		space, err = scanSpace(tx.QueryRowContext(ctx,
-			`SELECT id, slug, name, kind, rule_json, created_at FROM spaces WHERE id = ?`, newID))
+			`SELECT `+spaceColumns+` FROM spaces WHERE id = ?`, newID))
 		return err
 	})
 	return space, err

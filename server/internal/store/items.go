@@ -62,6 +62,9 @@ type ItemPatch struct {
 	Summary   *string
 	Kind      *model.Kind
 	ReadLater *bool
+	// CoverFeel is the eight-feel pick (phase 15); an empty string clears it and
+	// the seeded fallback draws again.
+	CoverFeel *model.Feel
 	// Tags replaces the manual tag set (phase 9); AI tags are left alone.
 	Tags *[]string
 }
@@ -89,13 +92,15 @@ const (
 	maxListLimit     = 500
 )
 
-// itemColumns is the read order scanItem expects, in design.md §7 order.
+// itemColumns is the read order scanItem expects, in design.md §7 order followed
+// by the columns later migrations add (0005 attention_dismissed_at, 0006
+// cover_feel).
 const itemColumns = `seq, id, url, url_original, title, note, kind, kind_source, summary,
 	content_text, content_md, details_json, og_json, tags_text, source, import_ref,
 	state, priority, attempts, next_attempt_at, last_error, prompt_version,
 	extract_version, extract_error, enriched_at, transcript_text, transcript_state,
 	transcript_lang, transcript_fetched_at, link_status, last_checked_at, deleted_at,
-	created_at, saved_at, updated_at`
+	created_at, saved_at, updated_at, attention_dismissed_at, cover_feel`
 
 // CreateItem writes a new item and its FTS row in one transaction. A duplicate
 // canonical URL is ErrDuplicateURL — the merge rule lives in MergeItem, so a
@@ -409,6 +414,12 @@ func (s *Store) UpdateItem(ctx context.Context, id string, p ItemPatch) (model.I
 			item.Kind = *p.Kind
 			item.KindSource = model.KindSourceManual // manual is never overwritten
 		}
+		if p.CoverFeel != nil {
+			if *p.CoverFeel != "" && !p.CoverFeel.Valid() {
+				return fmt.Errorf("store: %q is not a cover feel", *p.CoverFeel)
+			}
+			item.CoverFeel = *p.CoverFeel
+		}
 		if p.ReadLater != nil {
 			if *p.ReadLater {
 				if err := addToReadLater(ctx, tx, item.ID); err != nil {
@@ -601,14 +612,14 @@ func updateItemRow(ctx context.Context, tx *sql.Tx, m model.Item) error {
 		state = ?, priority = ?, attempts = ?, next_attempt_at = ?, last_error = ?, prompt_version = ?,
 		extract_version = ?, extract_error = ?, enriched_at = ?, transcript_text = ?, transcript_state = ?,
 		transcript_lang = ?, transcript_fetched_at = ?, link_status = ?, last_checked_at = ?, deleted_at = ?,
-		created_at = ?, saved_at = ?, updated_at = ?
+		created_at = ?, saved_at = ?, updated_at = ?, attention_dismissed_at = ?, cover_feel = ?
 		WHERE id = ?`,
 		m.URL, m.URLOriginal, m.Title, m.Note, string(m.Kind), string(m.KindSource), m.Summary,
 		m.ContentText, m.ContentMD, m.DetailsJSON, m.OGJSON, string(m.Source), m.ImportRef,
 		string(m.State), m.Priority, m.Attempts, nullableStamp(m.NextAttemptAt), m.LastError, m.PromptVersion,
 		m.ExtractVersion, m.ExtractError, nullableStamp(m.EnrichedAt), m.TranscriptText, m.TranscriptState,
 		m.TranscriptLang, nullableStamp(m.TranscriptFetchedAt), m.LinkStatus, nullableStamp(m.LastCheckedAt), nullableStamp(m.DeletedAt),
-		Stamp(m.CreatedAt), Stamp(m.SavedAt), Stamp(m.UpdatedAt), m.ID)
+		Stamp(m.CreatedAt), Stamp(m.SavedAt), Stamp(m.UpdatedAt), nullableStamp(m.AttentionDismissedAt), string(m.CoverFeel), m.ID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrDuplicateURL
@@ -651,6 +662,7 @@ func scanItem(row rowScanner) (model.Item, error) {
 		tFetch   sql.NullString
 		checked  sql.NullString
 		deleted  sql.NullString
+		attn     sql.NullString
 		created  string
 		saved    string
 		updated  string
@@ -658,13 +670,14 @@ func scanItem(row rowScanner) (model.Item, error) {
 		kindSrc  string
 		source   string
 		state    string
+		feel     string
 	)
 	err := row.Scan(&m.Seq, &m.ID, &url, &m.URLOriginal, &m.Title, &m.Note, &kind, &kindSrc, &m.Summary,
 		&m.ContentText, &m.ContentMD, &m.DetailsJSON, &m.OGJSON, &m.TagsText, &source, &m.ImportRef,
 		&state, &m.Priority, &m.Attempts, &next, &m.LastError, &m.PromptVersion,
 		&m.ExtractVersion, &m.ExtractError, &enriched, &m.TranscriptText, &m.TranscriptState,
 		&m.TranscriptLang, &tFetch, &m.LinkStatus, &checked, &deleted,
-		&created, &saved, &updated)
+		&created, &saved, &updated, &attn, &feel)
 	if err != nil {
 		return model.Item{}, err
 	}
@@ -676,6 +689,7 @@ func scanItem(row rowScanner) (model.Item, error) {
 	m.KindSource = model.KindSource(kindSrc)
 	m.Source = model.Source(source)
 	m.State = model.State(state)
+	m.CoverFeel = model.Feel(feel)
 	if m.NextAttemptAt, err = nullableTime(next); err != nil {
 		return model.Item{}, err
 	}
@@ -689,6 +703,9 @@ func scanItem(row rowScanner) (model.Item, error) {
 		return model.Item{}, err
 	}
 	if m.DeletedAt, err = nullableTime(deleted); err != nil {
+		return model.Item{}, err
+	}
+	if m.AttentionDismissedAt, err = nullableTime(attn); err != nil {
 		return model.Item{}, err
 	}
 	if m.CreatedAt, err = parseStamp(created); err != nil {

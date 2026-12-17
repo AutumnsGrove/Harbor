@@ -3,7 +3,9 @@ package model
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -18,7 +20,10 @@ import (
 
 const repoRoot = "../../../"
 
-// ddlColumns returns the column names of one CREATE TABLE in design.md §7.
+// ddlColumns returns the column names of one table: design.md §7 (which is
+// 0001_init.sql verbatim) plus every column a later migration adds with an
+// ALTER TABLE ... ADD COLUMN. Later phases add columns in their own migration
+// and never edit the §7 block, so both sources together are the live schema.
 func ddlColumns(t *testing.T, table string) []string {
 	t.Helper()
 	raw, err := os.ReadFile(repoRoot + "docs/design.md")
@@ -71,7 +76,31 @@ func ddlColumns(t *testing.T, table string) []string {
 		}
 		cols = append(cols, fields[0])
 	}
+	cols = append(cols, migrationColumns(t, table)...)
 	sort.Strings(cols)
+	return cols
+}
+
+// migrationColumns reads the columns later migrations add to one table.
+func migrationColumns(t *testing.T, table string) []string {
+	t.Helper()
+	files, err := filepath.Glob(repoRoot + "server/internal/store/migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := regexp.MustCompile(`(?i)ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)`)
+	var cols []string
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range added.FindAllStringSubmatch(string(raw), -1) {
+			if strings.EqualFold(m[1], table) {
+				cols = append(cols, m[2])
+			}
+		}
+	}
 	return cols
 }
 

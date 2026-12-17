@@ -7,6 +7,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -45,6 +46,10 @@ const (
 	// PromptVersion names the file in prompts/ and is written to
 	// items.prompt_version.
 	PromptVersion = "tag.v1"
+
+	// FeelPromptVersion names the feel question's prompt (phase 15). It is its
+	// own file because the feel is its own decide call, not a classify edit.
+	FeelPromptVersion = "feel.v1"
 
 	callTimeout = 45 * time.Second
 
@@ -200,6 +205,50 @@ func (c *Client) Decide(ctx context.Context, input enrich.ClassifyInput) (enrich
 		Paywalled: resp.Answers["paywalled"].Noul >= 0.5,
 		Video:     resp.Answers["video"].Noul >= 0.5,
 	}, nil
+}
+
+// Feel asks which of the eight painted covers a page feels like (phase 15).
+// It is its own one-question decide call on purpose: Nova's ValidateResponse
+// rejects a choice answer outside the question's criteria and fails the whole
+// response, so putting feel beside kind could let one bad answer fail the
+// classify call and the save. As its own call, a rejection is only this error,
+// which the pipeline logs and swallows — the seeded fallback cover draws.
+func (c *Client) Feel(ctx context.Context, input enrich.FeelInput) (model.Feel, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	instructions, err := prompt(FeelPromptVersion + ".md")
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.decider.Decide(ctx, decide.Request{
+		Model: classifyRole,
+		State: classifyState(input),
+		Questions: map[string]decide.Question{
+			"feel": {
+				Kind:         decide.KindChoice,
+				Instructions: instructions,
+				Criteria:     feelCriteria,
+			},
+		},
+	})
+	if err != nil {
+		if resp != nil {
+			c.recordIfBilled(ctx, "feel", classifyModel, resp.Model, resp.Usage)
+		}
+		return "", fmt.Errorf("nova feel: %w", err)
+	}
+	c.logUsage(ctx, "feel", classifyModel, resp.Model, resp.Usage)
+
+	answer, ok := resp.Answers["feel"]
+	if !ok {
+		return "", errors.New("nova feel: no feel answer")
+	}
+	feel := model.Feel(strings.ToLower(strings.TrimSpace(answer.Choice)))
+	if !feel.Valid() {
+		return "", fmt.Errorf("nova feel: %q is not one of the eight", answer.Choice)
+	}
+	return feel, nil
 }
 
 // Write asks for the cleaned title, summary and tags as one strict JSON object.
@@ -417,6 +466,20 @@ var kindCriteria = map[string]string{
 	string(model.KindPodcast): "a podcast episode or a show page",
 	string(model.KindPlace):   "a restaurant, shop, cafe or other place",
 	string(model.KindMovie):   "a film or a TV title",
+}
+
+// feelCriteria is the eight painted covers and what each feels like. Its keys
+// must equal model.Feels(): the tests pin both sides so the option set cannot
+// drift from the client's FEEL_LIST.
+var feelCriteria = map[string]string{
+	string(model.FeelEmber): "a warm low glow — cooking, craft, something saved because it glowed",
+	string(model.FeelTide):  "deep teal and one calm swell — systems, technical writing, long reads",
+	string(model.FeelMoss):  "an even green field — nature, health, gardens, quiet reference",
+	string(model.FeelDusk):  "violet into rose with one pale sun — film, music, culture, night thoughts",
+	string(model.FeelPaper): "pale linen with a printed rule — essays, papers, documentation",
+	string(model.FeelLamp):  "one lit thing in the dark — philosophy, focus, a single idea",
+	string(model.FeelStorm): "slate and a single pale shaft — news, security, money, hard problems",
+	string(model.FeelClay):  "terracotta discs — making logs, pottery, woodwork, the workshop",
 }
 
 var enrichmentSchema = map[string]any{

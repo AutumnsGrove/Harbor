@@ -16,16 +16,33 @@ import (
 )
 
 type spaceDTO struct {
-	ID    string          `json:"id"`
-	Slug  string          `json:"slug,omitempty"`
-	Name  string          `json:"name"`
-	Kind  model.SpaceKind `json:"kind"`
-	Rule  json.RawMessage `json:"rule"`
-	Count int             `json:"count"`
+	ID      string          `json:"id"`
+	Slug    string          `json:"slug,omitempty"`
+	Name    string          `json:"name"`
+	Kind    model.SpaceKind `json:"kind"`
+	Rule    json.RawMessage `json:"rule"`
+	Count   int             `json:"count"`
+	Icon    string          `json:"icon,omitempty"`
+	GroupID string          `json:"groupId,omitempty"`
+}
+
+type spaceGroupDTO struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Position int    `json:"position"`
 }
 
 type spaceListResponse struct {
-	Spaces []spaceDTO `json:"spaces"`
+	Spaces []spaceDTO      `json:"spaces"`
+	Groups []spaceGroupDTO `json:"groups"`
+}
+
+type spaceGroupsResponse struct {
+	Groups []spaceGroupDTO `json:"groups"`
+}
+
+type spaceGroupResponse struct {
+	Group spaceGroupDTO `json:"group"`
 }
 
 type spaceResponse struct {
@@ -55,11 +72,27 @@ func toSpaceDTO(space model.Space, count int) spaceDTO {
 		Kind:  space.Kind,
 		Rule:  rule,
 		Count: count,
+		Icon:  space.Icon,
 	}
 	if space.Slug != nil {
 		dto.Slug = *space.Slug
 	}
+	if space.GroupID != nil {
+		dto.GroupID = *space.GroupID
+	}
 	return dto
+}
+
+func toSpaceGroupDTO(group model.SpaceGroup) spaceGroupDTO {
+	return spaceGroupDTO{ID: group.ID, Name: group.Name, Position: group.Position}
+}
+
+func toSpaceGroupDTOs(groups []model.SpaceGroup) []spaceGroupDTO {
+	out := make([]spaceGroupDTO, 0, len(groups))
+	for _, group := range groups {
+		out = append(out, toSpaceGroupDTO(group))
+	}
+	return out
 }
 
 // spacesCollection is GET/POST /api/spaces.
@@ -106,7 +139,13 @@ func (s *Server) listSpaces(w http.ResponseWriter, r *http.Request) {
 		}
 		return out[i].ID < out[j].ID
 	})
-	writeJSON(w, http.StatusOK, spaceListResponse{Spaces: out})
+	groups, err := s.library.ListSpaceGroups(r.Context())
+	if err != nil {
+		s.log.Error("listing Space groups", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not read Space groups")
+		return
+	}
+	writeJSON(w, http.StatusOK, spaceListResponse{Spaces: out, Groups: toSpaceGroupDTOs(groups)})
 }
 
 // normalisedRule validates a rule for a rule-driven Space and returns the
@@ -131,9 +170,11 @@ func normalisedRule(kind model.SpaceKind, raw json.RawMessage) (string, error) {
 
 func (s *Server) createSpace(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name string          `json:"name"`
-		Kind model.SpaceKind `json:"kind"`
-		Rule json.RawMessage `json:"rule"`
+		Name    string          `json:"name"`
+		Kind    model.SpaceKind `json:"kind"`
+		Rule    json.RawMessage `json:"rule"`
+		Icon    string          `json:"icon"`
+		GroupID *string         `json:"groupId"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -149,15 +190,22 @@ func (s *Server) createSpace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "kind must be auto, saved or manual")
 		return
 	}
+	if req.GroupID != nil && strings.TrimSpace(*req.GroupID) == "" {
+		req.GroupID = nil
+	}
 	ruleJSON, err := normalisedRule(req.Kind, req.Rule)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	space, err := s.library.CreateSpace(r.Context(), req.Name, req.Kind, ruleJSON)
-	if err != nil {
+	space, err := s.library.CreateSpaceWith(r.Context(), req.Name, req.Kind, ruleJSON, strings.TrimSpace(req.Icon), req.GroupID)
+	switch {
+	case errors.Is(err, store.ErrSpaceGroupNotFound):
+		writeError(w, http.StatusNotFound, "no such Space group")
+		return
+	case err != nil:
 		s.log.Error("creating a Space", "error", err)
-		writeError(w, http.StatusInternalServerError, "could not create the Space")
+		writeError(w, http.StatusBadRequest, "could not create the Space: "+err.Error())
 		return
 	}
 	count, err := s.spaceResolver().Count(r.Context(), space)
@@ -280,14 +328,31 @@ func (s *Server) updateSpace(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 	var req struct {
-		Name *string          `json:"name"`
-		Kind *model.SpaceKind `json:"kind"`
-		Rule json.RawMessage  `json:"rule"`
+		Name    *string          `json:"name"`
+		Kind    *model.SpaceKind `json:"kind"`
+		Rule    json.RawMessage  `json:"rule"`
+		Icon    *string          `json:"icon"`
+		GroupID json.RawMessage  `json:"groupId"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	patch := store.SpacePatch{Name: req.Name, Kind: req.Kind}
+	patch := store.SpacePatch{Name: req.Name, Kind: req.Kind, Icon: req.Icon}
+	if len(req.GroupID) > 0 {
+		patch.SetGroup = true
+		trimmed := strings.TrimSpace(string(req.GroupID))
+		switch {
+		case trimmed == "null" || trimmed == `""`:
+			patch.GroupID = nil
+		default:
+			var groupID string
+			if err := json.Unmarshal(req.GroupID, &groupID); err != nil {
+				writeError(w, http.StatusBadRequest, "groupId must be a group id or null")
+				return
+			}
+			patch.GroupID = &groupID
+		}
+	}
 	newKind := space.Kind
 	if req.Kind != nil {
 		if !req.Kind.Valid() {
@@ -312,6 +377,9 @@ func (s *Server) updateSpace(w http.ResponseWriter, r *http.Request, id string) 
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such Space")
+		return
+	case errors.Is(err, store.ErrSpaceGroupNotFound):
+		writeError(w, http.StatusNotFound, "no such Space group")
 		return
 	case errors.Is(err, store.ErrSystemSpace):
 		writeError(w, http.StatusBadRequest, "a system Space cannot be renamed or re-kinded")
