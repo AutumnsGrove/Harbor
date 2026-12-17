@@ -847,9 +847,11 @@ model swap detectable and re-embeddable, and the brute-force cache reads whateve
   are tunable and are the one thing left to fit against real data. Defaults: `k=60`,
   `w_fts=1.0`, `w_vec=0.8`; vector hits join the fused list only at cosine ≥ 0.3, related items
   at ≥ 0.6 (max 6).
-- **S3 measured (2026-12-17, Apple M2):** 10k vectors load/normalise in 19 ms and occupy 41.8 MB
-  of allocations; top-50 cosine is 11.4 ms single-threaded, 34 ms at 30k and 57 ms at 50k. Never
-  measured on the potato itself — re-check there before trusting the numbers at scale. The
+- **S3 measured (2026-12-17, Apple M2):** reading and decoding 10k 1024-dim BLOBs from SQLite takes
+  46.5 ms (`store.BenchmarkAllEmbeddings10k`), normalising them into the cache takes 19.3 ms and
+  41.8 MB (40.96 MB of float32 + ~0.85 MB overhead), and a top-50 cosine query is 11.4 ms
+  single-threaded (34 ms at 30k, 57 ms at 50k). Boot load is therefore ~66 ms plus the query's 11 ms.
+  Never measured on the potato itself — re-check there before trusting the numbers at scale. The
   brute-force slice stands; **revisit at 50k** (latency and ~200 MB of vectors), never by vibes.
 - **Instant search:** results update as you type (~200 ms debounce, minimum 2 characters), with
   filter chips for kind, tag, source, and date. There is no separate search page or submit step.
@@ -1285,11 +1287,10 @@ the first real import. Details, the milestone, and the cut list are in
 ### Still open
 
 - Hybrid ranking weights (keyword vs semantic) — tune once there is real search data.
-- The remaining implementation spikes: Worker streaming upload (S1), D1 claim semantics (S2),
-  brute-force vector cache (S3), Browser Rendering on the free plan (S4), PDF extraction (S6), video
-  transcripts (S8), and image decode memory/EXIF (S12). S5, S7, S10 and S11 were answered on
-  2026-11-18 (S7 changed the port to 8897) and S9 on 2026-11-22; see
-  [plans/spikes.md](plans/spikes.md). Nova's `embed` prerequisite is no longer a blocker.
+- The remaining implementation spikes: **Browser Rendering on the free plan (S4)** and **video
+  transcripts (S8)**. S3 was answered on 2026-12-17 (numbers in §8); S1, S2, S5, S6, S7, S9, S10,
+  S11 and S12 were answered earlier — see [plans/spikes.md](plans/spikes.md). Nova's `embed`
+  prerequisite is no longer a blocker.
 
 ### How it is built (settled 2026-11-03)
 
