@@ -58,6 +58,11 @@ drill:
 enrich-record:
 	$(GO) run ./server/cmd/enrichscore -dir $(SCORED_SET) -record server/internal/enrichscore/testdata/sources.txt
 
+# S3's vector-cache numbers (phase 10): deterministic 10k/30k/50k 1024-dim
+# benchmarks over the normalised cache and the cosine heap.
+bench-search:
+	cd server && $(GO) test ./internal/search -run '^$$' -bench Benchmark -benchmem
+
 # Local run: the identity lock is off (no Tailscale header on a laptop), and the
 # dev defaults put data/ and update-signal/ beside the source. Run `make web`
 # once first if the shell should render; a missing frontend answers 503.
