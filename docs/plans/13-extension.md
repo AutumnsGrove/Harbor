@@ -26,7 +26,9 @@ drops the store review but not the API churn, so the code is kept as small and a
 
 - **E1 — Save from the browser.** Popup with the current tab's URL and title prefilled and a note
   field; toolbar button and keyboard shortcut; context menu **Save to Harbor** on a page or a link.
-  A new `extension` door token. No new Worker route, no new contract field.
+  A new `extension` door token. No new Worker route and no change to `/save`'s body; the job
+  contract's `source` enum gains `extension` here, because the potato validates every claimed job
+  against it.
 - **E2 — Highlight capture.** Select text → colour → **Save highlight** (context menu and `Alt+X`,
   Raindrop's Firefox shortcut). Saves the page if it isn't saved yet, and attaches the highlight to
   it.
@@ -54,14 +56,27 @@ repaints them on revisit. Only capture needs the server. Repaint keeps a URL →
 `browser.storage.local` and never calls Harbor — so the write-only Worker stays write-only.
 
 **Its own door token: `extension`.** Same shape as `shortcut`: scope `door` (append-only), stored in
-extension storage, created/rotated/revoked in **Settings → Sources and tokens**. Adding it is one value
-in `worker/src/admin.ts` `DOORS`, the `Source` enums on both sides, and the label map in
-`server/internal/httpapi/doors.go`. The `source` column has no CHECK constraint, so no migration.
+extension storage, created/rotated/revoked in **Settings → Sources and tokens**. The token id is the
+source, and the wiring has to land together — a door the Worker accepts but the potato rejects is a
+job that parks as "unknown source":
+
+- Worker: `DOORS` in `worker/src/admin.ts`, the separate `SOURCES` list in `worker/src/index.ts` that
+  `doorSource()` reads, `Source` in `worker/src/types.ts`.
+- Contract: the `source` enum in `contracts/job.schema.json` — validated on the potato before
+  ingest, so it changes in E1, not E2.
+- Potato: `workerclient.SourceExtension` in `server/internal/workerclient/client.go`,
+  `SourceExtension` in `server/internal/model/enums.go` (and the source-list assertion in
+  `model_test.go`), the `sourceFor` switch in `server/internal/queue/ingest.go`, the label in
+  `server/internal/httpapi/doors.go`, `ItemSource` in `web/src/lib/api.ts`.
+
+The `source` column has no CHECK constraint, so no migration.
 
 **Highlights ride in `/save`, not a new route.** A highlight is a save with a `highlights` array
 (`quote`, `prefix`, `suffix`, `ordinal`, `color`, optional `note`). `contracts/save.schema.json` gains
-the field; `POST /save` carries it in the job's existing `payload_json`; `contracts/job.schema.json`
-exposes it to the potato; the ingest stage inserts into the highlights table. The anchor fields are the
+the field; `POST /save` carries it in the job's existing `payload_json`. The claim envelope omits that
+column today — `enqueueLink` in `worker/src/queue.ts` writes the row, `envelope()` has to return it,
+`contracts/job.schema.json` has to gain it, and `workerclient.Job`/`JobEnvelope` have to carry it —
+then the ingest stage inserts into the highlights table. The anchor fields are the
 same vocabulary as phase 8's anchor (§8) so a page highlight resolves in the reader by the same rules —
 `prefix`, `suffix` and `ordinal` are what a DOM selection can produce, and `text_hash` is stamped later
 when Harbor reads the article, since the extension cannot know Harbor's extraction version. A highlight
@@ -89,15 +104,19 @@ extension/                        the Firefox/Zen extension, Manifest V3, no bui
   content.js                       E2 selection + colour toolbar; E3 repaint from storage
   anchor.js                        quote/prefix/suffix/ordinal from a DOM range (shared with E3)
   test/                            vitest for anchor + payload, fake fetch for /save
-worker/src/admin.ts                DOORS += 'extension'
-worker/src/types.ts                Source += 'extension'
-worker/src/index.ts                enqueueLink carries highlights into payload_json
+worker/src/admin.ts                DOORS += 'extension' (E1)
+worker/src/index.ts                SOURCES += 'extension' (E1); pass highlights through (E2)
+worker/src/types.ts                Source += 'extension' (E1)
+worker/src/queue.ts                E2: enqueueLink's SQL writes payload_json; envelope() returns it
+contracts/job.schema.json          source enum += 'extension' (E1); highlights field (E2)
 contracts/save.schema.json         optional highlights array (E2)
-contracts/job.schema.json          source enum + highlights (E2)
-server/internal/model/enums.go     SourceExtension (E2: ingest maps highlights)
-server/internal/httpapi/doors.go   "Browser extension" label
-web/src/lib/api.ts                 ItemSource += 'extension'
-docs/extension.md                  install, signing, token, what each button does
+server/internal/workerclient/client.go   SourceExtension (E1); Job/JobEnvelope carry highlights (E2)
+server/internal/model/enums.go     SourceExtension (E1); E2: ingest maps highlights
+server/internal/model/model_test.go      source-list assertion += extension (E1)
+server/internal/queue/ingest.go    sourceFor accepts extension (E1); inserts highlights (E2)
+server/internal/httpapi/doors.go   "Browser extension" label (E1)
+web/src/lib/api.ts                 ItemSource += 'extension' (E1)
+docs/extension.md                  install, signing, token, what each button does (E1)
 ```
 
 ## Tests first
@@ -108,7 +127,7 @@ docs/extension.md                  install, signing, token, what each button doe
 2. Payload: link only; note only; link + note; link + highlight; an over-length note or quote is
    refused client-side before the request (the schema caps note at 65536).
 3. `POST /save` with `{ "highlights": [...] }`: valid → queued and the job carries them; unknown fields
-   still pass; oversize body still 400; a door token without scope `door` still 401 (`worker/test`).
+   still pass; oversize body still 413; a valid token without scope `door` still 403 (`worker/test`).
 4. `doorSource('extension')` maps and the router walk still passes with the new route untouched.
 5. Ingest: a job with highlights creates the item and the highlight rows in one transaction; re-saving
    the same link appends; a highlight with no quote is rejected by validation, not by a crash.
