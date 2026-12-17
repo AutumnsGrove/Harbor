@@ -44,17 +44,22 @@ function highlightFixture(overrides: Partial<Highlight> = {}): Highlight {
 }
 
 function stubFetch(item: Item, highlights: Highlight[]) {
-	const calls: Array<{ path: string; method: string }> = [];
+	const calls: Array<{ path: string; method: string; body?: unknown }> = [];
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async (path: string, init?: RequestInit) => {
 			const method = init?.method ?? 'GET';
-			calls.push({ path, method });
+			const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+			calls.push({ path, method, body });
 			const json = (value: unknown) =>
 				new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
 			if (path === '/api/items/item-1') return json({ item });
 			if (path === '/api/items/item-1/related') return json({ items: [] });
 			if (path === '/api/items/item-1/highlights') return json({ highlights });
+			if (path === '/api/notes/preview' && method === 'POST') {
+				const note = (body as { note: string }).note;
+				return json({ html: `<p>rendered:${note}</p>` });
+			}
 			if (path.startsWith('/api/highlights/') && method === 'DELETE') {
 				return new Response(null, { status: 204 });
 			}
@@ -92,6 +97,33 @@ describe('item page highlights', () => {
 		expect(link?.getAttribute('href')).toBe('/reader/item-1');
 		expect(link?.textContent).toContain('the lamp is lit.');
 		expect(link?.querySelector('.hl-dot.hl-amber')).toBeTruthy();
+	});
+
+	it('toggles the note preview through the server sanitiser for the unsaved note', async () => {
+		const calls = stubFetch(itemFixture({ note: 'A **bold** note' }), []);
+		render(Page);
+		const toggle = await screen.findByRole('button', { name: 'Preview' });
+		await fireEvent.click(toggle);
+
+		await waitFor(() => expect(calls.some((c) => c.path === '/api/notes/preview')).toBe(true));
+		const post = calls.find((c) => c.path === '/api/notes/preview')!;
+		expect(post.method).toBe('POST');
+		expect(post.body).toEqual({ note: 'A **bold** note' });
+
+		const preview = await screen.findByRole('region', { name: 'Note preview' });
+		expect(preview.textContent).toContain('rendered:A **bold** note');
+		expect(screen.queryByLabelText('Your note')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Write' }));
+		expect(screen.queryByRole('region', { name: 'Note preview' })).toBeNull();
+		expect((screen.getByLabelText('Your note') as HTMLTextAreaElement).value).toBe('A **bold** note');
+	});
+
+	it('says there is nothing to preview for an empty note', async () => {
+		stubFetch(itemFixture({ note: '' }), []);
+		render(Page);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Preview' }));
+		await waitFor(() => expect(screen.getByRole('region', { name: 'Note preview' }).textContent).toContain('Nothing to preview yet.'));
 	});
 
 	it('lists an imported highlight without a span and without inventing a colour', async () => {

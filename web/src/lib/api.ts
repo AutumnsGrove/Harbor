@@ -496,6 +496,12 @@ export const api = {
 		reader: (id: string) => request<ReaderResponse>(`/api/items/${encodeURIComponent(id)}/reader`)
 	},
 
+	notes: {
+		/** Renders Markdown through the reader's sanitiser, for the preview toggle. */
+		preview: (note: string) =>
+			request<{ html: string }>('/api/notes/preview', jsonRequest('POST', { note }))
+	},
+
 	highlights: {
 		list: (itemId: string) =>
 			request<{ highlights: Highlight[] }>(`/api/items/${encodeURIComponent(itemId)}/highlights`),

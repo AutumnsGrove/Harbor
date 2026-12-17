@@ -3001,3 +3001,78 @@ button.hl-row:focus-visible {
 		font-size: 17px;
 	}
 }
+
+/* ── note preview (phase 8) ─────────────────────────────────────────────────── */
+
+.note-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.note-head .note-label {
+	color: var(--mute);
+	font-size: var(--t-s);
+	font-weight: 500;
+}
+
+.note-toggle {
+	flex: none;
+}
+
+.note-preview {
+	padding: 12px 14px;
+	background: var(--surf);
+	border-radius: var(--r-m);
+	color: var(--ink);
+	font-size: var(--t-l);
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+
+.note-preview > :first-child {
+	margin-top: 0;
+}
+
+.note-preview > :last-child {
+	margin-bottom: 0;
+}
+
+.note-preview p,
+.note-preview ul,
+.note-preview ol,
+.note-preview blockquote,
+.note-preview pre {
+	margin: 0 0 0.9em;
+}
+
+.note-preview ul,
+.note-preview ol {
+	padding-left: 1.3em;
+}
+
+.note-preview a {
+	color: var(--acc);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.note-preview code {
+	font-family: var(--code);
+	font-size: 0.9em;
+	background: var(--surf2);
+	padding: 1px 5px;
+	border-radius: 5px;
+}
+
+.note-preview pre code {
+	background: none;
+	padding: 0;
+}
+
+.note-preview blockquote {
+	padding-left: 12px;
+	border-left: 2px solid var(--line);
+	color: var(--mute);
+}

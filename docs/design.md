@@ -1248,6 +1248,10 @@ the first real import. Details, the milestone, and the cut list are in
   toolbar keeps the anchor in state so a touch selection collapsing (or focus moving to the
   toolbar) does not lose it. Imported highlights show in the list marked as kept from the import,
   with a hollow colour dot and no invented colour.
+- The item page's note preview renders the unsaved textarea through the reader's sanitiser:
+  `POST /api/notes/preview {note}` -> `{html}` is a pure render (it touches no table, so it answers
+  even when the database is broken, like `/api/status`), and the toggle switches between the
+  textarea and the sanitised HTML rather than showing both (2026-12-17).
 - Re-anchoring runs once per extraction change, in the **same transaction** as `ApplyEnrichment`
   writes the new reader text, and logs `reanchored` and `detached` counts. A failed or cancelled
   re-anchor rolls the enrichment back so the item is not marked ready against text its highlights

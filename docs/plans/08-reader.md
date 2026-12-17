@@ -1,8 +1,8 @@
 # Phase 8 — Reader and highlights
 
 **Status:** in progress — the anchor, the reader renderer, the highlight store and API, the
-re-extraction hook, the reader route and the item page's highlight list have landed; the note
-preview toggle and the phone/desktop demo are outstanding ·
+re-extraction hook, the reader route, the item page's highlight list and the note preview have
+landed; the accessibility pass and the phone/desktop demo are outstanding ·
 **Design refs:** [§9](../design.md#9-ui-sveltekit-embedded) (Reader, highlights),
 [A3](../open-questions.md), [H2](../open-questions.md), [L1/L3](../open-questions.md)
 **Depends on:** phase 3 (extraction) · **Gate:** none · **Est:** a weekend
@@ -123,10 +123,10 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
       (`CreateHighlight`, `Highlight`, `UpdateHighlight`, `DeleteHighlight`, `ResolveHighlights`),
       the HTTP routes, and the re-anchor pass inside `ApplyEnrichment`'s transaction are in. The
       item page's detached count belongs to the item-page task above and is still to build.
-- [ ] Markdown notes: render `items.note` with a preview toggle through the same sanitiser (phase 2
+- [x] Markdown notes: render `items.note` with a preview toggle through the same sanitiser (phase 2
       shipped a plain textarea); `FuzzMarkdownNote` covers both the note path and the reader.
-      (`extract.RenderNote` and `FuzzMarkdownNote` have landed; the item page's preview toggle is
-      still to build.)
+      `POST /api/notes/preview` renders what the editor holds (a pure render, no library needed);
+      the item page's toggle switches the textarea for the sanitised preview.
 - [ ] Accessibility: selecting text with the keyboard (shift+arrows) works; the toolbar is reachable;
       the focus ring is magenta and visible; highlight colours have text/shape indicators, not colour
       alone.

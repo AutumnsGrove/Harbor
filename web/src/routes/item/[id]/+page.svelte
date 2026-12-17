@@ -27,6 +27,10 @@
 	let related = $state<Item[]>([]);
 	let highlights = $state<Highlight[]>([]);
 	let confirmingHighlight = $state<string | null>(null);
+	let notePreview = $state(false);
+	let previewHtml = $state('');
+	let previewBusy = $state(false);
+	let previewProblem = $state<string | null>(null);
 	let highlightBusy = $state(false);
 	let tagDraft = $state('');
 	let tagSaving = $state(false);
@@ -98,6 +102,10 @@
 		related = [];
 		highlights = [];
 		confirmingHighlight = null;
+		notePreview = false;
+		previewHtml = '';
+		previewProblem = null;
+		previewBusy = false;
 		coverFailed = false;
 		confirmingDelete = false;
 		notice = null;
@@ -279,6 +287,30 @@
 			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
 			if (seq === loadSeq) saving = false;
+		}
+	}
+
+	// The note preview renders what the editor holds through the reader's
+	// sanitiser, so a toggle shows the Markdown before it is saved.
+	async function toggleNotePreview() {
+		if (notePreview) {
+			notePreview = false;
+			return;
+		}
+		const seq = loadSeq;
+		notePreview = true;
+		previewBusy = true;
+		previewProblem = null;
+		try {
+			const answer = await api.notes.preview(note);
+			if (seq !== loadSeq) return;
+			previewHtml = answer.html;
+		} catch (error) {
+			if (seq !== loadSeq) return;
+			previewHtml = '';
+			previewProblem = message(error);
+		} finally {
+			if (seq === loadSeq) previewBusy = false;
 		}
 	}
 
@@ -515,14 +547,38 @@
 		<KindPanel kind={entry.kind} details={entry.details} />
 
 		<!-- For a note the text is the item, so it is the page: large, in place. -->
-		<label class="field" class:bignote={solo}>
-			<span class:sr={solo}>Your note</span>
-			<textarea
-				class="ta"
-				bind:value={note}
-				placeholder={solo ? 'Write something' : 'Anything worth remembering'}
-			></textarea>
-		</label>
+		<div class="field note-field" class:bignote={solo}>
+			<div class="note-head">
+				<span class="note-label" class:sr={solo}>Your note</span>
+				<button
+					type="button"
+					class="btn sm ghost note-toggle"
+					aria-pressed={notePreview}
+					onclick={toggleNotePreview}
+					disabled={previewBusy}
+				>
+					{notePreview ? 'Write' : 'Preview'}
+				</button>
+			</div>
+			{#if notePreview}
+				<div class="note-preview" role="region" aria-label="Note preview">
+					{#if previewProblem}
+						<p class="hint" role="alert">{previewProblem}</p>
+					{:else if previewHtml}
+						{@html previewHtml}
+					{:else}
+						<p class="hint">Nothing to preview yet.</p>
+					{/if}
+				</div>
+			{:else}
+				<textarea
+					class="ta"
+					bind:value={note}
+					aria-label="Your note"
+					placeholder={solo ? 'Write something' : 'Anything worth remembering'}
+				></textarea>
+			{/if}
+		</div>
 
 		{#if highlights.length > 0}
 			<section class="sec hl-list">
