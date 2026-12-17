@@ -80,8 +80,13 @@
 
 	async function load(itemId: string) {
 		const seq = ++loadSeq;
+		// Same-route navigation reuses this component, so per-item UI state
+		// from the previous item is cleared here too.
 		problem = null;
 		related = [];
+		coverFailed = false;
+		confirmingDelete = false;
+		notice = null;
 		try {
 			const answer = await api.items.get(itemId);
 			if (seq !== loadSeq) return;
@@ -112,14 +117,21 @@
 
 	async function save() {
 		if (!item || saving || !dirty) return;
+		const target = item.id;
+		// A mutation bumps the sequence too, so an in-flight load for another
+		// item cannot land on top of it, and its own late response is dropped
+		// after a route change.
+		const opSeq = ++loadSeq;
 		saving = true;
 		problem = null;
 		notice = null;
 		try {
-			const answer = await api.items.update(item.id, { title, note, kind });
+			const answer = await api.items.update(target, { title, note, kind });
+			if (opSeq !== loadSeq) return;
 			adopt(answer.item);
 			say('Saved.');
 		} catch (error) {
+			if (opSeq !== loadSeq) return;
 			problem = message(error);
 		} finally {
 			saving = false;
@@ -128,12 +140,16 @@
 
 	async function remove() {
 		if (!item || saving) return;
+		const target = item.id;
+		const opSeq = ++loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			await api.items.remove(item.id);
+			await api.items.remove(target);
+			if (opSeq !== loadSeq) return;
 			await goto('/');
 		} catch (error) {
+			if (opSeq !== loadSeq) return;
 			problem = message(error);
 			saving = false;
 		}
@@ -144,13 +160,17 @@
 	// server clears the marker and the verdict, and the loop re-reads it.
 	async function retry() {
 		if (!item || saving) return;
+		const target = item.id;
+		const opSeq = ++loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			const answer = await api.items.retry(item.id);
+			const answer = await api.items.retry(target);
+			if (opSeq !== loadSeq) return;
 			adopt(answer.item);
 			say('Queued for another read.');
 		} catch (error) {
+			if (opSeq !== loadSeq) return;
 			problem = message(error);
 		} finally {
 			saving = false;
@@ -159,14 +179,18 @@
 
 	async function restore() {
 		if (!item || saving) return;
+		const target = item.id;
+		const opSeq = ++loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			const answer = await api.items.restore(item.id);
+			const answer = await api.items.restore(target);
+			if (opSeq !== loadSeq) return;
 			adopt(answer.item);
 			confirmingDelete = false;
 			say('Restored to the library.');
 		} catch (error) {
+			if (opSeq !== loadSeq) return;
 			problem = message(error);
 		} finally {
 			saving = false;
