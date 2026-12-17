@@ -14,7 +14,7 @@ function spRowHTML(sp,edit){
     ${edit?`<button class="ibtn plain" data-act="sp-menu" data-id="${sp.id}" aria-label="Actions for ${esc(sp.n)}">${ico('ellipsis')}</button>`:''}</div>`;
 }
 function spacesListHTML(edit){
-  const u=S.ui,groups=S.spaceGroups;
+  const u=S.ui,groups=S.spaceGroups,ungrouped=S.spaces.filter(s=>!groups.some(g=>g.id===s.g));
   return `<div class="spgroups">
     <div class="panel sp-group"><button class="sp-row" data-act="${edit?'':'space-pick'}" data-id=""${!u.space?' aria-current="true"':''}><span class="sp-ic">${ico('layers')}</span><span class="grow sp-nm">Everything</span><span class="num sp-ct">1,284</span></button></div>
     ${groups.map((g,gi)=>{
@@ -26,11 +26,15 @@ function spacesListHTML(edit){
           <span class="sp"></span>
           ${edit?`<button class="ibtn plain" data-act="grp-up" data-id="${g.id}" aria-label="Move ${esc(g.n)} up" title="Move up"${gi===0?' disabled':''}>${ico('arrow-up')}</button>
                   <button class="ibtn plain" data-act="grp-down" data-id="${g.id}" aria-label="Move ${esc(g.n)} down" title="Move down"${gi===groups.length-1?' disabled':''}>${ico('arrow-down')}</button>
-                  ${groups.length>1?`<button class="ibtn plain" data-act="grp-del" data-id="${g.id}" aria-label="Delete the ${esc(g.n)} group" title="Delete group">${ico('trash-2')}</button>`:''}`:''}
+                  <button class="ibtn plain" data-act="grp-del" data-id="${g.id}" aria-label="Delete the ${esc(g.n)} group" title="Delete group">${ico('trash-2')}</button>`:''}
           <button class="ibtn plain" data-act="grp-add" data-id="${g.id}" aria-label="New Space in ${esc(g.n)}" title="New Space in ${esc(g.n)}">${ico('plus')}</button>
         </div>
         ${open?`<div class="panel sp-group">${spaces.length?spaces.map(s=>spRowHTML(s,edit)).join(''):`<p class="muted sp-empty">No Spaces here yet.</p>`}</div>`:''}
       </section>`;}).join('')}
+    ${ungrouped.length?`<section class="sp-gwrap">
+      <div class="sp-ghead"><span class="sp-gtog" style="cursor:default">${ico('folder')}Ungrouped</span><span class="sp"></span></div>
+      <div class="panel sp-group">${ungrouped.map(s=>spRowHTML(s,edit)).join('')}</div>
+    </section>`:''}
     ${edit?`<button class="btn ghost sp-newgrp" data-act="grp-new">${ico('plus')}New group</button>`:''}
   </div>`;
 }
@@ -48,7 +52,7 @@ V.spaces=()=>{
   return `<div class="page${phone?'':' mid'}">
     ${top}
     ${suggestion}
-    ${ed?`<p class="hint" style="margin-bottom:16px">Rename a group in place. The arrows reorder it, and deleting a group moves its Spaces to the first group. Tap a Space to edit its icon, group and rule.</p>`:''}
+    ${ed?`<p class="hint" style="margin-bottom:16px">Rename a group in place. The arrows reorder it, and deleting a group moves its Spaces to the first group — or leaves them Ungrouped when it was the last one. Tap a Space to edit its icon, group and rule.</p>`:''}
     ${spacesListHTML(ed)}
   </div>`;
 };
@@ -56,12 +60,13 @@ ACT['sp-edit-toggle']=()=>{S.ui.spEdit=!S.ui.spEdit;route(true)};
 ACT['space-pick']=el=>{S.ui.space=el.dataset.id||null;S.ui.q='';S.ui.kind='all';S.ui.tag=null;S.ui.source=null;S.ui.date=null;S.ui.side=false;S.ui.sel.clear();if(location.hash==='#home'||location.hash==='')route(true);else location.hash='#home'};
 ACT['sp-goedit']=el=>{ED=null;location.hash='#space-edit-'+el.dataset.id};
 ACT['grp-toggle']=el=>{const id=el.dataset.id;S.ui.closed.has(id)?S.ui.closed.delete(id):S.ui.closed.add(id);route(true)};
-ACT['grp-add']=el=>{S.newInGroup=el.dataset.id;if(location.hash==='#space-new'){ED=null;route(true)}else location.hash='#space-new'};
+ACT['grp-add']=el=>{S.newInGroup=el.dataset.id;S.ui.side=false;if(location.hash==='#space-new'){ED=null;route(true)}else location.hash='#space-new'};
 ACT['grp-new']=()=>{S.spaceGroups.push({id:'g'+Date.now(),n:'New group'});route(true);setTimeout(()=>{const ins=$$('.sp-gin');ins[ins.length-1]?.select()},40)};
 ACT['grp-up']=el=>{const i=S.spaceGroups.findIndex(g=>g.id===el.dataset.id);if(i>0){const g=S.spaceGroups.splice(i,1)[0];S.spaceGroups.splice(i-1,0,g);route(true)}};
 ACT['grp-down']=el=>{const i=S.spaceGroups.findIndex(g=>g.id===el.dataset.id);if(i>=0&&i<S.spaceGroups.length-1){const g=S.spaceGroups.splice(i,1)[0];S.spaceGroups.splice(i+1,0,g);route(true)}};
-ACT['grp-del']=el=>{const g=S.spaceGroups.find(x=>x.id===el.dataset.id);if(!g||S.spaceGroups.length<2)return;const dest=S.spaceGroups.find(x=>x.id!==g.id);const n=S.spaces.filter(s=>s.g===g.id).length;
-  confirmBox(`Delete the “${g.n}” group?`,`Its ${count(n,'Space')} move to “${dest.n}”. No Space or item is deleted.`,'Delete group',()=>{S.spaces.forEach(s=>{if(s.g===g.id)s.g=dest.id});S.spaceGroups=S.spaceGroups.filter(x=>x.id!==g.id);toast(`Group deleted; Spaces moved to “${dest.n}”`);route(true)})};
+ACT['grp-del']=el=>{const g=S.spaceGroups.find(x=>x.id===el.dataset.id);if(!g)return;const dest=S.spaceGroups.find(x=>x.id!==g.id);const n=S.spaces.filter(s=>s.g===g.id).length;
+  const msg=dest?`Its ${count(n,'Space')} move to “${dest.n}”. No Space or item is deleted.`:`It is the only group, so its ${count(n,'Space')} become Ungrouped (shown under “Ungrouped” until you add a group). No Space or item is deleted.`;
+  confirmBox(`Delete the “${g.n}” group?`,msg,'Delete group',()=>{S.spaces.forEach(s=>{if(s.g===g.id)s.g=dest?dest.id:null});S.spaceGroups=S.spaceGroups.filter(x=>x.id!==g.id);toast(dest?`Group deleted; Spaces moved to “${dest.n}”`:'Group deleted; its Spaces are Ungrouped');route(true)})};
 ACT['sp-menu']=el=>{const sp=S.spaces.find(s=>s.id===el.dataset.id);if(!sp)return;
   const items=[{label:'Edit Space',icon:'pencil',v:'edit'},...S.spaceGroups.map(g=>({label:`Move to ${g.n}`,v:'mv:'+g.id,on:sp.g===g.id})),'-',{label:'Delete Space',icon:'trash-2',v:'del'}];
   openMenu(el,items,i=>{

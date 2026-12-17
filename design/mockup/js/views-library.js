@@ -116,12 +116,15 @@ V.home=()=>{
 function refreshHome(){
   const b=$('#home-body');if(!b)return;
   b.innerHTML=homeBody();$('#bulk').innerHTML=bulkHTML();
+  const html=bandHTML(),q=$('#pq'),had=document.activeElement===q,pos=q?.selectionStart;
   const band=$('.dock')||$('.band-d');
-  if(band){const q=$('#pq');const had=document.activeElement===q,pos=q?.selectionStart;band.outerHTML=bandHTML();if(had){const nq=$('#pq');if(nq){nq.focus();nq.setSelectionRange(pos,pos)}}}
+  if(band)band.outerHTML=html;
+  else if(html){const t=document.createElement('div');t.innerHTML=html;$('#bulk').after(t.firstElementChild)}
+  if(had){const nq=$('#pq');if(nq){nq.focus();nq.setSelectionRange(pos,pos)}}
   lucide?.createIcons({root:app()});
 }
 /* actions */
-ACT.go=el=>{location.hash='#'+el.dataset.to};
+ACT.go=el=>{S.ui.side=false;location.hash='#'+el.dataset.to};
 ACT.space=el=>{S.ui.space=el.dataset.id||null;S.ui.sel.clear();refreshHome()};
 ACT.kind=el=>{const k=el.dataset.k;S.ui.kind=(S.ui.kind===k&&k!=='all')?'all':k;refreshHome()};
 ACT.select=()=>{S.ui.selmode=!S.ui.selmode;S.ui.sel.clear();app().classList.toggle('selmode',S.ui.selmode);refreshHome()};
