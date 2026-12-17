@@ -236,7 +236,7 @@ type Embedder interface {
 // small: a pipeline that can reach anything is a pipeline whose failures are
 // hard to reason about.
 type Store interface {
-	ApplyEnrichment(ctx context.Context, id string, e store.Enrichment) (model.Item, error)
+	ApplyEnrichment(ctx context.Context, id string, e store.Enrichment) (model.Item, store.ReanchorCounts, error)
 	ApplyVideoMetadata(ctx context.Context, id string, m store.VideoMetadata) (model.Item, error)
 	ApplyUnreadable(ctx context.Context, id string, u store.Unreadable) (model.Item, error)
 	RecordEnrichmentFailure(ctx context.Context, id, message string, next *time.Time) (model.Item, error)
@@ -523,8 +523,18 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	if !hasURL(item) {
 		enrichment.ContentText = item.Note
 	}
-	_, err = e.Store.ApplyEnrichment(ctx, item.ID, enrichment)
-	return err
+	// ApplyEnrichment re-anchors the item's reader highlights in the same
+	// transaction as the new text, so a failure here fails the whole pass and
+	// the job retries; the counts it returns are logged once.
+	_, reanchor, err := e.Store.ApplyEnrichment(ctx, item.ID, enrichment)
+	if err != nil {
+		return err
+	}
+	if reanchor.Reanchored > 0 || reanchor.Detached > 0 {
+		e.Log.Info("highlights re-anchored", "item", item.ID,
+			"reanchored", reanchor.Reanchored, "detached", reanchor.Detached)
+	}
+	return nil
 }
 
 // tryVideoMetadata files a video the page would not give up: its public

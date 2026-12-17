@@ -133,7 +133,7 @@ func TestApplyEnrichmentWritesTheRowAndItsTags(t *testing.T) {
 		ContentText: "old content",
 	})
 
-	enriched, err := s.ApplyEnrichment(ctx, item.ID, Enrichment{
+	enriched, _, err := s.ApplyEnrichment(ctx, item.ID, Enrichment{
 		Summary:        "A note about sourdough.",
 		ContentText:    "new content about sourdough",
 		ContentMD:      "## new content\n\nabout sourdough",
@@ -189,7 +189,7 @@ func TestApplyEnrichmentNeverOverwritesAManualKind(t *testing.T) {
 		t.Fatalf("UpdateItem: %v", err)
 	}
 
-	enriched, err := s.ApplyEnrichment(ctx, item.ID, Enrichment{
+	enriched, _, err := s.ApplyEnrichment(ctx, item.ID, Enrichment{
 		Kind: model.KindRecipe, KindSource: model.KindSourceAI,
 		Summary: "still enriched", Tags: []string{"bread"},
 	})
@@ -210,10 +210,10 @@ func TestApplyEnrichmentOnlyReplacesAPlaceholderTitle(t *testing.T) {
 	placeholder := mustCreate(t, s, ItemInput{ID: "a", URL: ptr("https://example.com/a"), Title: "https://example.com/a"})
 	typed := mustCreate(t, s, ItemInput{ID: "b", URL: ptr("https://example.com/b"), Title: "My own title"})
 
-	if _, err := s.ApplyEnrichment(ctx, placeholder.ID, Enrichment{Title: "Cleaned", Kind: model.KindArticle}); err != nil {
+	if _, _, err := s.ApplyEnrichment(ctx, placeholder.ID, Enrichment{Title: "Cleaned", Kind: model.KindArticle}); err != nil {
 		t.Fatalf("ApplyEnrichment placeholder: %v", err)
 	}
-	if _, err := s.ApplyEnrichment(ctx, typed.ID, Enrichment{Title: "Cleaned", Kind: model.KindArticle}); err != nil {
+	if _, _, err := s.ApplyEnrichment(ctx, typed.ID, Enrichment{Title: "Cleaned", Kind: model.KindArticle}); err != nil {
 		t.Fatalf("ApplyEnrichment typed: %v", err)
 	}
 
@@ -235,7 +235,7 @@ func TestApplyEnrichmentKeepsManualTags(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.ApplyEnrichment(ctx, item.ID, Enrichment{Kind: model.KindNote, Tags: []string{"rust"}}); err != nil {
+	if _, _, err := s.ApplyEnrichment(ctx, item.ID, Enrichment{Kind: model.KindNote, Tags: []string{"rust"}}); err != nil {
 		t.Fatalf("ApplyEnrichment: %v", err)
 	}
 	sources, err := s.TagsForItemWithSource(ctx, item.ID)
@@ -256,7 +256,7 @@ func TestApplyEnrichmentKeepsManualTags(t *testing.T) {
 func TestApplyEnrichmentRejectsAnInventedKind(t *testing.T) {
 	s := openTestStore(t)
 	item := mustCreate(t, s, ItemInput{ID: "a", Note: "x"})
-	if _, err := s.ApplyEnrichment(context.Background(), item.ID, Enrichment{Kind: model.Kind("nonsense")}); err == nil {
+	if _, _, err := s.ApplyEnrichment(context.Background(), item.ID, Enrichment{Kind: model.Kind("nonsense")}); err == nil {
 		t.Fatal("an invalid kind was accepted")
 	}
 }
@@ -326,7 +326,7 @@ func TestQueueUnenrichedQueuesOnlyTheFirstPass(t *testing.T) {
 		}
 	}
 	// One row the model has read, and one still in the queue.
-	if _, err := s.ApplyEnrichment(ctx, read.ID, Enrichment{
+	if _, _, err := s.ApplyEnrichment(ctx, read.ID, Enrichment{
 		Summary: "done", Kind: model.KindArticle, Tags: []string{"x"}, PromptVersion: "tag.v1",
 	}); err != nil {
 		t.Fatalf("ApplyEnrichment: %v", err)

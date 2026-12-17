@@ -27,7 +27,7 @@ func TestApplyEnrichmentNotifiesTheEmbeddingHook(t *testing.T) {
 	if _, err := s.CreateItem(ctx, ItemInput{ID: "h1", URL: &url, Title: "Hook", Kind: model.KindArticle}); err != nil {
 		t.Fatalf("CreateItem: %v", err)
 	}
-	if _, err := s.ApplyEnrichment(ctx, "h1", Enrichment{
+	if _, _, err := s.ApplyEnrichment(ctx, "h1", Enrichment{
 		Kind: model.KindArticle, KindSource: model.KindSourceAI, PromptVersion: "tag.v1",
 		Embedding: []float32{1, 0}, EmbeddingModel: "m", EmbeddingHash: "hash",
 	}); err != nil {

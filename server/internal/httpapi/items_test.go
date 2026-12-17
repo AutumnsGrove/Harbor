@@ -342,7 +342,7 @@ func TestItemDetailsBackThePerKindLayout(t *testing.T) {
 
 	details := `{"type":"Recipe","ingredients":["2 eggs","1 cup flour"],` +
 		`"instructions":["Beat","Fry"],"totalTime":"PT25M","yield":"12 pancakes"}`
-	if _, err := library.ApplyEnrichment(context.Background(), saved.Item.ID, store.Enrichment{
+	if _, _, err := library.ApplyEnrichment(context.Background(), saved.Item.ID, store.Enrichment{
 		Kind:          model.KindRecipe,
 		Summary:       "A recipe.",
 		DetailsJSON:   details,
@@ -391,7 +391,7 @@ func TestItemDetailsBackThePerKindLayout(t *testing.T) {
 func TestUnreadableDetailsDoNotHideTheItem(t *testing.T) {
 	h, library := itemsHandler(t)
 	saved := saveItem(t, h, map[string]any{"url": "https://example.com/broken"})
-	if _, err := library.ApplyEnrichment(context.Background(), saved.Item.ID, store.Enrichment{
+	if _, _, err := library.ApplyEnrichment(context.Background(), saved.Item.ID, store.Enrichment{
 		Kind:        model.KindArticle,
 		DetailsJSON: `{"type": `,
 	}); err != nil {

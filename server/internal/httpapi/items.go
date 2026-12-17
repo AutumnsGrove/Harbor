@@ -355,6 +355,8 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.coverImage(w, r, id)
+	case "highlights":
+		s.itemHighlights(w, r, id)
 	case "related":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")

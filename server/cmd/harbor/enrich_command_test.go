@@ -207,7 +207,7 @@ func seedRelativeCovers(t *testing.T, dataDir string) *store.Store {
 			t.Fatalf("CreateItem(%s): %v", id, err)
 		}
 		// Finished, and read by the model: the state QueueUnenriched ignores.
-		if _, err := library.ApplyEnrichment(ctx, item.ID, store.Enrichment{
+		if _, _, err := library.ApplyEnrichment(ctx, item.ID, store.Enrichment{
 			Summary: "already read", Kind: "article", KindSource: "ai",
 			PromptVersion: "tag.v1", ExtractVersion: "extract.v1", OGJSON: og,
 		}); err != nil {
@@ -241,7 +241,7 @@ func TestEnrichRefreshCountsOnlyUnusableCovers(t *testing.T) {
 		"protocol": `{"image":"//cdn.example/og.png"}`,
 		"importer": `{"cover":"images/og.png","excerpt":"x"}`,
 	} {
-		if _, err := library.ApplyEnrichment(ctx, id, store.Enrichment{
+		if _, _, err := library.ApplyEnrichment(ctx, id, store.Enrichment{
 			Summary: "already read", Kind: "article", KindSource: "ai",
 			PromptVersion: "tag.v1", ExtractVersion: "extract.v1", OGJSON: og,
 		}); err != nil {

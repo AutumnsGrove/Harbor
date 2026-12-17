@@ -1212,6 +1212,22 @@ the first real import. Details, the milestone, and the cut list are in
   through a bluemonday allowlist (no images, no scripts/styles/forms/frames, `href` limited to
   http/https/mailto). The reader's normalised text is flattened from the **sanitised** HTML so the
   two cannot disagree; the owner's Markdown notes go through the same sanitiser.
+- The highlight API: `GET`/`POST /api/items/{id}/highlights` (list with spans against the item's
+  current reader text; create from a selection) and `PATCH`/`DELETE /api/highlights/{highlightId}`
+  (note and colour; delete is explicit). Creating a highlight whose quote is not in the text is
+  accepted and returned `detached` with a reason, never refused; colours are amber, magenta, teal
+  and blue, amber by default. Reading never writes: the stored anchor is rewritten only by the
+  re-extraction pass (2026-12-17).
+- Re-anchoring runs once per extraction change, in the **same transaction** as `ApplyEnrichment`
+  writes the new reader text, and logs `reanchored` and `detached` counts. A failed or cancelled
+  re-anchor rolls the enrichment back so the item is not marked ready against text its highlights
+  were never placed in, and the job retries. A highlight that cannot be placed keeps its original
+  quote, context and ordinal, has the new version hash stamped on it and `detached` set, so it is
+  only tried again when the text changes again (no retry on an unchanged re-enrichment, and no "try
+  again" button). Imported highlights (`anchor_json.source = "imported"`) are left alone and listed
+  as imported with no span; a placed highlight gets `detached` cleared. Reads that order by
+  `json_extract` guard it with `json_valid`, so one corrupt anchor row is detached rather than
+  failing the item's highlight list or re-anchor pass (2026-12-17).
 - One canonical item per URL; re-saving **merges** (append note, union tags, refresh archive).
 - v1 imports **Raindrop CSV + Netscape HTML**; collections/folders become manual Spaces.
 - Read later is an optional **manual collection**, not a read/unread state or queue.

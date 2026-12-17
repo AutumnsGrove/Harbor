@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AutumnsGrove/Harbor/server/internal/anchor"
+	"github.com/AutumnsGrove/Harbor/server/internal/extract"
 	"github.com/AutumnsGrove/Harbor/server/internal/fetch"
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
@@ -405,7 +407,7 @@ func TestProcessSkipsAnUnchangedReadyItem(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	item := createItem(t, s, store.ItemInput{ID: "a", Note: "x"})
-	enriched, err := s.ApplyEnrichment(ctx, item.ID, store.Enrichment{
+	enriched, _, err := s.ApplyEnrichment(ctx, item.ID, store.Enrichment{
 		Kind: model.KindNote, KindSource: model.KindSourceAI,
 		Summary: "done", PromptVersion: DefaultPromptVersion, ExtractVersion: DefaultExtractVersion,
 	})
@@ -427,7 +429,7 @@ func TestPromptDriftReenriches(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	item := createItem(t, s, store.ItemInput{ID: "a", Note: "x"})
-	enriched, err := s.ApplyEnrichment(ctx, item.ID, store.Enrichment{
+	enriched, _, err := s.ApplyEnrichment(ctx, item.ID, store.Enrichment{
 		Kind: model.KindNote, KindSource: model.KindSourceAI,
 		Summary: "old prompt", PromptVersion: "tag.v0", ExtractVersion: DefaultExtractVersion,
 	})
@@ -1397,4 +1399,122 @@ func TestADocumentOverTheCapIsFiledWithTheNumbers(t *testing.T) {
 	if len(failed) != 0 {
 		t.Errorf("FailedItems = %v, want the over-cap row out of Needs attention", failed)
 	}
+}
+
+// plans/08 — the re-extraction hook. When a re-enrichment writes new reader
+// text, the item's highlights are re-placed against it in the same pass: one
+// whose sentence survives keeps its place under the new version hash, and one
+// whose sentence changed is marked detached.
+func TestReenrichmentReanchorsHighlights(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	item := createItem(t, s, store.ItemInput{
+		ID: "a", URL: ptr("https://kitchen.example/pancakes"), Title: "https://kitchen.example/pancakes",
+	})
+	f, d, w, em := happyFakes()
+	en := newTestEnricher(t, s, f, d, w, em)
+	if err := en.Process(ctx, item); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	first, err := s.GetItem(ctx, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ContentMD == "" {
+		t.Fatal("the first enrichment wrote no markdown")
+	}
+
+	const quote = "Rest, then cook in a hot pan."
+	if !strings.Contains(extract.RenderReader(first.ContentMD).Text, quote) {
+		t.Fatalf("fixture quote is not in the extracted text %q", extract.RenderReader(first.ContentMD).Text)
+	}
+	h, err := s.CreateHighlight(ctx, item.ID, store.HighlightInput{Quote: quote, Color: model.ColorAmber, Lang: "en"})
+	if err != nil {
+		t.Fatalf("CreateHighlight: %v", err)
+	}
+	if h.Detached {
+		t.Fatal("fixture highlight was born detached")
+	}
+
+	// Age the prompt version so the next Process re-enriches, and give the
+	// page a new opening paragraph above the sentence.
+	aged := agePrompt(t, s, first)
+	f.body = `<html><head><title>Pancakes</title></head><body><article><h1>Pancakes</h1>
+<p>Every Saturday morning the whole house woke to the smell of batter and coffee, and nobody stayed in bed for long once the pan was hot on the stove.</p>
+<p>Whisk the starter, egg and milk. Rest, then cook in a hot pan.</p>
+</article></body></html>`
+	if err := en.Process(ctx, aged); err != nil {
+		t.Fatalf("re-Process: %v", err)
+	}
+
+	second, err := s.GetItem(ctx, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ContentMD == first.ContentMD {
+		t.Fatalf("the re-enrichment wrote the same markdown; fixture did not change the page\n%s", second.ContentMD)
+	}
+	reader := extract.RenderReader(second.ContentMD)
+	got, err := s.Highlight(ctx, h.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Detached {
+		t.Fatal("a highlight whose sentence survived an insert above was detached")
+	}
+	a, err := anchor.Parse([]byte(got.AnchorJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.TextHash != reader.Hash {
+		t.Fatalf("anchor version = %q, want the new extraction's %q", a.TextHash, reader.Hash)
+	}
+	view := store.ResolveHighlights(reader.Text, []model.Highlight{got})[0]
+	if !view.Matched || string([]rune(reader.Text)[view.Start:view.End]) != quote {
+		t.Fatalf("the highlight no longer sits on its sentence after re-enrichment: %+v", view)
+	}
+
+	// Now the sentence itself changes: the highlight detaches rather than
+	// landing on some other sentence.
+	agedAgain := agePrompt(t, s, second)
+	f.body = `<html><head><title>Pancakes</title></head><body><article><h1>Pancakes</h1>
+<p>Every Saturday morning the whole house woke to the smell of batter and coffee, and nobody stayed in bed for long once the pan was hot on the stove.</p>
+<p>Whisk the starter, egg and milk. Serve them straight away with butter.</p>
+</article></body></html>`
+	if err := en.Process(ctx, agedAgain); err != nil {
+		t.Fatalf("third Process: %v", err)
+	}
+	got, err = s.Highlight(ctx, h.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Detached {
+		t.Fatal("a highlight whose sentence changed stayed attached")
+	}
+}
+
+// agePrompt rewrites the item as ready under an older prompt version, and
+// returns the row as the queue would read it, so the next Process re-enriches
+// it without losing what the extraction wrote.
+func agePrompt(t *testing.T, s *store.Store, item model.Item) model.Item {
+	t.Helper()
+	if _, _, err := s.ApplyEnrichment(context.Background(), item.ID, store.Enrichment{
+		Kind:           item.Kind,
+		KindSource:     item.KindSource,
+		Title:          item.Title,
+		Summary:        item.Summary,
+		ContentText:    item.ContentText,
+		ContentMD:      item.ContentMD,
+		DetailsJSON:    item.DetailsJSON,
+		OGJSON:         item.OGJSON,
+		PromptVersion:  "tag.v0",
+		ExtractVersion: item.ExtractVersion,
+	}); err != nil {
+		t.Fatalf("ageing the prompt version: %v", err)
+	}
+	aged, err := s.GetItem(context.Background(), item.ID)
+	if err != nil {
+		t.Fatalf("reading the aged item: %v", err)
+	}
+	return aged
 }
