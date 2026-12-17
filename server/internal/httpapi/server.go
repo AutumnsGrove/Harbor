@@ -199,6 +199,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/pending", s.only(http.MethodGet, s.pendingJobs))
 	mux.HandleFunc("/api/attention", s.only(http.MethodGet, s.attention))
 	mux.HandleFunc("/api/search", s.searchHandler)
+	mux.HandleFunc("/api/suggestions", s.suggestionsCollection)
+	mux.HandleFunc("/api/suggestions/", s.suggestionByPath)
 	mux.HandleFunc("/api/bulk", s.only(http.MethodPost, s.bulk))
 	mux.HandleFunc("/api/import", s.only(http.MethodPost, s.importStart))
 	mux.HandleFunc("/api/import/status", s.only(http.MethodGet, s.importStatus))

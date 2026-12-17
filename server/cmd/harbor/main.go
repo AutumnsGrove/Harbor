@@ -245,6 +245,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 	}
 
 	go (&purge.Loop{Store: library, DataDir: cfg.DataDir, Objects: objects, Log: log}).Run(workCtx)
+	go (&spaces.Loop{Store: library, Log: log}).Run(workCtx)
 
 	var embedder httpapi.QueryEmbedder
 	if cfg.OpenRouterAPIKey != "" {

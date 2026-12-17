@@ -1,0 +1,119 @@
+package spaces
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/AutumnsGrove/Harbor/server/internal/model"
+	"github.com/AutumnsGrove/Harbor/server/internal/store"
+)
+
+func TestDetectSuggestionsSkipsCoveredRules(t *testing.T) {
+	dir := t.TempDir()
+	library, err := store.Open(dir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer library.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+
+	// Five recent rust-tagged items; one old rust item outside the window.
+	for i := 0; i < 5; i++ {
+		u := "https://example.test/rust-" + string(rune('a'+i))
+		if _, err := library.CreateItem(ctx, store.ItemInput{
+			ID: "rust-" + string(rune('a'+i)), URL: &u, Title: "Rust", Kind: model.KindArticle,
+			Tags: []string{"rust"}, SavedAt: now.Add(-24 * time.Hour),
+		}); err != nil {
+			t.Fatalf("CreateItem: %v", err)
+		}
+	}
+	u := "https://example.test/rust-old"
+	if _, err := library.CreateItem(ctx, store.ItemInput{
+		ID: "rust-old", URL: &u, Title: "Old", Kind: model.KindArticle,
+		Tags: []string{"rust"}, SavedAt: now.AddDate(0, 0, -60),
+	}); err != nil {
+		t.Fatalf("CreateItem old: %v", err)
+	}
+	// An existing Space already covers the tag "rust".
+	if _, err := library.CreateSpace(ctx, "Rust stuff", model.SpaceAuto, `{"tags_any":["rust"]}`); err != nil {
+		t.Fatalf("CreateSpace: %v", err)
+	}
+
+	got, err := DetectSuggestions(ctx, library, now)
+	if err != nil {
+		t.Fatalf("DetectSuggestions: %v", err)
+	}
+	for _, sg := range got {
+		for _, tag := range sg.Rule.TagsAll {
+			if tag == "rust" {
+				t.Errorf("covered tag rust was suggested: %+v", sg)
+			}
+		}
+	}
+	// The article kind is not covered by any Space rule, so it is suggested.
+	foundKind := false
+	for _, sg := range got {
+		if len(sg.Rule.Kinds) == 1 && sg.Rule.Kinds[0] == model.KindArticle {
+			foundKind = true
+		}
+	}
+	if !foundKind {
+		t.Errorf("expected an article-kind suggestion, got %+v", got)
+	}
+}
+
+func TestSuggestionLoopDedupeDismissAndAccept(t *testing.T) {
+	dir := t.TempDir()
+	library, err := store.Open(dir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer library.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 5; i++ {
+		u := "https://example.test/go-" + string(rune('a'+i))
+		if _, err := library.CreateItem(ctx, store.ItemInput{
+			ID: "go-" + string(rune('a'+i)), URL: &u, Title: "Go", Kind: model.KindArticle,
+			Tags: []string{"go"}, SavedAt: now.Add(-2 * time.Hour),
+		}); err != nil {
+			t.Fatalf("CreateItem: %v", err)
+		}
+	}
+	loop := &Loop{Store: library, Now: func() time.Time { return now }}
+	first, err := loop.Pass(ctx)
+	if err != nil || first == 0 {
+		t.Fatalf("first Pass = %d, %v, want > 0", first, err)
+	}
+	second, err := loop.Pass(ctx)
+	if err != nil || second != 0 {
+		t.Errorf("second Pass = %d, %v, want 0 (deduped)", second, err)
+	}
+	pending, err := library.PendingSuggestions(ctx)
+	if err != nil || len(pending) == 0 {
+		t.Fatalf("PendingSuggestions = %v, %v", pending, err)
+	}
+	// Dismiss one: it stays gone on the next pass.
+	if err := library.DismissSuggestion(ctx, pending[0].ID); err != nil {
+		t.Fatalf("DismissSuggestion: %v", err)
+	}
+	if again, _ := loop.Pass(ctx); again != 0 {
+		t.Errorf("dismissed suggestion reappeared: %d inserted", again)
+	}
+	// Accept another under the user's name: it becomes an auto Space.
+	if len(pending) < 2 {
+		t.Fatalf("want at least two suggestions, got %d", len(pending))
+	}
+	space, err := library.AcceptSuggestion(ctx, pending[1].ID, "My Go Space")
+	if err != nil {
+		t.Fatalf("AcceptSuggestion: %v", err)
+	}
+	if space.Name != "My Go Space" || space.Kind != model.SpaceAuto {
+		t.Errorf("accepted space = %+v, want an auto Space named My Go Space", space)
+	}
+	if err := library.DismissSuggestion(ctx, pending[1].ID); err != store.ErrNotFound {
+		t.Errorf("dismiss after accept = %v, want ErrNotFound", err)
+	}
+}
