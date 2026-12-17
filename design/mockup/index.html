@@ -76,7 +76,7 @@ const GROUPS=[
  ['Library',[['Home','home'],['Empty library','first-run'],['Needs attention','attention']]],
  ['Item, by kind',Object.keys(KINDS).map(k=>[KINDS[k].n,'item-'+firstOf(k)])],
  ['Reading',[['Reader','reader-a1'],['Archive','archive-a1']]],
- ['Spaces and tags',[['Spaces','spaces'],['New Space','space-new'],['Edit a rule','space-edit-lab'],['Tags','tags']]],
+ ['Spaces and tags',[['Spaces list','spaces'],['New Space','space-new'],['Edit a rule','space-edit-lab'],['Tags','tags']]],
  ['Settings',[['Settings','prefs'],['Sources and tokens','doors'],['Export and backup','data'],['Import','import'],['Recently deleted','deleted'],['Status','status'],['Shortcuts','shortcuts'],['Design system','system']]]
 ];
 $('#nav').innerHTML=GROUPS.map(([g,l])=>`<h2>${g}</h2>${l.map(([n,h])=>`<a href="#${h}" data-h="${h}">${n}</a>`).join('')}`).join('');
