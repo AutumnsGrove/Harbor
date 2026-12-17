@@ -1218,6 +1218,20 @@ the first real import. Details, the milestone, and the cut list are in
   accepted and returned `detached` with a reason, never refused; colours are amber, magenta, teal
   and blue, amber by default. Reading never writes: the stored anchor is rewritten only by the
   re-extraction pass (2026-12-17).
+- The reader (2026-12-17): `GET /api/items/{id}/reader` returns the sanitised reader HTML, the
+  normalised text, its hash, the block count, `highlightable` and the item's highlights placed
+  against that text. Only an `article` with extracted text is highlightable (`readable` on the item
+  DTO, the same rule for the reader and the item page's Read button); PDFs and other kinds are
+  view-only in the reader. The browser paints each placed highlight by rune offset over the
+  server's HTML, one `<mark>` per highlight; a span overlapping an already-painted one is left
+  unpainted (still listed and editable) rather than nested. Paint simply wraps text, so it never
+  changes the text the offsets are measured in.
+- A selection is turned into the anchor client-side with the same normaliser and flattener as the
+  server (`web/src/lib/reader/text.ts`, tested against the Go normalise cases); the ordinal is the
+  occurrence nearest the selection's position, prefix/suffix are 40 code points either side. The
+  toolbar keeps the anchor in state so a touch selection collapsing (or focus moving to the
+  toolbar) does not lose it. Imported highlights show in the list marked as kept from the import,
+  with a hollow colour dot and no invented colour.
 - Re-anchoring runs once per extraction change, in the **same transaction** as `ApplyEnrichment`
   writes the new reader text, and logs `reanchored` and `detached` counts. A failed or cancelled
   re-anchor rolls the enrichment back so the item is not marked ready against text its highlights

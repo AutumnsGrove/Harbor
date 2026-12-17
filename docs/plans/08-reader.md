@@ -1,8 +1,9 @@
 # Phase 8 — Reader and highlights
 
-**Status:** in progress — the anchor, the reader renderer, the highlight store and API and the
-re-extraction hook have landed; the reader route and the item page are outstanding · **Design refs:**
-[§9](../design.md#9-ui-sveltekit-embedded) (Reader, highlights),
+**Status:** in progress — the anchor, the reader renderer, the highlight store and API, the
+re-extraction hook, the reader route and the item page's highlight list have landed; the note
+preview toggle, the reader-as-default question and the phone/desktop demo are outstanding ·
+**Design refs:** [§9](../design.md#9-ui-sveltekit-embedded) (Reader, highlights),
 [A3](../open-questions.md), [H2](../open-questions.md), [L1/L3](../open-questions.md)
 **Depends on:** phase 3 (extraction) · **Gate:** none · **Est:** a weekend
 
@@ -104,16 +105,19 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
 - [x] `extract/render.go`: blocks with stable ids so the client can report *where* a selection started
       (block index only, never character offsets as the anchor). `server/internal/anchor` holds
       `Normalise`, `Build`, `Resolve`, `TextHash` and `Parse` with table, fuzz and rapid tests.
-- [ ] Reader route: title, byline, date, reading width, the whole text; typography from the mockup
+- [x] Reader route: title, byline, date, reading width, the whole text; typography from the mockup
       (Schibsted Grotesk, generous leading, no serif); `prefers-color-scheme` irrelevant — dark only.
-- [ ] Selection capture with a small toolbar (four colours + annotate) appearing above the selection,
-      touch-friendly on phone.
-- [ ] Highlight painting that survives re-render; clicking a highlight opens the annotation editor;
-      deleting is explicit and confirmed (destructive, per §9 rules).
-- [ ] Detached group at the end of the reader and on the item page: quote, note, "original text
+      `web/src/routes/reader/[id]` reads `GET /api/items/{id}/reader`; `web/src/lib/reader/text.ts`
+      mirrors the Go normaliser and flattening and is tested against the same cases.
+- [x] Selection capture with a small toolbar (four colours + annotate) appearing above the selection,
+      touch-friendly on phone. The four colours are named in words as well as shown as swatches.
+- [x] Highlight painting that survives re-render; clicking a highlight opens the annotation editor;
+      deleting is explicit and confirmed (destructive, per §9 rules). Painting wraps the server's
+      resolved spans; marks are rebuilt from the sanitised HTML on every change.
+- [x] Detached group at the end of the reader and on the item page: quote, note, "original text
       changed", delete.
-- [ ] Item page: highlights list with quote + note + colour, sorted by position, each linking to the
-      reader.
+- [x] Item page: highlights list with quote + note + colour, sorted by position, each linking to the
+      reader; a Read button for articles with extracted text.
 - [x] Re-extraction hook: when `text_hash` changes, re-anchor in the enrichment job, set
       `highlights.detached` on each, and log the counts (`reanchored`, `detached`). The store CRUD
       (`CreateHighlight`, `Highlight`, `UpdateHighlight`, `DeleteHighlight`, `ResolveHighlights`),
@@ -127,6 +131,8 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
       the focus ring is magenta and visible; highlight colours have text/shape indicators, not colour
       alone.
 - [ ] Reader is the default view for an article item; the archive link (phase 11) sits beside it.
+      (Today the item page offers a primary Read button; the home grid still opens the item page.
+      Choosing whether a card click goes straight to the reader is a product call, not made here.)
 
 ## Exit criteria
 
