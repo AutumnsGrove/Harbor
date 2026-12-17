@@ -177,6 +177,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/import", s.only(http.MethodPost, s.importStart))
 	mux.HandleFunc("/api/import/status", s.only(http.MethodGet, s.importStatus))
 	mux.HandleFunc("/api/import/cancel", s.only(http.MethodPost, s.importCancel))
+	mux.HandleFunc("/api/tags", s.tagsCollection)
+	mux.HandleFunc("/api/tags/", s.tagByPath)
 	mux.HandleFunc("/api/update/check", s.only(http.MethodPost, s.updateCheck))
 	mux.HandleFunc("/api/update/available", s.only(http.MethodGet, s.updateAvailable))
 	mux.HandleFunc("/api/update/start", s.only(http.MethodPost, s.updateStart))

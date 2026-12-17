@@ -388,11 +388,12 @@ func (s *Server) updateItem(w http.ResponseWriter, r *http.Request, id string) {
 		Summary   *string     `json:"summary"`
 		Kind      *model.Kind `json:"kind"`
 		ReadLater *bool       `json:"readLater"`
+		Tags      *[]string   `json:"tags"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	patch := store.ItemPatch{Title: req.Title, Note: req.Note, Summary: req.Summary, Kind: req.Kind, ReadLater: req.ReadLater}
+	patch := store.ItemPatch{Title: req.Title, Note: req.Note, Summary: req.Summary, Kind: req.Kind, ReadLater: req.ReadLater, Tags: req.Tags}
 	if patch == (store.ItemPatch{}) {
 		writeError(w, http.StatusBadRequest, "nothing to change")
 		return
