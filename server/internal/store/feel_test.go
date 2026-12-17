@@ -17,8 +17,9 @@ func TestItemsNeedingFeelAreOnlyTheImagelessOnes(t *testing.T) {
 	ctx := context.Background()
 	ready := func(in ItemInput) model.Item {
 		item := mustCreate(t, s, in)
-		if _, err := s.ApplyEnrichment(ctx, item.ID, Enrichment{
+		if _, _, err := s.ApplyEnrichment(ctx, item.ID, Enrichment{
 			Kind: model.KindArticle, KindSource: model.KindSourceAI, Summary: "read",
+			OGJSON:        in.OGJSON,
 			PromptVersion: "tag.v1", ExtractVersion: "extract.v1",
 		}); err != nil {
 			t.Fatalf("ApplyEnrichment(%s): %v", in.ID, err)
@@ -131,7 +132,7 @@ func TestUsageMeanCostAndApplyEnrichmentFeelRules(t *testing.T) {
 	mustCreate(t, s, ItemInput{ID: "a", URL: ptr("https://example.test/a"), Title: "A"})
 	apply := func(feel model.Feel) model.Item {
 		t.Helper()
-		item, err := s.ApplyEnrichment(ctx, "a", Enrichment{
+		item, _, err := s.ApplyEnrichment(ctx, "a", Enrichment{
 			Kind: model.KindArticle, KindSource: model.KindSourceAI, Summary: "read",
 			PromptVersion: "tag.v1", ExtractVersion: "extract.v1", CoverFeel: feel,
 		})

@@ -2958,6 +2958,63 @@ button.hl-row:focus-visible {
 .hl-detached .eyebrow::after {
 	content: '';
 	flex: 1;
+	height: 1px;
+	background: var(--line);
+}
+
+.hl-confirm {
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+	flex: none;
+}
+
+/* the annotation editor: a small sheet above the bottom band */
+.hl-editor {
+	position: fixed;
+	left: 50%;
+	transform: translateX(-50%);
+	bottom: calc(88px + env(safe-area-inset-bottom));
+	z-index: 42;
+	width: min(460px, calc(100vw - 24px));
+	display: grid;
+	gap: 10px;
+	padding: 14px;
+	background: var(--surf2);
+	border-radius: var(--r-l);
+	box-shadow: var(--lift);
+}
+
+.hl-editor-quote {
+	margin: 0;
+	font-size: var(--t-s);
+	color: var(--mute);
+	line-height: 1.5;
+}
+
+.hl-colors {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.hl-editor-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+	.reader-page {
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+	.reading {
+		font-size: 17px;
+	}
+}
+
 /* ── quiet chrome (plans/14-quiet-chrome.md) ─────────────────────────────────── */
 
 .top .sp {
@@ -3144,56 +3201,6 @@ button.hl-row:focus-visible {
 	background: var(--line);
 }
 
-.hl-confirm {
-	display: inline-flex;
-	gap: 6px;
-	align-items: center;
-	flex: none;
-}
-
-/* the annotation editor: a small sheet above the bottom band */
-.hl-editor {
-	position: fixed;
-	left: 50%;
-	transform: translateX(-50%);
-	bottom: calc(88px + env(safe-area-inset-bottom));
-	z-index: 42;
-	width: min(460px, calc(100vw - 24px));
-	display: grid;
-	gap: 10px;
-	padding: 14px;
-	background: var(--surf2);
-	border-radius: var(--r-l);
-	box-shadow: var(--lift);
-}
-
-.hl-editor-quote {
-	margin: 0;
-	font-size: var(--t-s);
-	color: var(--mute);
-	line-height: 1.5;
-}
-
-.hl-colors {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-}
-
-.hl-editor-actions {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex-wrap: wrap;
-}
-
-@media (max-width: 640px) {
-	.reader-page {
-		padding-left: 16px;
-		padding-right: 16px;
-	}
-	.reading {
-		font-size: 17px;
 .srow-main {
 	all: unset;
 	box-sizing: border-box;

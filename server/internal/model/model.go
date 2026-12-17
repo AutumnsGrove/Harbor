@@ -27,7 +27,7 @@ type Item struct {
 	DetailsJSON string `db:"details_json"`
 	OGJSON      string `db:"og_json"`
 	CoverFeel   Feel   `db:"cover_feel"` // '' = the seeded fallback draws (phase 15)
-	TagsText    string `db:"tags_text"` // denormalised tag names, for FTS5 only
+	TagsText    string `db:"tags_text"`  // denormalised tag names, for FTS5 only
 
 	Source    Source `db:"source"`
 	ImportRef string `db:"import_ref"`

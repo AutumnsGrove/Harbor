@@ -49,7 +49,7 @@ func feelTestStore(t *testing.T) *store.Store {
 		if _, err := library.CreateItem(ctx, in); err != nil {
 			t.Fatalf("CreateItem(%s): %v", in.ID, err)
 		}
-		if _, err := library.ApplyEnrichment(ctx, in.ID, store.Enrichment{
+		if _, _, err := library.ApplyEnrichment(ctx, in.ID, store.Enrichment{
 			Kind: model.KindArticle, KindSource: model.KindSourceAI, Summary: "read",
 			PromptVersion: "tag.v1", ExtractVersion: "extract.v1", OGJSON: og,
 		}); err != nil {
