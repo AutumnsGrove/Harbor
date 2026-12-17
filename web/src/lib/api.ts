@@ -247,6 +247,11 @@ export type Item = {
 	 * the bytes it was made from.
 	 */
 	cover?: string;
+	/**
+	 * The eight-feel cover pick for a save with no picture (plans/15). Absent = the
+	 * seeded fallback draws; the item page's picker changes it.
+	 */
+	coverFeel?: string;
 	createdAt: string;
 	savedAt: string;
 	updatedAt: string;
@@ -318,6 +323,12 @@ export type PendingJob = {
 
 export type PendingResponse = {
 	jobs: PendingJob[];
+};
+
+/** Needs attention: the page of undismissed failures plus every waiting row's count. */
+export type AttentionResponse = {
+	items: Item[];
+	total: number;
 };
 
 export type ItemListResponse = {
@@ -406,6 +417,8 @@ export type UpdateItemInput = {
 	readLater?: boolean;
 	/** Replaces the manual tag set; AI tags are left alone. */
 	tags?: string[];
+	/** The eight-feel cover pick; an empty string clears it (plans/15). */
+	coverFeel?: string;
 };
 
 /** One public door as Settings shows it. The token itself is never in a listing. */
@@ -441,6 +454,22 @@ export type Space = {
 	kind: SpaceKind;
 	rule: Record<string, unknown>;
 	count: number;
+	/** Curated icon key; absent/empty falls back to a folder (plans/14). */
+	icon?: string;
+	/** The shelf heading id; absent = ungrouped. */
+	groupId?: string;
+};
+
+/** A user-named heading on the Spaces list and the desktop drawer (plans/14). */
+export type SpaceGroup = {
+	id: string;
+	name: string;
+	position: number;
+};
+
+export type SpaceListResponse = {
+	spaces: Space[];
+	groups: SpaceGroup[];
 };
 
 export type SearchSpaceRule = {
@@ -532,7 +561,7 @@ export const api = {
 	},
 
 	spaces: {
-		list: () => request<{ spaces: Space[] }>('/api/spaces'),
+		list: () => request<SpaceListResponse>('/api/spaces'),
 		items: (id: string, options: { limit?: number; cursor?: string | null } = {}) => {
 			const query = new URLSearchParams();
 			if (options.limit) query.set('limit', String(options.limit));
@@ -540,10 +569,23 @@ export const api = {
 			const suffix = query.size > 0 ? `?${query}` : '';
 			return request<ItemListResponse>(`/api/spaces/${encodeURIComponent(id)}/items${suffix}`);
 		},
-		create: (input: { name: string; kind?: SpaceKind; rule?: SearchSpaceRule }) =>
-			request<{ space: Space }>('/api/spaces', jsonRequest('POST', input)),
-		update: (id: string, input: { name?: string; kind?: SpaceKind; rule?: SearchSpaceRule }) =>
-			request<{ space: Space }>(`/api/spaces/${encodeURIComponent(id)}`, jsonRequest('PATCH', input)),
+		create: (input: {
+			name: string;
+			kind?: SpaceKind;
+			rule?: SearchSpaceRule;
+			icon?: string;
+			groupId?: string | null;
+		}) => request<{ space: Space }>('/api/spaces', jsonRequest('POST', input)),
+		update: (
+			id: string,
+			input: {
+				name?: string;
+				kind?: SpaceKind;
+				rule?: SearchSpaceRule;
+				icon?: string;
+				groupId?: string | null;
+			}
+		) => request<{ space: Space }>(`/api/spaces/${encodeURIComponent(id)}`, jsonRequest('PATCH', input)),
 		remove: (id: string) =>
 			request<void>(`/api/spaces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 		/** Server-evaluated live count for the editor's rule preview. */
@@ -556,6 +598,19 @@ export const api = {
 				`/api/spaces/${encodeURIComponent(spaceId)}/items/${encodeURIComponent(itemId)}`,
 				{ method: 'DELETE' }
 			)
+	},
+
+	spaceGroups: {
+		list: () => request<{ groups: SpaceGroup[] }>('/api/space-groups'),
+		create: (name: string) =>
+			request<{ group: SpaceGroup }>('/api/space-groups', jsonRequest('POST', { name })),
+		update: (id: string, input: { name?: string; position?: number }) =>
+			request<{ group: SpaceGroup }>(
+				`/api/space-groups/${encodeURIComponent(id)}`,
+				jsonRequest('PATCH', input)
+			),
+		remove: (id: string) =>
+			request<void>(`/api/space-groups/${encodeURIComponent(id)}`, { method: 'DELETE' })
 	},
 
 	bulk: (input: {
@@ -587,8 +642,18 @@ export const api = {
 	},
 
 	attention: {
-		/** Enrichment failures, read from the item rows so a restart keeps them. */
-		list: () => request<{ items: Item[] }>('/api/attention')
+		/** Undismissed enrichment failures, read from the item rows so a restart keeps them. */
+		list: (options: { limit?: number } = {}) => {
+			const suffix = options.limit ? `?limit=${options.limit}` : '';
+			return request<AttentionResponse>(`/api/attention${suffix}`);
+		},
+		/** Hides one failure from the list and the count; the row stays failed. */
+		dismiss: (id: string) =>
+			request<void>(`/api/items/${encodeURIComponent(id)}/attention/dismiss`, { method: 'POST' }),
+		dismissAll: () =>
+			request<{ dismissed: number }>('/api/attention/dismiss-all', { method: 'POST' }),
+		retryAll: () =>
+			request<{ retried: number; remaining: number }>('/api/attention/retry-all', { method: 'POST' })
 	},
 
 	update: {

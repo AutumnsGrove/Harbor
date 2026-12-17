@@ -70,6 +70,10 @@ type Enrichment struct {
 	// Tags are the AI tags. Manual tags survive a re-enrichment.
 	Tags []string
 
+	// CoverFeel is the eight-feel pick (phase 15). It is written only when the
+	// row has none: first answer sticks, and a person's pick is never overwritten.
+	CoverFeel model.Feel
+
 	// Embedding is written in the same transaction as the row when set. A pass
 	// that has no vector (an embedding failure) still enriches; the retry task
 	// fills the vector later.
@@ -119,6 +123,9 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 		item.ContentMD = e.ContentMD
 		item.DetailsJSON = jsonOr(e.DetailsJSON, "{}")
 		item.OGJSON = jsonOr(e.OGJSON, "{}")
+		if item.CoverFeel == "" && e.CoverFeel.Valid() {
+			item.CoverFeel = e.CoverFeel
+		}
 		item.PromptVersion = e.PromptVersion
 		item.ExtractVersion = e.ExtractVersion
 		item.ExtractError = ""
@@ -265,7 +272,8 @@ func (s *Store) RecordEnrichmentFailure(ctx context.Context, id, message string,
 		SET attempts = attempts + 1,
 		    next_attempt_at = ?,
 		    last_error = ?,
-		    state = ?
+		    state = ?,
+		    attention_dismissed_at = NULL
 		WHERE id = ?`,
 		nullableStamp(next), message, string(state), id); err != nil {
 		return model.Item{}, fmt.Errorf("recording failure for %s: %w", id, err)

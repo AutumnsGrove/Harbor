@@ -52,12 +52,11 @@ type itemDTO struct {
 	Attempts    int              `json:"attempts,omitempty"`
 	LastError   string           `json:"lastError,omitempty"`
 
-	// Cover versions the page image, or is absent when there is none. The URL is
-	// not sent: the card asks this origin for /api/items/{id}/cover?v=<hash>, so
-	// nothing tells a third party what is in the library, and a re-enrichment
-	// that changes the image changes the version rather than serving a year-old
-	// copy (issue #49).
-	Cover string `json:"cover,omitempty"`
+	// Cover is the version hash when the page carried an image (phase 2), or
+	// when the item has an uploaded/rendered one. CoverFeel is the eight-feel
+	// pick for a save with no picture (phase 15); absent = the seeded fallback.
+	Cover     string `json:"cover,omitempty"`
+	CoverFeel string `json:"coverFeel,omitempty"`
 
 	// Filled for one item, left empty in a list so the grid is one query.
 	Tags []string `json:"tags,omitempty"`
@@ -129,6 +128,7 @@ func toDTO(item model.Item) itemDTO {
 		Attempts:    item.Attempts,
 		LastError:   item.LastError,
 		Cover:       coverVersion(item),
+		CoverFeel:   string(item.CoverFeel),
 		Walled:      item.Walled(),
 		LinkStatus:  linkStatusOf(item),
 		NoText:      item.NoText(),
@@ -333,7 +333,8 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/items/")
-	id, action, _ := strings.Cut(rest, "/")
+	id, after, _ := strings.Cut(rest, "/")
+	action, tail, _ := strings.Cut(after, "/")
 	if id == "" || strings.Contains(id, "/") {
 		writeError(w, http.StatusNotFound, "not found")
 		return
@@ -375,6 +376,17 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.relatedItems(w, r, id)
+	case "attention":
+		if tail != "dismiss" {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.dismissAttention(w, r, id)
 	case "restore", "retry":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -413,11 +425,20 @@ func (s *Server) updateItem(w http.ResponseWriter, r *http.Request, id string) {
 		Kind      *model.Kind `json:"kind"`
 		ReadLater *bool       `json:"readLater"`
 		Tags      *[]string   `json:"tags"`
+		CoverFeel *string     `json:"coverFeel"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	patch := store.ItemPatch{Title: req.Title, Note: req.Note, Summary: req.Summary, Kind: req.Kind, ReadLater: req.ReadLater, Tags: req.Tags}
+	if req.CoverFeel != nil {
+		feel := model.Feel(*req.CoverFeel)
+		if feel != "" && !feel.Valid() {
+			writeError(w, http.StatusBadRequest, "coverFeel must be one of ember, tide, moss, dusk, paper, lamp, storm, clay, or empty")
+			return
+		}
+		patch.CoverFeel = &feel
+	}
 	if patch == (store.ItemPatch{}) {
 		writeError(w, http.StatusBadRequest, "nothing to change")
 		return
@@ -515,25 +536,90 @@ func parseDetails(raw string) (map[string]any, error) {
 
 type attentionResponse struct {
 	Items []itemDTO `json:"items"`
+	Total int       `json:"total"`
 }
 
-// attention lists enrichment failures from the item rows, not from the log, so
-// the strip survives a restart (design.md §6).
+// attention lists undismissed enrichment failures from the item rows, not from
+// the log, so the list survives a restart (design.md §6, plans/14-quiet-chrome.md).
+// Total counts every waiting failure; Items is capped by ?limit= (default 100,
+// max 200) so the hazard badge never depends on the page length.
 func (s *Server) attention(w http.ResponseWriter, r *http.Request) {
 	if !s.requireLibrary(w) {
 		return
 	}
-	items, err := s.library.FailedItems(r.Context(), 50)
+	limit := store.AttentionPageDefault
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			writeError(w, http.StatusBadRequest, "limit must be a positive number")
+			return
+		}
+		limit = n
+		if limit > store.AttentionPageMax {
+			limit = store.AttentionPageMax
+		}
+	}
+	items, err := s.library.FailedItems(r.Context(), limit)
 	if err != nil {
 		s.log.Error("listing failed items", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not read the attention list")
 		return
 	}
-	response := attentionResponse{Items: make([]itemDTO, 0, len(items))}
+	total, err := s.library.UndismissedFailedCount(r.Context())
+	if err != nil {
+		s.log.Error("counting failed items", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not read the attention list")
+		return
+	}
+	response := attentionResponse{Items: make([]itemDTO, 0, len(items)), Total: total}
 	for _, item := range items {
 		response.Items = append(response.Items, toDTO(item))
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// dismissAttention is POST /api/items/{id}/attention/dismiss: the row stays
+// failed, it just leaves the list and the count.
+func (s *Server) dismissAttention(w http.ResponseWriter, r *http.Request, id string) {
+	err := s.library.DismissAttention(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "no such item")
+	case err != nil:
+		s.log.Error("dismissing a failed item", "error", err, "id", id)
+		writeError(w, http.StatusInternalServerError, "could not dismiss the item")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// dismissAllAttention is POST /api/attention/dismiss-all.
+func (s *Server) dismissAllAttention(w http.ResponseWriter, r *http.Request) {
+	if !s.requireLibrary(w) {
+		return
+	}
+	n, err := s.library.DismissAllAttention(r.Context())
+	if err != nil {
+		s.log.Error("dismissing failed items", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not dismiss the failures")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"dismissed": n})
+}
+
+// retryAllAttention is POST /api/attention/retry-all: re-queues up to
+// store.AttentionRetryCap failures and says how many are left waiting.
+func (s *Server) retryAllAttention(w http.ResponseWriter, r *http.Request) {
+	if !s.requireLibrary(w) {
+		return
+	}
+	retried, remaining, err := s.library.RetryFailed(r.Context(), store.AttentionRetryCap)
+	if err != nil {
+		s.log.Error("retrying failed items", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not retry the failures")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"retried": retried, "remaining": remaining})
 }
 
 // retryItem puts a failed item back in the queue. It is the one-tap retry in

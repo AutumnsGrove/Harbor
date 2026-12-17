@@ -29,12 +29,18 @@ type SpacePatch struct {
 	Name     *string
 	Kind     *model.SpaceKind
 	RuleJSON *string
+	// Icon is a curated key; "" falls back to a folder (phase 14).
+	Icon *string
+	// SetGroup distinguishes "leave the group alone" from "set it": when
+	// SetGroup is true and GroupID is nil, the Space becomes ungrouped.
+	SetGroup bool
+	GroupID  *string
 }
 
 // ListSpaces returns every Space, system ones included, in creation order.
 func (s *Store) ListSpaces(ctx context.Context) ([]model.Space, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, slug, name, kind, rule_json, created_at FROM spaces ORDER BY created_at, id`)
+		`SELECT `+spaceColumns+` FROM spaces ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("listing spaces: %w", err)
 	}
@@ -50,9 +56,14 @@ func (s *Store) ListSpaces(ctx context.Context) ([]model.Space, error) {
 	return out, rows.Err()
 }
 
-// CreateSpace inserts a Space. The rule is the caller's to validate; the store
-// keeps the JSON as written.
+// CreateSpace inserts a Space with the default icon and no group. The rule is
+// the caller's to validate; the store keeps the JSON as written.
 func (s *Store) CreateSpace(ctx context.Context, name string, kind model.SpaceKind, ruleJSON string) (model.Space, error) {
+	return s.CreateSpaceWith(ctx, name, kind, ruleJSON, "", nil)
+}
+
+// CreateSpaceWith inserts a Space with its shelf icon and group (phase 14).
+func (s *Store) CreateSpaceWith(ctx context.Context, name string, kind model.SpaceKind, ruleJSON, icon string, groupID *string) (model.Space, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return model.Space{}, errors.New("store: a Space needs a name")
@@ -63,13 +74,39 @@ func (s *Store) CreateSpace(ctx context.Context, name string, kind model.SpaceKi
 	if strings.TrimSpace(ruleJSON) == "" {
 		ruleJSON = "{}"
 	}
+	if err := validateSpaceIcon(icon); err != nil {
+		return model.Space{}, err
+	}
+	if groupID != nil {
+		if _, err := s.GetSpaceGroup(ctx, *groupID); err != nil {
+			return model.Space{}, err
+		}
+	}
 	id := uuid.NewString()
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO spaces (id, name, kind, rule_json) VALUES (?, ?, ?, ?)`,
-		id, name, string(kind), ruleJSON); err != nil {
+		`INSERT INTO spaces (id, name, kind, rule_json, icon, group_id) VALUES (?, ?, ?, ?, ?, ?)`,
+		id, name, string(kind), ruleJSON, icon, groupID); err != nil {
 		return model.Space{}, fmt.Errorf("creating Space %q: %w", name, err)
 	}
 	return s.spaceByID(ctx, id)
+}
+
+// validateSpaceIcon checks the charset/length rule for a Space icon key
+// (plans/14-quiet-chrome.md): a short [a-z0-9-] key, "" meaning folder.
+// Unknown keys are accepted and fall back in the client.
+func validateSpaceIcon(icon string) error {
+	if icon == "" {
+		return nil
+	}
+	if len(icon) > 32 {
+		return errors.New("store: an icon key is at most 32 characters")
+	}
+	for _, r := range icon {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return fmt.Errorf("store: %q is not an icon key (use a-z, 0-9 and -)", icon)
+		}
+	}
+	return nil
 }
 
 // GetSpace reads one Space by id.
@@ -83,7 +120,7 @@ func (s *Store) UpdateSpace(ctx context.Context, id string, p SpacePatch) (model
 	var out model.Space
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		space, err := scanSpace(tx.QueryRowContext(ctx,
-			`SELECT id, slug, name, kind, rule_json, created_at FROM spaces WHERE id = ?`, id))
+			`SELECT `+spaceColumns+` FROM spaces WHERE id = ?`, id))
 		if err != nil {
 			return err
 		}
@@ -106,13 +143,28 @@ func (s *Store) UpdateSpace(ctx context.Context, id string, p SpacePatch) (model
 		if p.RuleJSON != nil {
 			space.RuleJSON = *p.RuleJSON
 		}
+		if p.Icon != nil {
+			if err := validateSpaceIcon(*p.Icon); err != nil {
+				return err
+			}
+			space.Icon = *p.Icon
+		}
+		if p.SetGroup {
+			if p.GroupID != nil {
+				if _, err := scanSpaceGroup(tx.QueryRowContext(ctx,
+					`SELECT id, name, position, created_at FROM space_groups WHERE id = ?`, *p.GroupID)); err != nil {
+					return err
+				}
+			}
+			space.GroupID = p.GroupID
+		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE spaces SET name = ?, kind = ?, rule_json = ? WHERE id = ?`,
-			space.Name, string(space.Kind), space.RuleJSON, id); err != nil {
+			`UPDATE spaces SET name = ?, kind = ?, rule_json = ?, icon = ?, group_id = ? WHERE id = ?`,
+			space.Name, string(space.Kind), space.RuleJSON, space.Icon, space.GroupID, id); err != nil {
 			return fmt.Errorf("updating Space %s: %w", id, err)
 		}
 		out, err = scanSpace(tx.QueryRowContext(ctx,
-			`SELECT id, slug, name, kind, rule_json, created_at FROM spaces WHERE id = ?`, id))
+			`SELECT `+spaceColumns+` FROM spaces WHERE id = ?`, id))
 		return err
 	})
 	return out, err
@@ -298,14 +350,19 @@ func clampLimit(limit int) int {
 	return limit
 }
 
+// spaceColumns is the read order scanSpace expects: 0001's columns followed by
+// the ones 0005 adds (icon, group_id).
+const spaceColumns = `id, slug, name, kind, rule_json, icon, group_id, created_at`
+
 func scanSpace(row rowScanner) (model.Space, error) {
 	var (
 		space   model.Space
 		slug    sql.NullString
 		kind    string
+		groupID sql.NullString
 		created string
 	)
-	err := row.Scan(&space.ID, &slug, &space.Name, &kind, &space.RuleJSON, &created)
+	err := row.Scan(&space.ID, &slug, &space.Name, &kind, &space.RuleJSON, &space.Icon, &groupID, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Space{}, ErrNotFound
 	}
@@ -314,6 +371,9 @@ func scanSpace(row rowScanner) (model.Space, error) {
 	}
 	if slug.Valid {
 		space.Slug = &slug.String
+	}
+	if groupID.Valid {
+		space.GroupID = &groupID.String
 	}
 	space.Kind = model.SpaceKind(kind)
 	if space.CreatedAt, err = parseStamp(created); err != nil {

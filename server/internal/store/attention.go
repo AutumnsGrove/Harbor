@@ -1,22 +1,42 @@
-// The attention list: items whose enrichment gave up. It reads the item rows,
-// not the logs, so a restart does not hide a failure (design.md §6).
+// Needs attention: items whose enrichment gave up. It reads the item rows, not
+// the logs, so a restart does not hide a failure (design.md §6).
+//
+// Phase 14 (plans/14-quiet-chrome.md): a failure can be dismissed without
+// changing its state — dismissed rows leave the list and the count, and a retry
+// or a new failure clears the dismissal.
 package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
 )
 
-// FailedItems is the Needs attention strip: failed, live items, newest saved
-// first.
+// AttentionRetryCap is how many failures "Retry all" re-queues in one press
+// (plans/14-quiet-chrome.md): the rest stay waiting and the caller reports them.
+const AttentionRetryCap = 200
+
+// AttentionPageDefault and AttentionPageMax cap one page of the list; the badge
+// uses FailedCount, not the page length.
+const (
+	AttentionPageDefault = 100
+	AttentionPageMax     = 200
+)
+
+// FailedItems is the Needs attention list: undismissed failed, live items,
+// newest saved first.
 func (s *Store) FailedItems(ctx context.Context, limit int) ([]model.Item, error) {
 	if limit <= 0 {
-		limit = 50
+		limit = AttentionPageDefault
+	}
+	if limit > AttentionPageMax {
+		limit = AttentionPageMax
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+itemColumns+` FROM items
-		WHERE state = 'failed' AND deleted_at IS NULL
+		WHERE state = 'failed' AND deleted_at IS NULL AND attention_dismissed_at IS NULL
 		ORDER BY saved_at DESC, seq DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed items: %w", err)
@@ -34,13 +54,123 @@ func (s *Store) FailedItems(ctx context.Context, limit int) ([]model.Item, error
 	return items, rows.Err()
 }
 
+// FailedCount counts every undismissed failure, so the hazard badge and the
+// dry runs do not depend on how many fit in one page.
+func (s *Store) UndismissedFailedCount(ctx context.Context) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM items
+		WHERE state = 'failed' AND deleted_at IS NULL AND attention_dismissed_at IS NULL`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("counting failed items: %w", err)
+	}
+	return n, nil
+}
+
+// DismissAttention hides one failed save from Needs attention. The row stays
+// failed; a retry or a new failure clears the column again.
+func (s *Store) DismissAttention(ctx context.Context, id string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE items
+		SET attention_dismissed_at = COALESCE(attention_dismissed_at, ?)
+		WHERE id = ? AND deleted_at IS NULL AND state = 'failed'`, Stamp(time.Now().UTC()), id)
+	if err != nil {
+		return fmt.Errorf("dismissing %s: %w", id, err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("dismissing %s: %w", id, err)
+	}
+	if affected > 0 {
+		return nil
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM items WHERE id = ? AND deleted_at IS NULL`, id).Scan(&exists); err != nil {
+		return fmt.Errorf("dismissing %s: %w", id, err)
+	}
+	if exists == 0 {
+		return ErrNotFound
+	}
+	// Not failed (already fixed, queued or ready): dismissing is a no-op.
+	return nil
+}
+
+// DismissAllAttention dismisses every undismissed failure and reports how many.
+func (s *Store) DismissAllAttention(ctx context.Context) (int, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE items
+		SET attention_dismissed_at = ?
+		WHERE state = 'failed' AND deleted_at IS NULL AND attention_dismissed_at IS NULL`, Stamp(time.Now().UTC()))
+	if err != nil {
+		return 0, fmt.Errorf("dismissing failed items: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("dismissing failed items: %w", err)
+	}
+	return int(n), nil
+}
+
+// RetryFailed re-queues up to limit undismissed failures, newest saved first.
+// It returns how many were retried and how many undismissed failures are still
+// waiting afterwards (the full remainder, not just what the probe saw), so the
+// UI can say so when the cap bites.
+func (s *Store) RetryFailed(ctx context.Context, limit int) (retried, remaining int, err error) {
+	if limit <= 0 || limit > AttentionRetryCap {
+		limit = AttentionRetryCap
+	}
+	err = s.withTx(ctx, func(tx *sql.Tx) error {
+		var waiting int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM items
+			WHERE state = 'failed' AND deleted_at IS NULL AND attention_dismissed_at IS NULL`).Scan(&waiting); err != nil {
+			return fmt.Errorf("counting failures to retry: %w", err)
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM items
+			WHERE state = 'failed' AND deleted_at IS NULL AND attention_dismissed_at IS NULL
+			ORDER BY saved_at DESC, seq DESC LIMIT ?`, limit)
+		if err != nil {
+			return fmt.Errorf("selecting failures to retry: %w", err)
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			result, err := tx.ExecContext(ctx, `UPDATE items
+				SET state = 'queued', attempts = 0, next_attempt_at = NULL, last_error = '',
+				    attention_dismissed_at = NULL
+				WHERE id = ? AND state = 'failed' AND deleted_at IS NULL`, id)
+			if err != nil {
+				return fmt.Errorf("retrying %s: %w", id, err)
+			}
+			if n, err := result.RowsAffected(); err == nil && n > 0 {
+				retried++
+			}
+		}
+		remaining = waiting - retried
+		if remaining < 0 {
+			remaining = 0
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	return retried, remaining, nil
+}
+
 // RetryItem puts an item back in the queue immediately: attempts reset, no
 // backoff, and the old reason cleared so a successful pass leaves no stale
 // trace. It takes a *failed* item, and also a row filed without its page — the
 // walled or dead save whose marker is a prompt_version ending in ".v1" (design
 // §6). That is how a wall that has since lifted is found out about, and why the
 // marker, the reason and a 'dead' verdict are cleared here: a page that answers
-// now is not a page that is still dead.
+// now is not a page that is still dead. Retrying also clears a Needs attention
+// dismissal: the failure is being asked about again.
 //
 // An ordinary ready item, or one already queued or enriching, is left alone —
 // retrying a success would re-enrich it and overwrite a summary that already
@@ -48,6 +178,7 @@ func (s *Store) FailedItems(ctx context.Context, limit int) ([]model.Item, error
 func (s *Store) RetryItem(ctx context.Context, id string) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE items
 		SET state = 'queued', attempts = 0, next_attempt_at = NULL, last_error = '',
+		    attention_dismissed_at = NULL,
 		    prompt_version = CASE WHEN state = 'failed' THEN prompt_version ELSE '' END,
 		    extract_error = CASE WHEN state = 'failed' THEN extract_error ELSE '' END,
 		    link_status = CASE WHEN state = 'failed' THEN link_status ELSE 'ok' END,

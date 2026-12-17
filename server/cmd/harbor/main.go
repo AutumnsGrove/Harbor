@@ -48,6 +48,7 @@ Commands:
   replay        re-ingest the Worker's done jobs (--since 1h|<unix>|<RFC3339>)
   import        move a Raindrop CSV or bookmarks.html in (--dry-run, --no-enrich)
   enrich        queue what a bulk import left unread by the model (--limit, --dry-run)
+  feel          give saves without a picture one of the eight painted covers (--dry-run, --limit)
   version       print the build stamp
   help          print this text
 `
@@ -86,6 +87,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		return importCommand(ctx, getenv, args[1:], stdout)
 	case "enrich":
 		return enrichCommand(ctx, getenv, args[1:], stdout)
+	case "feel":
+		return feelCommand(ctx, getenv, args[1:], stdout)
 	case "version":
 		fmt.Fprintln(stdout, build.Version())
 		return nil
@@ -144,6 +147,9 @@ func enrichmentProcessor(cfg build.Config, library *store.Store, log *slog.Logge
 	)
 	pipeline.PromptVersion = enrichnova.PromptVersion
 	pipeline.EmbeddingModel = enrichnova.EmbedModel
+	// The feel question rides its own decide call (phase 15); a failure is
+	// logged and swallowed by the pipeline, never a failed save.
+	pipeline.Feeler = novaClient
 	// A video's page is the one a datacenter IP cannot read (spike S8: Google's
 	// /sorry/), so the public metadata endpoint is the way such a save is still
 	// filed with a title, a channel and a still. No key: the endpoint is public.
