@@ -15,7 +15,7 @@ built, and what "done" means for each step.
 | [README.md](README.md) (this file) | Sequencing, dependencies, invariants, and what "done" means. |
 | [testing.md](testing.md) | The TDD + fuzzing contract every phase is held to. |
 | [spikes.md](spikes.md) | The twelve verifications that gate a phase, with pass conditions. |
-| `00`–`12-*.md` | One plan per phase: goal, deliverables, tests first, tasks, exit demo, risks. |
+| `00`–`13-*.md` | One plan per phase: goal, deliverables, tests first, tasks, exit demo, risks. |
 | [design/mockup/](../../design/mockup/README.md) | The visual reference the UI is ported from. |
 
 Suggested reading order before the first build session: this file → [spikes.md](spikes.md) →
@@ -136,6 +136,7 @@ spikes ──► 00 foundations ──► 01 worker ──► 02 core library �
 | 7 | [07-transcripts.md](07-transcripts.md) | 3 | S8 | A YouTube link is searchable by what is said |
 | 11 | [11-archive-linkrot.md](11-archive-linkrot.md) | 1, 3 | S4 | A JS-heavy page is readable offline; a dead link is honest |
 | 12b | [12-durability.md](12-durability.md) (second pass) | 2 | — | The Status page answers "is it working?" cold |
+| 13 | [13-extension.md](13-extension.md) (post-v1) | 4, 8 | — | Save from Zen, a highlight on the page, and the highlight painted on revisit |
 
 The table is in **build sequence** order, not number order; the numbers are stable ids that the
 design doc, the mockup notes and the commit history refer to.
@@ -212,6 +213,7 @@ happened, and `make check` is green on `main`.
 | 11 | Archive + link rot | ☐ |
 | 12a | Backup, restore drill, export (before first real import) | ◐ code complete and merged; **the real drill ran on the potato 2026-11-23** (1,476 saves, backup → restore → identical counts); the clean-box-from-R2 half is unblocked — presign signs `backups/` and the Worker holds the R2 credential — and needs only the drill run |
 | 12b | Status page, maintenance, runbook | ☐ |
+| 13 | Browser extension (post-v1) | ☐ planned, [#129](https://github.com/AutumnsGrove/Harbor/issues/129) |
 
 ---
 
