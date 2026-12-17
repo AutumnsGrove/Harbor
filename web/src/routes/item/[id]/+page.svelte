@@ -29,6 +29,14 @@
 	let tagDraft = $state('');
 	let tagSaving = $state(false);
 	let tagProblem = $state<string | null>(null);
+	// New mutations (tags, Read later) queue behind each other so two PATCHes
+	// cannot resolve out of order and adopt a snapshot missing the other change.
+	let mutationChain: Promise<void> = Promise.resolve();
+	function enqueue(work: () => Promise<void>): Promise<void> {
+		const next = mutationChain.then(work, work);
+		mutationChain = next.catch(() => undefined);
+		return next;
+	}
 	// Every load gets a sequence number; a late response for the previous item
 	// (related cards navigate within this same route) is dropped.
 	let loadSeq = 0;
@@ -89,6 +97,9 @@
 		coverFailed = false;
 		confirmingDelete = false;
 		notice = null;
+		tagDraft = '';
+		tagProblem = null;
+		tagSaving = false;
 		try {
 			const answer = await api.items.get(itemId);
 			if (seq !== loadSeq) return;
@@ -124,16 +135,20 @@
 	async function saveManualTags(next: string[]) {
 		if (!item || tagSaving) return;
 		const target = item.id;
+		const seq = loadSeq;
 		tagSaving = true;
 		tagProblem = null;
 		try {
-			const answer = await api.items.update(target, { tags: next });
-			if (item?.id !== target) return;
-			item = answer.item;
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.update(target, { tags: next });
+				if (seq !== loadSeq || item?.id !== target) return;
+				item = answer.item;
+			});
 		} catch (error) {
-			if (item?.id === target) tagProblem = message(error);
+			if (seq === loadSeq && item?.id === target) tagProblem = message(error);
 		} finally {
-			tagSaving = false;
+			if (seq === loadSeq) tagSaving = false;
 		}
 	}
 
@@ -151,11 +166,16 @@
 	async function toggleReadLater() {
 		if (!item) return;
 		const target = item.id;
+		const seq = loadSeq;
 		try {
-			const answer = await api.items.update(target, { readLater: !(item.readLater ?? false) });
-			if (item?.id === target) item = answer.item;
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.update(target, { readLater: !(item.readLater ?? false) });
+				if (seq !== loadSeq || item?.id !== target) return;
+				item = answer.item;
+			});
 		} catch (error) {
-			if (item?.id === target) problem = message(error);
+			if (seq === loadSeq && item?.id === target) problem = message(error);
 		}
 	}
 

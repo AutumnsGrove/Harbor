@@ -106,7 +106,7 @@
 	function daysLeft(iso: string | undefined): number {
 		if (!iso) return 30;
 		const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-		return Math.max(0, 30 - days);
+		return Math.min(30, Math.max(0, 30 - days));
 	}
 
 	async function purgeNow(entry: Item) {
