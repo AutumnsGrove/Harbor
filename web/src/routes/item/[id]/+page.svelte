@@ -5,7 +5,6 @@
 	// otherwise.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
 
 	import { api, isApiError, type Item } from '#lib/api';
 	import { coverRatio, lightAt, seedOf } from '#lib/art';
@@ -28,6 +27,9 @@
 	let problem = $state<string | null>(null);
 	let notice = $state<string | null>(null);
 	let related = $state<Item[]>([]);
+	// Every load gets a sequence number; a late response for the previous item
+	// (related cards navigate within this same route) is dropped.
+	let loadSeq = 0;
 	let titleEl = $state<HTMLTextAreaElement | null>(null);
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -76,26 +78,35 @@
 		kind = next.kind;
 	}
 
-	async function load() {
+	async function load(itemId: string) {
+		const seq = ++loadSeq;
 		problem = null;
+		related = [];
 		try {
-			const answer = await api.items.get(id);
+			const answer = await api.items.get(itemId);
+			if (seq !== loadSeq) return;
 			adopt(answer.item);
 			// The related row is quiet and optional: a missing semantic index
 			// (or an empty one) leaves it out rather than showing an error.
 			api.items
 				.related(answer.item.id)
-				.then((res) => (related = res.items))
-				.catch(() => (related = []));
+				.then((res) => {
+					if (seq === loadSeq) related = res.items;
+				})
+				.catch(() => {
+					if (seq === loadSeq) related = [];
+				});
 			// The callout says what can be done; the Go error is a diagnostic and belongs
 			// in the console, not on the page (#107).
 			if (answer.item.state === 'failed' && answer.item.lastError) {
 				console.warn(`harbor: ${answer.item.id} needs another read: ${answer.item.lastError}`);
 			}
 		} catch (error) {
+			if (seq !== loadSeq) return;
 			problem = message(error);
+			item = null;
 		} finally {
-			loading = false;
+			if (seq === loadSeq) loading = false;
 		}
 	}
 
@@ -188,7 +199,14 @@
 			minute: '2-digit'
 		});
 	}
-	onMount(load);
+	// Related cards navigate between `/item/{id}` URLs, which reuses this
+	// component; reload whenever the route id changes rather than only on mount.
+	$effect(() => {
+		const itemId = id;
+		if (!itemId) return;
+		loading = true;
+		void load(itemId);
+	});
 </script>
 
 <svelte:head>
