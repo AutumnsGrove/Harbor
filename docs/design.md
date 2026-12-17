@@ -31,7 +31,7 @@ public profiles. (See §11 for why each is deferred.)
 - **Import:** Raindrop CSV and Netscape HTML, so the switch from the paid service is real.
 - **Read later:** an optional hand-curated collection, not a read/unread state. The library stays
   a library; a queue product is a later version if it's ever wanted.
-- **Editing:** Markdown notes, and every field (title, note, tags, kind, Read later) editable.
+- **Editing:** Markdown notes. Title, note, tags, kind and Read later are editable today; the date, the picture, the link and the summary join them in phase 16 (#149).
 - **Delete:** Recently deleted for 30 days, then purge.
 - **Not:** browser extension, native app, public sharing, collaboration, multi-user. Sharing is a
   deliberately separate, much later project (§10); nothing in v1 is shaped around it.
@@ -1116,6 +1116,7 @@ is the summary; it does not drift, because the plans reference it and design.md 
 | 12 | Export command, `harbor restore` + restore drill, storage/mirror UI | Trustworthy to rely on daily | ongoing |
 | 14 | Quiet chrome: Spaces as a shelf (list screen + floating drawer), user-named groups and per-Space icons, the Needs attention page with a hazard that vanishes at zero, desktop search pill in the top bar | The library opens on items, and the chrome only appears when it has something to say | a weekend |
 | 15 | Something to look at: eight abstract painted covers, the Jev `feel` question that picks one, an item-page picker, and `harbor feel` for the existing rows | No save looks unfinished for want of an image | a day + a backfill sitting |
+| 16 | Edit an item: date, picture, title, link and summary editable after saving, edits that survive a retry | A saved item can be corrected | a weekend |
 
 Deliberately absent: extension, native apps, sharing (a much later, separate share Worker — §10),
 collaboration, and the Polaris MCP tool (deferred; Polaris has no MCP support today).
