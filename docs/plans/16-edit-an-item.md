@@ -79,7 +79,7 @@ Out: highlight anchors, merging items, bulk date editing, undo history for edits
 4. Cover `PUT`/`DELETE`, the `cover_source` column (forward-only migration; `items.source` already means save provenance), and cover-store writes.
 5. Item page: title edit control, date fields, **Change picture**, summary and link editing.
 6. Card menu **Rename**; bulk bar is unchanged.
-7. Update design.md: §9 and the mockup; §7 and §13, where "re-save bumps `saved_at`" gains the exception that a hand-edited date stays, and the edited-fields set is documented; and make the "every field editable" line true.
+7. Update design.md: §9 and the mockup; §5 (Re-saving is a merge), §7 and the §13 clock summary, where "re-save bumps `saved_at`" gains the exception that a hand-edited date stays, and the edited-fields set is documented; and make the "every field editable" line true.
 
 ## Exit criteria
 
