@@ -73,6 +73,11 @@ func DetectSuggestions(ctx context.Context, library *store.Store, now time.Time)
 		}
 	}
 
+	seen, err := library.SuggestionFingerprints(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	since := now.AddDate(0, 0, -SuggestWindowDays)
 	days := SuggestWindowDays
 	var out []Suggestion
@@ -89,7 +94,7 @@ func DetectSuggestions(ctx context.Context, library *store.Store, now time.Time)
 		if err := rule.Validate(); err != nil {
 			continue
 		}
-		if fp, err := fingerprint(rule); err == nil {
+		if fp, err := fingerprint(rule); err == nil && !seen[fp] {
 			out = append(out, Suggestion{Fingerprint: fp, Label: fmt.Sprintf("Everything tagged “%s”", tag.Name), Rule: rule})
 		}
 	}
@@ -106,7 +111,7 @@ func DetectSuggestions(ctx context.Context, library *store.Store, now time.Time)
 		if err := rule.Validate(); err != nil {
 			continue
 		}
-		if fp, err := fingerprint(rule); err == nil {
+		if fp, err := fingerprint(rule); err == nil && !seen[fp] {
 			out = append(out, Suggestion{Fingerprint: fp, Label: fmt.Sprintf("Recent %s", plural(kc.Kind)), Rule: rule})
 		}
 	}

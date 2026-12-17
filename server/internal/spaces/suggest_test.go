@@ -2,6 +2,7 @@ package spaces
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,5 +166,55 @@ func TestUncoveredPatternBehindCoveredOnesIsStillSuggested(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("uncovered tag tagk was missed behind 10 covered ones: %+v", got)
+	}
+}
+
+func TestDismissedSuggestionsDoNotConsumeTheCap(t *testing.T) {
+	dir := t.TempDir()
+	library, err := store.Open(dir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer library.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	for tagIdx := 0; tagIdx < 11; tagIdx++ {
+		tag := "tag" + string(rune('a'+tagIdx))
+		for i := 0; i < 5; i++ {
+			id := tag + "-" + string(rune('0'+i))
+			u := "https://example.test/" + id
+			if _, err := library.CreateItem(ctx, store.ItemInput{
+				ID: id, URL: &u, Title: id, Kind: model.KindArticle,
+				Tags: []string{tag}, SavedAt: now.Add(-time.Hour),
+			}); err != nil {
+				t.Fatalf("CreateItem %s: %v", id, err)
+			}
+		}
+	}
+	loop := &Loop{Store: library, Now: func() time.Time { return now }}
+	if inserted, err := loop.Pass(ctx); err != nil || inserted != 10 {
+		t.Fatalf("first Pass = %d, %v, want 10 (capped)", inserted, err)
+	}
+	pending, _ := library.PendingSuggestions(ctx)
+	for _, sg := range pending {
+		if err := library.DismissSuggestion(ctx, sg.ID); err != nil {
+			t.Fatalf("DismissSuggestion: %v", err)
+		}
+	}
+	// With the ten dismissed patterns excluded before the cap, the 11th tag (and
+	// the previously capped-out article kind) are now suggested instead of being
+	// permanently hidden behind the dismissed ones.
+	if inserted, err := loop.Pass(ctx); err != nil || inserted != 2 {
+		t.Fatalf("second Pass = %d, %v, want 2 (the eleventh tag and the kind)", inserted, err)
+	}
+	pending, _ = library.PendingSuggestions(ctx)
+	foundTag := false
+	for _, sg := range pending {
+		if strings.Contains(sg.RuleJSON, `"tagk"`) {
+			foundTag = true
+		}
+	}
+	if !foundTag {
+		t.Errorf("tagk still missing after dismissing the first ten: %+v", pending)
 	}
 }

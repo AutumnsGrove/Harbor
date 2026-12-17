@@ -60,6 +60,26 @@ func (s *Store) PendingSuggestions(ctx context.Context) ([]SpaceSuggestion, erro
 	return out, rows.Err()
 }
 
+// SuggestionFingerprints is every fingerprint the store has already recorded
+// (pending, accepted or dismissed), so the detector can leave them out before
+// applying its cap.
+func (s *Store) SuggestionFingerprints(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT fingerprint FROM space_suggestions`)
+	if err != nil {
+		return nil, fmt.Errorf("reading Space suggestion fingerprints: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var fp string
+		if err := rows.Scan(&fp); err != nil {
+			return nil, err
+		}
+		out[fp] = true
+	}
+	return out, rows.Err()
+}
+
 // DismissSuggestion marks one dismissed; the fingerprint stays, so it is not
 // offered again.
 func (s *Store) DismissSuggestion(ctx context.Context, id string) error {
