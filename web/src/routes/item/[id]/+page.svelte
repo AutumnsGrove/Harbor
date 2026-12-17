@@ -100,6 +100,7 @@
 		tagDraft = '';
 		tagProblem = null;
 		tagSaving = false;
+		saving = false;
 		try {
 			const answer = await api.items.get(itemId);
 			if (seq !== loadSeq) return;
@@ -148,7 +149,7 @@
 		} catch (error) {
 			if (seq === loadSeq && item?.id === target) tagProblem = message(error);
 		} finally {
-			if (seq === loadSeq) tagSaving = false;
+			tagSaving = false;
 		}
 	}
 
@@ -182,21 +183,20 @@
 	async function save() {
 		if (!item || saving || !dirty) return;
 		const target = item.id;
-		// A mutation bumps the sequence too, so an in-flight load for another
-		// item cannot land on top of it, and its own late response is dropped
-		// after a route change.
-		const opSeq = ++loadSeq;
+		const seq = loadSeq;
 		saving = true;
 		problem = null;
 		notice = null;
 		try {
-			const answer = await api.items.update(target, { title, note, kind });
-			if (opSeq !== loadSeq) return;
-			adopt(answer.item);
-			say('Saved.');
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.update(target, { title, note, kind });
+				if (seq !== loadSeq || item?.id !== target) return;
+				adopt(answer.item);
+				say('Saved.');
+			});
 		} catch (error) {
-			if (opSeq !== loadSeq) return;
-			problem = message(error);
+			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
 			saving = false;
 		}
@@ -205,19 +205,19 @@
 	async function remove() {
 		if (!item || saving) return;
 		const target = item.id;
-		const opSeq = ++loadSeq;
+		const seq = loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			await api.items.remove(target);
-			if (opSeq !== loadSeq) return;
-			await goto('/');
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				await api.items.remove(target);
+				if (seq !== loadSeq || item?.id !== target) return;
+				await goto('/');
+			});
 		} catch (error) {
-			if (opSeq !== loadSeq) return;
-			problem = message(error);
+			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
-			// Even a stale response must clear the lock: the new item's buttons
-			// are gated on `saving`.
 			saving = false;
 		}
 	}
@@ -228,17 +228,19 @@
 	async function retry() {
 		if (!item || saving) return;
 		const target = item.id;
-		const opSeq = ++loadSeq;
+		const seq = loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			const answer = await api.items.retry(target);
-			if (opSeq !== loadSeq) return;
-			adopt(answer.item);
-			say('Queued for another read.');
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.retry(target);
+				if (seq !== loadSeq || item?.id !== target) return;
+				adopt(answer.item);
+				say('Queued for another read.');
+			});
 		} catch (error) {
-			if (opSeq !== loadSeq) return;
-			problem = message(error);
+			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
 			saving = false;
 		}
@@ -247,18 +249,20 @@
 	async function restore() {
 		if (!item || saving) return;
 		const target = item.id;
-		const opSeq = ++loadSeq;
+		const seq = loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			const answer = await api.items.restore(target);
-			if (opSeq !== loadSeq) return;
-			adopt(answer.item);
-			confirmingDelete = false;
-			say('Restored to the library.');
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.restore(target);
+				if (seq !== loadSeq || item?.id !== target) return;
+				adopt(answer.item);
+				confirmingDelete = false;
+				say('Restored to the library.');
+			});
 		} catch (error) {
-			if (opSeq !== loadSeq) return;
-			problem = message(error);
+			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
 			saving = false;
 		}
