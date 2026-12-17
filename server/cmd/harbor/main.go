@@ -26,6 +26,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/queue"
+	"github.com/AutumnsGrove/Harbor/server/internal/search"
 	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 	"github.com/AutumnsGrove/Harbor/server/internal/workerclient"
@@ -93,6 +94,26 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		return nil
 	default:
 		return fmt.Errorf("unknown command %q\n\n%s", args[0], usage)
+	}
+}
+
+// searchHook keeps the in-process search cache in step with commits.
+type searchHook struct {
+	cache *search.Cache
+	log   *slog.Logger
+}
+
+func (h *searchHook) EmbeddingChanged(itemID, modelName string, vec []float32) {
+	if err := h.cache.Upsert(itemID, modelName, vec); err != nil {
+		// A model or dimension change invalidates the cache; the next boot
+		// rebuilds it. Dropping the item is safer than a wrong comparison.
+		h.log.Warn("search cache upsert failed; item left out until restart", "error", err, "item", itemID)
+	}
+}
+
+func (h *searchHook) EmbeddingsRemoved(ids []string) {
+	for _, id := range ids {
+		h.cache.Delete(id)
 	}
 }
 
@@ -166,6 +187,23 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		}
 	}()
 
+	// Hybrid search: the embedding cache is loaded once at boot and kept in step
+	// by the store's hook after every committing write. A cache that cannot
+	// load (mixed models, a broken table) degrades search to FTS only.
+	searchCache := search.NewCache()
+	if rows, err := library.AllEmbeddings(context.Background()); err != nil {
+		log.Warn("search cache not loaded; search will be keyword-only", "error", err)
+	} else {
+		embeddings := make([]search.Embedding, 0, len(rows))
+		for _, row := range rows {
+			embeddings = append(embeddings, search.Embedding{ItemID: row.ItemID, Model: row.Model, Vec: row.Vec})
+		}
+		if err := searchCache.Load(embeddings); err != nil {
+			log.Warn("search cache not loaded; search will be keyword-only", "error", err)
+		}
+	}
+	library.SetEmbeddingHook(&searchHook{cache: searchCache, log: log})
+
 	// Two goroutines, two queues (design.md §5): ingest pulls the Worker, and
 	// enrichment works the item rows. Enrichment runs even with no Worker,
 	// because an in-app save enters the same queue.
@@ -206,9 +244,14 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 
 	go (&purge.Loop{Store: library, DataDir: cfg.DataDir, Objects: objects, Log: log}).Run(workCtx)
 
+	var embedder httpapi.QueryEmbedder
+	if cfg.OpenRouterAPIKey != "" {
+		embedder = enrichnova.New(enrichnova.Config{APIKey: cfg.OpenRouterAPIKey, Log: log})
+	}
+
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithSimilarity(spaces.ScanSimilarity{Store: library, Threshold: cfg.SimilarityThreshold})).Handler(),
+		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithSimilarity(spaces.ScanSimilarity{Store: library, Threshold: cfg.SimilarityThreshold}), httpapi.WithSearch(searchCache, embedder)).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,

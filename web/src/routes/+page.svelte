@@ -9,6 +9,7 @@
 
 	import Card from '../lib/components/Card.svelte';
 	import Composer from '../lib/components/Composer.svelte';
+	import SearchBar from '../lib/components/SearchBar.svelte';
 	import Icon from '../lib/components/Icon.svelte';
 
 	let items = $state<Item[]>([]);
@@ -327,6 +328,8 @@
 			</button>
 		</div>
 	{/if}
+
+	<SearchBar />
 
 	<button class="fab" type="button" aria-label="Save" onclick={() => (composing = true)}>
 		<Icon name="plus" size={26} />

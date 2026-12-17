@@ -54,28 +54,20 @@ func (s *Store) canonicalTagName(ctx context.Context, name string) (string, erro
 	return canonical, nil
 }
 
-// SearchFTS returns the keyword hits ordered by bm25 then id. An empty match
-// is not an error. Filters are bound, never interpolated.
-func (s *Store) SearchFTS(ctx context.Context, match string, f SearchFilter, limit int) ([]SearchHit, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 50
-	}
-	var (
-		where []string
-		args  []any
-	)
-	args = append(args, match)
-	where = append(where, "items_fts MATCH ?", "i.deleted_at IS NULL")
+// searchFilterWhere builds the bound WHERE clauses for a SearchFilter, with i
+// qualifying the items row. The caller's args slice is appended to.
+func (s *Store) searchFilterWhere(ctx context.Context, f SearchFilter, args *[]any) ([]string, error) {
+	var where []string
 	if len(f.Kinds) > 0 {
 		where = append(where, "i.kind IN ("+placeholders(len(f.Kinds))+")")
 		for _, k := range f.Kinds {
-			args = append(args, string(k))
+			*args = append(*args, string(k))
 		}
 	}
 	if len(f.Sources) > 0 {
 		where = append(where, "i.source IN ("+placeholders(len(f.Sources))+")")
 		for _, src := range f.Sources {
-			args = append(args, string(src))
+			*args = append(*args, string(src))
 		}
 	}
 	if len(f.Tags) > 0 {
@@ -95,18 +87,34 @@ func (s *Store) SearchFTS(ctx context.Context, match string, f SearchFilter, lim
 			where = append(where, "EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id"+
 				" WHERE it.item_id = i.id AND t.name IN ("+placeholders(len(names))+"))")
 			for _, n := range names {
-				args = append(args, n)
+				*args = append(*args, n)
 			}
 		}
 	}
 	if strings.TrimSpace(f.After) != "" {
 		where = append(where, "i.saved_at >= ?")
-		args = append(args, strings.TrimSpace(f.After))
+		*args = append(*args, strings.TrimSpace(f.After))
 	}
 	if strings.TrimSpace(f.Before) != "" {
 		where = append(where, "i.saved_at < ?")
-		args = append(args, strings.TrimSpace(f.Before))
+		*args = append(*args, strings.TrimSpace(f.Before))
 	}
+	return where, nil
+}
+
+// SearchFTS returns the keyword hits ordered by bm25 then id. An empty match
+// is not an error. Filters are bound, never interpolated.
+func (s *Store) SearchFTS(ctx context.Context, match string, f SearchFilter, limit int) ([]SearchHit, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	args := []any{match}
+	where := []string{"items_fts MATCH ?", "i.deleted_at IS NULL"}
+	filterWhere, err := s.searchFilterWhere(ctx, f, &args)
+	if err != nil {
+		return nil, err
+	}
+	where = append(where, filterWhere...)
 	args = append(args, limit)
 
 	query := `SELECT i.id, snippet(items_fts, -1, '', '', ' … ', 18)
@@ -127,6 +135,49 @@ func (s *Store) SearchFTS(ctx context.Context, match string, f SearchFilter, lim
 		out = append(out, hit)
 	}
 	return out, rows.Err()
+}
+
+// FilterSearchIDs returns the ids that are live and satisfy the filter,
+// preserving the caller's order. The vector list uses it before fusion so a
+// filtered search never ranks items the filter excludes.
+func (s *Store) FilterSearchIDs(ctx context.Context, ids []string, f SearchFilter) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(ids)+8)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	where := []string{"i.deleted_at IS NULL", "i.id IN (" + placeholders(len(ids)) + ")"}
+	filterWhere, err := s.searchFilterWhere(ctx, f, &args)
+	if err != nil {
+		return nil, err
+	}
+	where = append(where, filterWhere...)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT i.id FROM items i WHERE `+strings.Join(where, " AND "), args...)
+	if err != nil {
+		return nil, fmt.Errorf("filtering search ids: %w", err)
+	}
+	defer rows.Close()
+	keep := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		keep[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if keep[id] {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 // ItemsByIDs reads items in one query; the caller restores its own order (the

@@ -169,9 +169,13 @@ func (s *Store) SaveEmbedding(ctx context.Context, itemID, modelName string, vec
 	if contentHash == "" {
 		return errors.New("store: an embedding needs a content hash")
 	}
-	return s.withTx(ctx, func(tx *sql.Tx) error {
+	if err := s.withTx(ctx, func(tx *sql.Tx) error {
 		return saveEmbeddingTx(ctx, tx, itemID, modelName, vec, contentHash)
-	})
+	}); err != nil {
+		return err
+	}
+	s.notifyEmbedding(itemID, modelName, vec)
+	return nil
 }
 
 func saveEmbeddingTx(ctx context.Context, tx *sql.Tx, itemID, modelName string, vec []float32, contentHash string) error {

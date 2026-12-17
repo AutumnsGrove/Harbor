@@ -351,6 +351,13 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.coverImage(w, r, id)
+	case "related":
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.relatedItems(w, r, id)
 	case "restore", "retry":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
