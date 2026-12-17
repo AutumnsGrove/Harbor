@@ -19,6 +19,10 @@ import (
 // become one.
 var ErrTagExists = errors.New("store: a tag with that name already exists")
 
+// ErrTagSelfMerge refuses merging a tag into itself: a client mistake, not an
+// internal failure.
+var ErrTagSelfMerge = errors.New("store: cannot merge a tag into itself")
+
 // TagCount is one row of the tag manager: the canonical name and how many live
 // items carry it.
 type TagCount struct {
@@ -165,13 +169,23 @@ func (s *Store) RenameTag(ctx context.Context, id int64, newName string) (model.
 
 // MergeTag moves every item from one tag to another in one transaction, leaves
 // the old spelling as an alias, and refreshes tags_text and FTS for the items
-// that moved. Merging is idempotent: a second call sees the source gone.
+// that moved. Merging is idempotent: a retry whose source is already gone while
+// the target still exists is a successful no-op, because the retry's work was
+// already done by the first call.
 func (s *Store) MergeTag(ctx context.Context, fromID, intoID int64) error {
 	if fromID == intoID {
-		return errors.New("store: cannot merge a tag into itself")
+		return ErrTagSelfMerge
 	}
 	return s.withTx(ctx, func(tx *sql.Tx) error {
 		fromName, err := tagNameTx(ctx, tx, fromID)
+		if errors.Is(err, ErrNotFound) {
+			// The source is gone. If the target exists, this is a retry of a
+			// merge that already landed (or a stale id): nothing left to move.
+			if _, targetErr := tagNameTx(ctx, tx, intoID); targetErr != nil {
+				return targetErr
+			}
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -227,6 +241,18 @@ func (s *Store) DeleteTag(ctx context.Context, id int64) error {
 		}
 		return refreshItemsAfterTagChange(ctx, tx, items)
 	})
+}
+
+// TagCount is how many live items carry one tag.
+func (s *Store) TagCount(ctx context.Context, tagID int64) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT count(*) FROM item_tags it
+		JOIN items i ON i.id = it.item_id AND i.deleted_at IS NULL
+		WHERE it.tag_id = ?`, tagID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("counting tag %d: %w", tagID, err)
+	}
+	return n, nil
 }
 
 // NormaliseTagName is exported for the HTTP handler's own validation message;

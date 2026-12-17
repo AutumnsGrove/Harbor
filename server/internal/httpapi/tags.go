@@ -108,7 +108,13 @@ func (s *Server) renameTag(w http.ResponseWriter, r *http.Request, id int64) {
 		s.log.Error("renaming a tag", "error", err, "tag", id)
 		writeError(w, http.StatusInternalServerError, "could not rename the tag")
 	default:
-		writeJSON(w, http.StatusOK, tagResponse{Tag: tagDTO{ID: tag.ID, Name: tag.Name}})
+		count, err := s.library.TagCount(r.Context(), tag.ID)
+		if err != nil {
+			// The rename landed; a count that cannot be read must not turn that
+			// into an error response.
+			s.log.Warn("counting a renamed tag", "error", err, "tag", tag.ID)
+		}
+		writeJSON(w, http.StatusOK, tagResponse{Tag: tagDTO{ID: tag.ID, Name: tag.Name, Count: count}})
 	}
 }
 
@@ -125,13 +131,15 @@ func (s *Server) mergeTag(w http.ResponseWriter, r *http.Request, fromID int64) 
 	}
 	err := s.library.MergeTag(r.Context(), fromID, req.Into)
 	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such tag")
-	case err != nil:
-		s.log.Error("merging tags", "error", err, "from", fromID, "into", req.Into)
-		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, store.ErrTagSelfMerge):
+		writeError(w, http.StatusBadRequest, "a tag cannot be merged into itself")
 	default:
-		w.WriteHeader(http.StatusNoContent)
+		s.log.Error("merging tags", "error", err, "from", fromID, "into", req.Into)
+		writeError(w, http.StatusInternalServerError, "could not merge the tags")
 	}
 }
 

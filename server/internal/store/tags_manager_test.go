@@ -112,9 +112,14 @@ func TestMergeTagMovesItemsAndLeavesAlias(t *testing.T) {
 	if len(tags) != 1 || tags[0] != "javascript" {
 		t.Errorf("after alias write tags = %v, want [javascript]", tags)
 	}
-	// The old tag row is gone, so a second merge reports not found.
-	if err := s.MergeTag(ctx, tagIdByName(t, s, "javascript"), tagIdByName(t, s, "javascript")); err == nil {
-		t.Error("merging a tag into itself was accepted")
+	// Merging a tag into itself is refused as a client mistake, not a server one.
+	if err := s.MergeTag(ctx, tagIdByName(t, s, "javascript"), tagIdByName(t, s, "javascript")); !errors.Is(err, ErrTagSelfMerge) {
+		t.Errorf("self merge = %v, want ErrTagSelfMerge", err)
+	}
+	// A retried merge (source already gone, target still there) is a successful
+	// no-op, so a client retry does not see a 404.
+	if err := s.MergeTag(ctx, 999999, tagIdByName(t, s, "javascript")); err != nil {
+		t.Errorf("retried merge = %v, want nil no-op", err)
 	}
 	var alias int64
 	if err := s.db.QueryRow(`SELECT tag_id FROM tag_aliases WHERE alias = 'js'`).Scan(&alias); err != nil {

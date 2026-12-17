@@ -54,6 +54,16 @@ func TestTagManagerAPI(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Errorf("rename onto existing = %d, want 409", rec.Code)
 	}
+	// A real rename answers with the live count, not a zero-value tag.
+	rec = itemsRequest(h, http.MethodPatch, "/api/tags/"+itoa(ids["js"]), map[string]any{"name": "javascript"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var renamed tagResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &renamed)
+	if renamed.Tag.Name != "javascript" || renamed.Tag.Count != 1 {
+		t.Errorf("renamed tag = %+v, want javascript count 1", renamed.Tag)
+	}
 	// Merge js into web.
 	rec = itemsRequest(h, http.MethodPost, "/api/tags/"+itoa(ids["js"])+"/merge", map[string]any{"into": ids["web"]})
 	if rec.Code != http.StatusNoContent {
