@@ -238,6 +238,8 @@ export type Item = {
 	tagSources?: Record<string, string>;
 	/** details_json, filled for one item; the per-kind layout is built on it. */
 	details?: ItemDetails;
+	/** An article whose extraction wrote text: the item page offers Read. */
+	readable?: boolean;
 	readLater?: boolean;
 	/**
 	 * The page image's version: ask this origin for /api/items/{id}/cover?v=…
@@ -249,6 +251,55 @@ export type Item = {
 	savedAt: string;
 	updatedAt: string;
 	deletedAt?: string;
+};
+
+/**
+ * The four highlight colours (design.md §9). The name is what the API stores
+ * and what the reader styles; the palette lives in app.css's --hl-* values.
+ */
+export type HighlightColor = 'amber' | 'magenta' | 'teal' | 'blue';
+
+export const highlightColors: HighlightColor[] = ['amber', 'magenta', 'teal', 'blue'];
+
+/**
+ * One highlight (plans/08). `start`/`end` are rune offsets into the reader's
+ * text, present only when the highlight is placed; a detached one carries
+ * `reason` instead, and an imported one carries `imported` and no span.
+ */
+export type Highlight = {
+	id: string;
+	itemId: string;
+	quote: string;
+	note: string;
+	color: HighlightColor;
+	detached: boolean;
+	imported?: boolean;
+	reason?: string;
+	start?: number;
+	end?: number;
+	createdAt: string;
+};
+
+/** What the reader posts when the owner highlights a selection. */
+export type CreateHighlightInput = {
+	quote: string;
+	prefix: string;
+	suffix: string;
+	ordinal: number;
+	color?: HighlightColor;
+	note?: string;
+	lang?: string;
+};
+
+/** The reader: sanitised HTML, the normalised text highlights sit in, and them. */
+export type ReaderResponse = {
+	item: { id: string; title: string; url?: string | null; kind: ItemKind; savedAt: string };
+	html: string;
+	text: string;
+	hash: string;
+	blocks: number;
+	highlightable: boolean;
+	highlights: Highlight[];
 };
 
 /**
@@ -440,7 +491,22 @@ export const api = {
 			request<LookupResponse>(`/api/items/lookup?url=${encodeURIComponent(url)}`),
 		/** Quiet "similar items" row: up to six embedding neighbours, never self. */
 		related: (id: string) =>
-			request<{ items: Item[] }>(`/api/items/${encodeURIComponent(id)}/related`)
+			request<{ items: Item[] }>(`/api/items/${encodeURIComponent(id)}/related`),
+		/** The reader: sanitised HTML, normalised text, and highlights placed in it. */
+		reader: (id: string) => request<ReaderResponse>(`/api/items/${encodeURIComponent(id)}/reader`)
+	},
+
+	highlights: {
+		list: (itemId: string) =>
+			request<{ highlights: Highlight[] }>(`/api/items/${encodeURIComponent(itemId)}/highlights`),
+		create: (itemId: string, input: CreateHighlightInput) =>
+			request<{ highlight: Highlight }>(
+				`/api/items/${encodeURIComponent(itemId)}/highlights`,
+				jsonRequest('POST', input)
+			),
+		update: (id: string, input: { note?: string; color?: HighlightColor }) =>
+			request<{ highlight: Highlight }>(`/api/highlights/${encodeURIComponent(id)}`, jsonRequest('PATCH', input)),
+		remove: (id: string) => request<void>(`/api/highlights/${encodeURIComponent(id)}`, { method: 'DELETE' })
 	},
 
 	doors: {

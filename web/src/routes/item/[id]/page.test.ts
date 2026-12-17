@@ -1,0 +1,112 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { Highlight, Item } from '#lib/api';
+
+import Page from './+page.svelte';
+
+vi.mock('$app/state', () => ({ page: { params: { id: 'item-1' } } }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+
+function itemFixture(overrides: Partial<Item> = {}): Item {
+	return {
+		id: 'item-1',
+		url: 'https://example.test/harbor',
+		urlOriginal: 'https://example.test/harbor',
+		title: 'The Harbor at Dusk',
+		note: '',
+		summary: 'A quiet piece about the dock.',
+		kind: 'article',
+		kindSource: 'ai',
+		source: 'app',
+		state: 'ready',
+		createdAt: '2026-12-17T10:00:00Z',
+		savedAt: '2026-12-17T10:00:00Z',
+		updatedAt: '2026-12-17T10:00:00Z',
+		...overrides
+	};
+}
+
+function highlightFixture(overrides: Partial<Highlight> = {}): Highlight {
+	return {
+		id: 'h1',
+		itemId: 'item-1',
+		quote: 'the lamp is lit.',
+		note: 'the good line',
+		color: 'amber',
+		detached: false,
+		start: 39,
+		end: 55,
+		createdAt: '2026-12-17T10:00:00Z',
+		...overrides
+	};
+}
+
+function stubFetch(item: Item, highlights: Highlight[]) {
+	const calls: Array<{ path: string; method: string }> = [];
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (path: string, init?: RequestInit) => {
+			const method = init?.method ?? 'GET';
+			calls.push({ path, method });
+			const json = (value: unknown) =>
+				new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
+			if (path === '/api/items/item-1') return json({ item });
+			if (path === '/api/items/item-1/related') return json({ items: [] });
+			if (path === '/api/items/item-1/highlights') return json({ highlights });
+			if (path.startsWith('/api/highlights/') && method === 'DELETE') {
+				return new Response(null, { status: 204 });
+			}
+			throw new Error(`unexpected fetch ${method} ${path}`);
+		})
+	);
+	return calls;
+}
+
+afterEach(() => {
+	cleanup();
+	vi.unstubAllGlobals();
+});
+
+describe('item page highlights', () => {
+	it('offers Read for an article whose text was extracted', async () => {
+		stubFetch(itemFixture({ readable: true }), []);
+		render(Page);
+		const read = await screen.findByRole('link', { name: /Read/ });
+		expect(read.getAttribute('href')).toBe('/reader/item-1');
+	});
+
+	it('does not offer Read for an item with no reader', async () => {
+		stubFetch(itemFixture({ readable: false }), []);
+		render(Page);
+		await screen.findByRole('heading', { name: 'The Harbor at Dusk' }).catch(() => undefined);
+		await waitFor(() => expect(screen.queryByRole('link', { name: /Read/ })).toBeNull());
+	});
+
+	it('lists the highlights and links each to the reader', async () => {
+		stubFetch(itemFixture({ readable: true }), [highlightFixture()]);
+		const { container } = render(Page);
+		await waitFor(() => expect(container.textContent).toContain('the good line'));
+		const link = container.querySelector('a.hl-row');
+		expect(link?.getAttribute('href')).toBe('/reader/item-1');
+		expect(link?.textContent).toContain('the lamp is lit.');
+	});
+
+	it('shows detached highlights with their reason and deletes after confirming', async () => {
+		const calls = stubFetch(itemFixture({ readable: true }), [
+			highlightFixture({ id: 'h2', quote: 'a line that is gone', detached: true, reason: 'the original text is gone' })
+		]);
+		const { container } = render(Page);
+		await waitFor(() => expect(container.textContent).toContain("Couldn't place these"));
+		expect(container.textContent).toContain('the original text is gone');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete highlight: a line that is gone' }));
+		expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+		const confirm = container.querySelector('.hl-confirm .btn.danger') as HTMLElement;
+		await fireEvent.click(confirm);
+		await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+		expect(calls.find((c) => c.method === 'DELETE')!.path).toBe('/api/highlights/h2');
+		await waitFor(() => expect(container.textContent).not.toContain('a line that is gone'));
+	});
+});

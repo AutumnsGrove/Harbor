@@ -1,12 +1,11 @@
 <script lang="ts">
 	// The item page: title, the kind picker, the model's summary, a per-kind panel
-	// built on details_json, the owner's note, tags and provenance. The reader and
-	// highlights arrive with phase 8 and media with phase 6; nothing here pretends
-	// otherwise.
+	// built on details_json, the owner's note, tags, highlights and provenance.
+	// Media arrives with phase 6; nothing here pretends otherwise.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
-	import { api, isApiError, type Item } from '#lib/api';
+	import { api, isApiError, type Highlight, type Item } from '#lib/api';
 	import { coverRatio, lightAt, seedOf } from '#lib/art';
 	import { kindHeadings, kindIcons, kinds } from '#lib/kinds';
 
@@ -26,6 +25,9 @@
 	let problem = $state<string | null>(null);
 	let notice = $state<string | null>(null);
 	let related = $state<Item[]>([]);
+	let highlights = $state<Highlight[]>([]);
+	let confirmingHighlight = $state<string | null>(null);
+	let highlightBusy = $state(false);
 	let tagDraft = $state('');
 	let tagSaving = $state(false);
 	let tagProblem = $state<string | null>(null);
@@ -94,6 +96,8 @@
 		// from the previous item is cleared here too.
 		problem = null;
 		related = [];
+		highlights = [];
+		confirmingHighlight = null;
 		coverFailed = false;
 		confirmingDelete = false;
 		notice = null;
@@ -114,6 +118,16 @@
 				})
 				.catch(() => {
 					if (seq === loadSeq) related = [];
+				});
+			// Highlights come back placed against the item's current text, so the
+			// list can sort by position; a failure is a quiet empty section.
+			api.highlights
+				.list(answer.item.id)
+				.then((res) => {
+					if (seq === loadSeq) highlights = res.highlights;
+				})
+				.catch(() => {
+					if (seq === loadSeq) highlights = [];
 				});
 			// The callout says what can be done; the Go error is a diagnostic and belongs
 			// in the console, not on the page (#107).
@@ -265,6 +279,36 @@
 			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
 			if (seq === loadSeq) saving = false;
+		}
+	}
+
+	function placedHighlights(): Highlight[] {
+		return highlights
+			.filter((hl) => !hl.detached && hl.start !== undefined && hl.end !== undefined)
+			.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+	}
+
+	function detachedHighlights(): Highlight[] {
+		return highlights.filter((hl) => hl.detached);
+	}
+
+	async function deleteHighlight(highlightId: string) {
+		if (highlightBusy || !item) return;
+		const target = item.id;
+		const seq = loadSeq;
+		highlightBusy = true;
+		try {
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				await api.highlights.remove(highlightId);
+				if (seq !== loadSeq || item?.id !== target) return;
+				highlights = highlights.filter((hl) => hl.id !== highlightId);
+				confirmingHighlight = null;
+			});
+		} catch (error) {
+			if (seq === loadSeq && item?.id === target) problem = message(error);
+		} finally {
+			if (seq === loadSeq) highlightBusy = false;
 		}
 	}
 
@@ -432,10 +476,16 @@
 					{saving ? 'Saving…' : 'Save changes'}
 				</button>
 			{/if}
+			{#if entry.readable}
+				<!-- Reading happens here: an article with extracted text opens in
+				     the reader, where its highlights are. Primary until there are
+				     edits to save, then Save takes over. -->
+				<a class="btn" class:pri={!dirty} href={`/reader/${entry.id}`}>
+					<Icon name="book" /> Read
+				</a>
+			{/if}
 			{#if entry.url}
-				<!-- The obvious thing to do with a saved link. It is the primary
-				     action until there are edits to save, then Save takes over. -->
-				<a class="btn" class:pri={!dirty} href={entry.url} target="_blank" rel="noreferrer">
+				<a class="btn" href={entry.url} target="_blank" rel="noreferrer">
 					<Icon name="external-link" /> Open original
 				</a>
 			{/if}
@@ -470,6 +520,61 @@
 				placeholder={solo ? 'Write something' : 'Anything worth remembering'}
 			></textarea>
 		</label>
+
+		{#if highlights.length > 0}
+			<section class="sec hl-list">
+				<div class="eyebrow">Highlights</div>
+				{#each placedHighlights() as hl (hl.id)}
+					<a class="hl-row" href={`/reader/${entry.id}`}>
+						<span
+							class="hl-dot hl-swatch-{hl.color}"
+							class:hl-imported={hl.imported}
+							aria-hidden="true"
+						></span>
+						<span class="hl-row-text">
+							<span class="hl-quote">{hl.quote}</span>
+							{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
+							{#if hl.imported}<span class="hl-meta">Kept from your import</span>{/if}
+						</span>
+					</a>
+				{/each}
+				{#if detachedHighlights().length > 0}
+					<div class="hl-detached">
+						<div class="eyebrow">Couldn't place these</div>
+						<p class="hint">The text around these highlights has changed since they were made.</p>
+						{#each detachedHighlights() as hl (hl.id)}
+							<div class="hl-row">
+								<span class="hl-dot hl-swatch-{hl.color}" aria-hidden="true"></span>
+								<span class="hl-row-text">
+									<span class="hl-quote">{hl.quote}</span>
+									{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
+									<span class="hl-meta hl-reason">{hl.reason || 'The original text changed.'}</span>
+								</span>
+								{#if confirmingHighlight === hl.id}
+									<span class="hl-confirm">
+										<button class="btn sm ghost" onclick={() => (confirmingHighlight = null)}>Keep</button>
+										<button
+											class="btn sm danger"
+											onclick={() => deleteHighlight(hl.id)}
+											disabled={highlightBusy}>Delete</button
+										>
+									</span>
+								{:else}
+									<button
+										type="button"
+										class="btn sm ghost"
+										aria-label={`Delete highlight: ${hl.quote}`}
+										onclick={() => (confirmingHighlight = hl.id)}
+									>
+										<Icon name="trash" size={14} />
+									</button>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				{/if}
+			</section>
+		{/if}
 
 		<section class="sec">
 			<div class="eyebrow">Tags</div>
