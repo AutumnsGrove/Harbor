@@ -19,11 +19,14 @@ arm64 image cross-compiles.
 | `github.com/JohannesKaufmann/html-to-markdown/v2` | MIT | Turns the extracted article into the Markdown Harbor stores and exports | Pulls `JohannesKaufmann/dom` |
 | `github.com/PuerkitoBio/goquery` | BSD-3-Clause | Selects inside fetched HTML: OpenGraph, JSON-LD and the readability input | Pulls `cascadia` |
 | `github.com/ledongthuc/pdf` | BSD-3-Clause | Reads text out of a saved PDF without shelling out | Pure Go |
-| `github.com/santhosh-tekuri/jsonschema/v6` | Apache-2.0 | Validates the Worker contract in Go against the same schemas the Worker validates against | Pure Go, pulls `x/text` |
+| `github.com/yuin/goldmark` | MIT | Renders extracted Markdown (and the owner's notes) to HTML for the reader; already in the graph under html-to-markdown | Pure Go, raw HTML left off by default |
+| `github.com/microcosm-cc/bluemonday` | BSD-3-Clause | The allowlist sanitiser over that HTML, so the reader and note preview never carry a script, a handler or an image | Pure Go, pulls `aymerick/douceur` and `gorilla/css` |
+| `github.com/santhosh-tekuri/jsonschema/v6` | Apache-2.0 | Validates the Worker contract in Go against the same schemas the Worker validates against | Pure Go |
 | `github.com/klauspost/compress` | BSD-3-Clause | `zstd` for the nightly backup and its verification; the standard library has none | Pure Go |
 | `github.com/google/uuid` | BSD-3-Clause | Identifiers for items, highlights, spaces, media and import runs | Tiny |
 | `golang.org/x/image` | BSD-3-Clause | Scales cover thumbnails and decodes WebP, which the standard library cannot | Pure Go |
 | `golang.org/x/net` | BSD-3-Clause | The HTML tokenizer and parser, and IDNA for normalising internationalised hostnames in URL canonicalisation | Pure Go |
+| `golang.org/x/text` | BSD-3-Clause | Unicode NFC and case folding for canonicalisation and for the one normalised text highlights anchor in | Pure Go, also pulled by jsonschema |
 | `pgregory.net/rapid` | MPL-2.0 | Property tests over generated input; the only dependency added purely for tests ([`docs/plans/testing.md`](docs/plans/testing.md)) | Test-only, never linked into the binary |
 
 ## Runtime (frontend)

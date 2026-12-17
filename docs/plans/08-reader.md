@@ -1,6 +1,7 @@
 # Phase 8 — Reader and highlights
 
-**Status:** planned · **Design refs:** [§9](../design.md#9-ui-sveltekit-embedded) (Reader, highlights),
+**Status:** in progress — the anchor and the reader renderer have landed; store, HTTP, the reader
+route and the item page are outstanding · **Design refs:** [§9](../design.md#9-ui-sveltekit-embedded) (Reader, highlights),
 [A3](../open-questions.md), [H2](../open-questions.md), [L1/L3](../open-questions.md)
 **Depends on:** phase 3 (extraction) · **Gate:** none · **Est:** a weekend
 
@@ -99,8 +100,9 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
 
 ## Tasks
 
-- [ ] `extract/render.go`: blocks with stable ids so the client can report *where* a selection started
-      (block index only, never character offsets as the anchor).
+- [x] `extract/render.go`: blocks with stable ids so the client can report *where* a selection started
+      (block index only, never character offsets as the anchor). `server/internal/anchor` holds
+      `Normalise`, `Build`, `Resolve`, `TextHash` and `Parse` with table, fuzz and rapid tests.
 - [ ] Reader route: title, byline, date, reading width, the whole text; typography from the mockup
       (Schibsted Grotesk, generous leading, no serif); `prefers-color-scheme` irrelevant — dark only.
 - [ ] Selection capture with a small toolbar (four colours + annotate) appearing above the selection,
@@ -116,6 +118,8 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
       counts detached rows with a query, not a cached column.
 - [ ] Markdown notes: render `items.note` with a preview toggle through the same sanitiser (phase 2
       shipped a plain textarea); `FuzzMarkdownNote` covers both the note path and the reader.
+      (`extract.RenderNote` and `FuzzMarkdownNote` have landed; the item page's preview toggle is
+      still to build.)
 - [ ] Accessibility: selecting text with the keyboard (shift+arrows) works; the toolbar is reachable;
       the focus ring is magenta and visible; highlight colours have text/shape indicators, not colour
       alone.
@@ -162,7 +166,10 @@ Demo, on a phone and a desktop:
 
 ## Build-time decisions to record
 
-- Quote spanning block boundaries: normalise and allow, or reject at creation.
-- Whether the reader shows the original page's images (extraction gives URLs; they would be hotlinked —
-  recommend: **no**, images come from the archive in phase 11).
-- Detached-highlight retry: never automatic (only on the next extraction), or a manual "try again".
+- **Quote spanning block boundaries: normalise and allow.** Block boundaries are whitespace in the
+  normalised text (`anchor.Normalise`), so a selection across two paragraphs matches and resolves
+  normally.
+- **The reader shows no images.** They would be hotlinked from the original page; images come from
+  the archive in phase 11. `img` is not in the sanitiser's allowlist (design §13, 2026-12-17).
+- **Detached-highlight retry: never automatic.** Only the next extraction change tries again; there
+  is no "try again" button.

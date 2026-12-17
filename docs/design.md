@@ -1164,6 +1164,26 @@ the first real import. Details, the milestone, and the cut list are in
   `incoming/`, `media/`, `archives/`), and a content-addressed file is removed only when its last
   reference is gone. Bulk actions are one transaction per batch, capped at 200 items (50 for Refresh)
   and at priority −1 so a refresh never jumps ahead of a new save (2026-12-16).
+- Reader highlights anchor in one **normalised plain text** of the article (`anchor.Normalise`: NFC,
+  smart quotes and primes folded to ASCII, zero-width characters and soft hyphens dropped, every run
+  of whitespace collapsed). The anchor is the quote, 40 runes of prefix and suffix either side, the
+  occurrence `ordinal`, and `text_hash` = SHA-256 of that normalised text (2026-12-17).
+- Resolution order is: a quote that appears once is accepted as is; a repeated quote is accepted at
+  the stored ordinal only if the stored prefix and suffix still fit there, and is otherwise
+  **detached**, never moved to another occurrence that happens to fit; when the ordinal is out of
+  range (the text has fewer occurrences than it did) a single fitting prefix+suffix is accepted and
+  the anchor rewritten with the new ordinal. Occurrences are non-overlapping, left to right. A
+  detached highlight keeps its anchor untouched and carries a one-line reason (2026-12-17).
+- A quote that spans a paragraph boundary is normalised and allowed, not refused: the block boundary
+  is whitespace in the normalised text.
+- The reader does **not** show the original page's images (they would be hotlinked third-party
+  files); images are the archive's job in phase 11.
+- A detached highlight is never retried automatically: only the next extraction change tries again
+  (no "try again" button).
+- Reader HTML is goldmark (GFM, raw HTML off) with a `data-block` id on each top-level block, put
+  through a bluemonday allowlist (no images, no scripts/styles/forms/frames, `href` limited to
+  http/https/mailto). The reader's normalised text is flattened from the **sanitised** HTML so the
+  two cannot disagree; the owner's Markdown notes go through the same sanitiser.
 - One canonical item per URL; re-saving **merges** (append note, union tags, refresh archive).
 - v1 imports **Raindrop CSV + Netscape HTML**; collections/folders become manual Spaces.
 - Read later is an optional **manual collection**, not a read/unread state or queue.
