@@ -151,7 +151,18 @@ a {
 .brand {
 	display: inline-flex;
 	align-items: center;
+	gap: 9px;
 	border-radius: 10px;
+}
+
+/* The app icon beside the wordmark: the harbor at dusk, the same drawing as
+   the favicon and Home Screen icon, so the corner carries the whole mark. */
+.brand-icon {
+	display: block;
+	width: 28px;
+	height: 28px;
+	border-radius: 7px;
+	box-shadow: 0 0 0 1px var(--line);
 }
 
 /* The wordmark: the o is a ring with a lit core (design/wordmark.html, option B).
