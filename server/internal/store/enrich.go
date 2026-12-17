@@ -153,6 +153,9 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 	if err != nil {
 		return model.Item{}, err
 	}
+	if len(e.Embedding) > 0 {
+		s.notifyEmbedding(id, e.EmbeddingModel, e.Embedding)
+	}
 	return out, nil
 }
 

@@ -152,11 +152,10 @@ func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = n
 	}
-	need := offset + limit
-	candidates := need + 20
-	if candidates > searchCandidateCap {
-		candidates = searchCandidateCap
-	}
+	// A fixed candidate window, independent of the page offset: every page
+	// fuses the same ranked pool, so paging can never shift items across a
+	// boundary (a window growing with the offset re-ranks earlier results).
+	candidates := searchCandidateCap
 
 	ctx := r.Context()
 	ftsHits, err := s.library.SearchFTS(ctx, match, filter, candidates)

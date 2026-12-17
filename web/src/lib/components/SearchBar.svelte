@@ -63,25 +63,25 @@
 	async function run(cursor: string | null = null) {
 		if (query.trim().length < 2) return;
 		controller?.abort();
-		controller = new AbortController();
+		// Capture this call's controller: a newer run replaces `controller`,
+		// and this call's catch/finally must read its own aborted state.
+		const ctrl = new AbortController();
+		controller = ctrl;
 		if (cursor) loadingMore = true;
 		else loading = true;
 		error = null;
 		try {
-			const page = await fetchSearch(
-				query,
-				{ ...filters(), limit: 20, cursor },
-				controller.signal
-			);
+			const page = await fetchSearch(query, { ...filters(), limit: 20, cursor }, ctrl.signal);
+			if (ctrl.signal.aborted) return;
 			degraded = Boolean(page.degraded);
 			if (cursor) results = [...results, ...page.items];
 			else results = page.items;
 			next = page.next;
 		} catch (err) {
-			if (controller.signal.aborted) return;
+			if (ctrl.signal.aborted) return;
 			error = err instanceof Error ? err.message : 'Search failed';
 		} finally {
-			if (!controller.signal.aborted) {
+			if (!ctrl.signal.aborted) {
 				loading = false;
 				loadingMore = false;
 			}

@@ -208,3 +208,57 @@ func TestRelatedItemsExcludeSelfAndRespectThreshold(t *testing.T) {
 		t.Errorf("related(recipe) = %+v (%v), want none above 0.6", rel.Items, err)
 	}
 }
+
+// Paging over the fused ranking must be stable: a fixed candidate window means
+// every page fuses the same pool, so items cannot jump across the boundary and
+// repeat or vanish.
+func TestSearchPaginationIsStable(t *testing.T) {
+	cfg := testConfig(t)
+	library, err := store.Open(cfg.DataDir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = library.Close() })
+	cache := search.NewCache()
+	hook := &testHook{cache: cache, log: slog.New(slog.DiscardHandler)}
+	library.SetEmbeddingHook(hook)
+	ctx := context.Background()
+	for i := 0; i < 25; i++ {
+		id := "alpha-" + string(rune('a'+i))
+		url := "https://example.test/" + id
+		if _, err := library.CreateItem(ctx, store.ItemInput{ID: id, URL: &url, Title: "alpha " + id, Kind: model.KindArticle}); err != nil {
+			t.Fatalf("CreateItem %s: %v", id, err)
+		}
+		if err := library.SaveEmbedding(ctx, id, "m", []float32{1, 0.01 * float32(i), 0}, "h-"+id); err != nil {
+			t.Fatalf("SaveEmbedding %s: %v", id, err)
+		}
+	}
+	h := New(cfg, slog.New(slog.DiscardHandler), testAssets(), WithStore(library), WithSearch(cache, fixedEmbedder{vec: []float32{1, 0, 0}})).Handler()
+
+	seen := map[string]bool{}
+	cursor := ""
+	for pages := 0; pages < 40; pages++ {
+		url := "/api/search?q=alpha&limit=1"
+		if cursor != "" {
+			url += "&cursor=" + cursor
+		}
+		rec := itemsRequest(h, http.MethodGet, url, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("search page = %d (%s)", rec.Code, rec.Body.String())
+		}
+		p := decodeSearch(t, rec.Body.Bytes())
+		for _, item := range p.Items {
+			if seen[item.ID] {
+				t.Fatalf("item %s repeated across pages", item.ID)
+			}
+			seen[item.ID] = true
+		}
+		if !p.HasMore || p.Next == nil {
+			break
+		}
+		cursor = *p.Next
+	}
+	if len(seen) != 25 {
+		t.Errorf("pages covered %d items, want 25", len(seen))
+	}
+}

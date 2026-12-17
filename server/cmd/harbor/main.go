@@ -106,7 +106,9 @@ type searchHook struct {
 func (h *searchHook) EmbeddingChanged(itemID, modelName string, vec []float32) {
 	if err := h.cache.Upsert(itemID, modelName, vec); err != nil {
 		// A model or dimension change invalidates the cache; the next boot
-		// rebuilds it. Dropping the item is safer than a wrong comparison.
+		// rebuilds it. Dropping the item is safer than comparing its stale
+		// vector against new-model queries.
+		h.cache.Delete(itemID)
 		h.log.Warn("search cache upsert failed; item left out until restart", "error", err, "item", itemID)
 	}
 }
