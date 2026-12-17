@@ -33,6 +33,16 @@
 	// every Space, ordered by usage by the server.
 	let spaces = $state<Space[]>([]);
 	let activeSpace = $state('');
+	const manualSpaces = $derived(spaces.filter((space) => space.kind === 'manual'));
+	let selecting = $state(false);
+	let selected = $state<Set<string>>(new Set());
+	let bulkBusy = $state(false);
+	let bulkProblem = $state<string | null>(null);
+	let bulkTag = $state('');
+	let bulkSpace = $state('');
+	let pressTimer: ReturnType<typeof setTimeout> | undefined;
+	let pressId: string | null = null;
+	let suppressClick = false;
 	// First-run only when the library itself is empty — an empty Space or a
 	// chip switch must never hide the toolbar and chips behind "Bring
 	// something in".
@@ -127,6 +137,71 @@
 			problem = message(error);
 		} finally {
 			if (seq === feedSeq) loadingMore = false;
+		}
+	}
+
+	function toggleSelecting() {
+		selecting = !selecting;
+		if (!selecting) {
+			selected = new Set();
+			bulkProblem = null;
+		}
+	}
+
+	function togglePick(id: string) {
+		const next = new Set(selected);
+		if (next.has(id)) next.delete(id);
+		else next.add(id);
+		selected = next;
+	}
+
+	// Touch long-press selects an item and enters selection mode; a mouse uses
+	// the Select button or `x`. The timer is cancelled on movement/up.
+	function startPress(event: PointerEvent, id: string) {
+		if (selecting || event.pointerType === 'mouse') return;
+		pressId = id;
+		clearTimeout(pressTimer);
+		pressTimer = setTimeout(() => {
+			if (pressId === id) {
+				suppressClick = true;
+				selecting = true;
+				togglePick(id);
+				setTimeout(() => (suppressClick = false), 600);
+			}
+			pressId = null;
+		}, 500);
+	}
+
+	function cancelPress() {
+		clearTimeout(pressTimer);
+		pressId = null;
+	}
+
+	async function runBulk(
+		action: 'delete' | 'tag' | 'add-to-space' | 'refresh',
+		extra: { tags?: string[]; spaceId?: string } = {}
+	) {
+		if (selected.size === 0 || bulkBusy) return;
+		if (action === 'delete') {
+			if (!confirm(`Move ${selected.size} item${selected.size === 1 ? '' : 's'} to Recently deleted?`)) return;
+		}
+		if (action === 'refresh' && selected.size > 50) {
+			bulkProblem = 'Refresh is capped at 50 items per batch.';
+			return;
+		}
+		bulkBusy = true;
+		bulkProblem = null;
+		try {
+			await api.bulk({ action, ids: [...selected], ...extra });
+			selected = new Set();
+			selecting = false;
+			bulkTag = '';
+			bulkSpace = '';
+			await load();
+		} catch (error) {
+			bulkProblem = message(error);
+		} finally {
+			bulkBusy = false;
 		}
 	}
 
@@ -237,7 +312,24 @@
 				void loadAttention();
 			}
 		}, 30_000);
-		return () => clearInterval(timer);
+		function onKey(event: KeyboardEvent) {
+			const target = event.target as HTMLElement | null;
+			const typing =
+				target &&
+				(target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+			if (event.key === 'x' && !typing && !composing && !selecting) {
+				event.preventDefault();
+				selecting = true;
+			} else if (event.key === 'Escape' && selecting) {
+				event.preventDefault();
+				toggleSelecting();
+			}
+		}
+		window.addEventListener('keydown', onKey);
+		return () => {
+			clearInterval(timer);
+			window.removeEventListener('keydown', onKey);
+		};
 	});
 
 	// The feed only exists once the library has answered, so this re-attaches when
@@ -308,6 +400,9 @@
 {:else}
 	<div class="toolbar">
 		<h1 class="h2">Library</h1>
+		<button class="btn sm ghost" type="button" onclick={toggleSelecting} aria-pressed={selecting}>
+			{selecting ? 'Done' : 'Select'}
+		</button>
 		<span class="dim num">
 			{#if total !== null}
 				{total.toLocaleString()} item{total === 1 ? '' : 's'}
@@ -403,7 +498,44 @@
 							</div>
 						</article>
 					{:else}
-						<Card item={entry.item} />
+						<div
+							class="cardwrap"
+							role="group"
+							onpointerdown={(event) => startPress(event, entry.item.id)}
+							onpointerup={cancelPress}
+							onpointercancel={cancelPress}
+							onpointermove={cancelPress}
+							onclickcapture={(event) => {
+								const target = event.target as Element | null;
+								if (selecting && !target?.closest('.pickbtn')) {
+									// Cancel the anchor's navigation, but let a click on the
+									// pick button reach its own handler.
+									event.preventDefault();
+									return;
+								}
+								if (suppressClick) {
+									event.preventDefault();
+									event.stopPropagation();
+									suppressClick = false;
+								}
+							}}
+						>
+							<Card item={entry.item} />
+							{#if selecting}
+								<button
+									class="pickbtn"
+									class:on={selected.has(entry.item.id)}
+									type="button"
+									aria-pressed={selected.has(entry.item.id)}
+									aria-label={`Select ${entry.item.title || entry.item.url || 'item'}`}
+									onclick={(event) => {
+										event.preventDefault();
+										event.stopPropagation();
+										togglePick(entry.item.id);
+									}}
+								></button>
+							{/if}
+						</div>
 					{/if}
 				{/each}
 			</div>
@@ -415,6 +547,44 @@
 			<button class="btn" onclick={loadMore} disabled={loadingMore}>
 				{loadingMore ? 'Loading…' : 'Load more'}
 			</button>
+		</div>
+	{/if}
+
+	{#if selecting}
+		<div class="bulkbar glass" role="region" aria-label="Bulk actions">
+			<span class="bulkcount">{selected.size} selected</span>
+			{#if bulkProblem}<span class="bulkproblem" role="alert">{bulkProblem}</span>{/if}
+			<button class="btn sm" type="button" disabled={!selected.size || bulkBusy} onclick={() => runBulk('delete')}>
+				Delete
+			</button>
+			<form
+				class="bulk-tag"
+				onsubmit={(event) => {
+					event.preventDefault();
+					if (bulkTag.trim()) void runBulk('tag', { tags: [bulkTag.trim()] });
+				}}
+			>
+				<input class="input sm" bind:value={bulkTag} placeholder="Tag…" aria-label="Tag the selected items" />
+				<button class="btn sm" type="submit" disabled={!selected.size || bulkBusy || !bulkTag.trim()}>Tag</button>
+			</form>
+			<select class="input sm" bind:value={bulkSpace} aria-label="Add to Space">
+				<option value="">Add to Space…</option>
+				{#each manualSpaces as space (space.id)}
+					<option value={space.id}>{space.name}</option>
+				{/each}
+			</select>
+			<button
+				class="btn sm"
+				type="button"
+				disabled={!selected.size || bulkBusy || !bulkSpace}
+				onclick={() => runBulk('add-to-space', { spaceId: bulkSpace })}
+			>
+				Add
+			</button>
+			<button class="btn sm" type="button" disabled={!selected.size || bulkBusy} onclick={() => runBulk('refresh')}>
+				Refresh
+			</button>
+			<button class="btn sm ghost" type="button" onclick={toggleSelecting}>Done</button>
 		</div>
 	{/if}
 
