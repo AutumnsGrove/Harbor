@@ -208,8 +208,8 @@ happened, and `make check` is green on `main`.
 | 6 | Images + documents | ◐ documents first: PDF text layer read and merged (#74), S6 answered; scans wait on the OCR decision (#99), and the image half is #75, whose S12 gate is now answered |
 | 7 | Transcripts | ☐ |
 | 8 | Reader + highlights | ☐ |
-| 9 | Tags + Spaces | ☐ |
-| 10 | Hybrid search | ☐ |
+| 9 | Tags + Spaces | ◐ built and merged (#121–#124, #135–#138): rules + equivalence property, tag manager, bulk actions, purge + Worker `DELETE /objects`, home chips, Settings → Spaces/Tags, item tag editor + Read later, bulk bar, nightly suggestions. The exit demo on the real library has not been run |
+| 10 | Hybrid search | ◐ built and merged (#131–#134): FTS5 + vector cache + cosine + RRF, `GET /api/search` (filters, cursor, degraded mode), `/api/items/{id}/related`, the bottom glassy search bar, related row, tag/source chips, S3 passed (memory gate revised). The weight-tuning session and the potato demo remain |
 | 11 | Archive + link rot | ☐ |
 | 12a | Backup, restore drill, export (before first real import) | ◐ code complete and merged; **the real drill ran on the potato 2026-11-23** (1,476 saves, backup → restore → identical counts); the clean-box-from-R2 half is unblocked — presign signs `backups/` and the Worker holds the R2 credential — and needs only the drill run |
 | 12b | Status page, maintenance, runbook | ☐ |
