@@ -174,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/doors/", s.doorByPath)
 	mux.HandleFunc("/api/pending", s.only(http.MethodGet, s.pendingJobs))
 	mux.HandleFunc("/api/attention", s.only(http.MethodGet, s.attention))
+	mux.HandleFunc("/api/bulk", s.only(http.MethodPost, s.bulk))
 	mux.HandleFunc("/api/import", s.only(http.MethodPost, s.importStart))
 	mux.HandleFunc("/api/import/status", s.only(http.MethodGet, s.importStatus))
 	mux.HandleFunc("/api/import/cancel", s.only(http.MethodPost, s.importCancel))
