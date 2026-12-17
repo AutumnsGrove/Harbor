@@ -24,6 +24,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/extract"
 	"github.com/AutumnsGrove/Harbor/server/internal/fetch"
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
+	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/queue"
 	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
@@ -186,6 +187,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 	// a valid state and answers an empty list.
 	var pending httpapi.PendingSource
 	var doors httpapi.DoorSource
+	var objects purge.ObjectDeleter
 	switch {
 	case cfg.WorkerURL == "" && cfg.WorkerToken == "":
 		log.Warn("no Worker configured; remote saves will not be pulled", "env", build.EnvWorkerURL)
@@ -198,12 +200,15 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		}
 		pending = client
 		doors = client
+		objects = client
 		go queue.NewLoop(queue.NewIngestor(client, library, log)).Run(workCtx)
 	}
 
+	go (&purge.Loop{Store: library, DataDir: cfg.DataDir, Objects: objects, Log: log}).Run(workCtx)
+
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithSimilarity(spaces.ScanSimilarity{Store: library, Threshold: cfg.SimilarityThreshold})).Handler(),
+		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithSimilarity(spaces.ScanSimilarity{Store: library, Threshold: cfg.SimilarityThreshold})).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,

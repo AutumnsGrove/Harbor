@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
+	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 )
 
@@ -50,8 +51,15 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		changed, err = s.library.BulkAddToSpace(ctx, req.IDs, req.SpaceID)
 	case "refresh":
 		changed, err = s.library.BulkRefresh(ctx, req.IDs)
+	case "purge":
+		var result store.PurgeResult
+		result, err = s.library.BulkPurge(ctx, req.IDs)
+		if err == nil {
+			purge.Cleanup(ctx, s.cfg.DataDir, s.objects, s.log, result)
+			changed = result.Deleted
+		}
 	default:
-		writeError(w, http.StatusBadRequest, "action must be delete, tag, add-to-space or refresh")
+		writeError(w, http.StatusBadRequest, "action must be delete, tag, add-to-space, refresh or purge")
 		return
 	}
 	switch {

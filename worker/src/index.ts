@@ -442,6 +442,26 @@ route('DELETE', '/backups/:name', 'potato', async (c) => {
 	}
 });
 
+route('DELETE', '/objects', 'potato', async (c) => {
+	let body: { keys?: unknown };
+	try {
+		body = (await c.req.json()) as { keys?: unknown };
+	} catch {
+		return json({ error: 'not json' }, 400);
+	}
+	if (!Array.isArray(body?.keys) || body.keys.length === 0) return json({ error: 'keys are required' }, 400);
+	if (body.keys.length > 100) return json({ error: 'too many keys' }, 400);
+	const keys: string[] = [];
+	for (const key of body.keys) {
+		// Only the three intake prefixes are deletable this way; backups go
+		// through their own route so a purge can never touch a snapshot.
+		if (typeof key !== 'string' || presignKeyScope(key) !== 'job') return json({ error: 'key not allowed' }, 400);
+		keys.push(key);
+	}
+	for (const key of keys) await c.env.BUCKET.delete(key);
+	return json({ deleted: keys.length });
+});
+
 route('GET', '/presign', 'potato', async (c) => {
 	const key = c.req.query('key') ?? '';
 	const scope = presignKeyScope(key);

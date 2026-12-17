@@ -1140,6 +1140,11 @@ the first real import. Details, the milestone, and the cut list are in
 - The fetcher presents a **browser User-Agent** (reversing the honest `Harbor/0` line, 2026-11-26).
   A page that then serves no readable text is a wall, not a broken save.
 - Export is JSON + Markdown + Netscape HTML + a media manifest and files.
+- Soft-deleted items are purged 30 days after deletion by a daily in-process loop; a purge removes
+  the row, the local media files and the R2 keys (`DELETE /objects` on the Worker, potato scope, only
+  `incoming/`, `media/`, `archives/`), and a content-addressed file is removed only when its last
+  reference is gone. Bulk actions are one transaction per batch, capped at 200 items (50 for Refresh)
+  and at priority −1 so a refresh never jumps ahead of a new save (2026-12-16).
 - One canonical item per URL; re-saving **merges** (append note, union tags, refresh archive).
 - v1 imports **Raindrop CSV + Netscape HTML**; collections/folders become manual Spaces.
 - Read later is an optional **manual collection**, not a read/unread state or queue.

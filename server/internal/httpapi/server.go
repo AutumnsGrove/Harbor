@@ -21,6 +21,7 @@ import (
 
 	"github.com/AutumnsGrove/Harbor/server/internal/build"
 	"github.com/AutumnsGrove/Harbor/server/internal/cover"
+	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 	"github.com/AutumnsGrove/Harbor/server/internal/workerclient"
@@ -95,6 +96,10 @@ type Server struct {
 	// similarity resolves similar_to_item; nil falls back to a scan over the
 	// library's embeddings with the default threshold.
 	similarity spaces.Similarity
+
+	// objects is the Worker's DELETE /objects for a purge. Nil when no Worker
+	// is configured: local media still goes, R2 keys are left for the sweep.
+	objects purge.ObjectDeleter
 }
 
 // PendingSource is the Worker's read-only pending list (design.md §5). It is an
@@ -128,6 +133,11 @@ func WithPending(source PendingSource) Option {
 // implementation and threshold.
 func WithSimilarity(sim spaces.Similarity) Option {
 	return func(s *Server) { s.similarity = sim }
+}
+
+// WithObjects lets a purge ask the Worker to delete R2 keys.
+func WithObjects(objects purge.ObjectDeleter) Option {
+	return func(s *Server) { s.objects = objects }
 }
 
 // New builds a Server around an embedded frontend. assets is web.Assets() in the
