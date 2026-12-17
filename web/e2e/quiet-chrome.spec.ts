@@ -74,6 +74,10 @@ async function mockApi(page: Page, { failures = 0 }: Options = {}) {
 			await route.fulfill({ json: { items: [] } });
 			return;
 		}
+		if (tail.endsWith('/highlights')) {
+			await route.fulfill({ json: { highlights: [] } });
+			return;
+		}
 		const dismiss = tail.match(/^\/([^/]+)\/attention\/dismiss$/);
 		if (dismiss) {
 			dismissed = failuresList.findIndex((f) => f.id === dismiss[1]) + 1;

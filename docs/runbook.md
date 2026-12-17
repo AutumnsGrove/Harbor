@@ -68,8 +68,25 @@ docker compose exec harbor /app/harbor enrich               # all of it
 
 Queueing is a row update, not a model call: it returns in a second and the `serve` loop drains at its
 own pace, behind anything saved by hand. `docker compose logs -f harbor` shows each failed item; the
-home page's needs-attention strip shows the ones that gave up. It refuses to run without
+Needs attention page shows the ones that gave up. It refuses to run without
 `OPENROUTER_API_KEY`, and an item the model has already read is never queued again.
+
+## Give imageless saves a painted cover
+
+A save without an `og:image` wears one of eight abstract cover feels, picked by a small Jev decide
+call (`feel.v1.md`) that is separate from classify so a bad answer can never fail a save. New saves
+get the pick from the pipeline; rows read before that question existed are filled in by:
+
+```bash
+docker compose exec harbor /app/harbor feel --dry-run    # count + estimate; calls nothing, writes nothing
+docker compose exec harbor /app/harbor feel --limit 50    # a slice first
+docker compose exec harbor /app/harbor feel               # all of it
+```
+
+Read the `--dry-run` number and the estimate before spending: it costs one small decide call per
+uncovered item and the mean comes from `usage_calls`. Only rows that will draw a feel are selected
+(no `og_json` image/cover, no uploaded media, not note/tweet/image). A model error stops the run and
+names the item; picks already written are kept, and a pick made on an item page is never overwritten.
 
 **What the model cost, and where the number lives.** Every call writes a `usage_calls` row with its
 model and `cost_usd`, and Settings → usage reads that table. The table arrived with #62/#64 on
