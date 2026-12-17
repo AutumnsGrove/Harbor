@@ -134,7 +134,11 @@ resp, err := c.decider.Decide(ctx, decide.Request{
 - **`ApplyEnrichment`** writes `CoverFeel` only when the stored value is empty: the first answer sticks
   and a person's pick on the item page is never overwritten by a later pass. (Changing a pick is the
   picker's job.)
-- **What it costs**: one extra decide call per item, one question, the same state as classify. It
+- **Only imageless saves pay for a feel.** At classification the pipeline already has `extracted` and
+  the kind, so it asks for a feel only when the save will actually draw one: no `og:image`/cover
+  (`extracted.CoverURL` empty), no uploaded media, and kind not `note`, `tweet` or `image` (text cards
+  and photos keep their own rendering). A covered item never gets a model call it would not draw.
+  When it does run, it is one extra decide call — one question, the same state as classify — so it
   costs a fraction of the classify call and shows up in `usage_calls` under `feel`; the backfill's
   estimate is that same mean.
 - **`harbor feel`** makes exactly this call, so the pipeline and the backfill share one method and one
@@ -158,8 +162,11 @@ re-reading anything:
 harbor feel [--dry-run] [--limit N]
 ```
 
-- Selects live, `ready` items with `cover_feel = ''` and a kind other than `note`/`tweet` (walled and
-  oEmbed-filed rows qualify — they still deserve a cover).
+- Selects live, `ready` items that will draw a feel: `cover_feel = ''`, kind other than
+  `note`/`tweet`/`image`, no `og_image` (no `image`/`cover` key in `og_json`), and no uploaded media
+  rows. Walled and oEmbed-filed rows qualify — their pages were refused, but they have no picture and
+  still deserve a cover; covered rows are skipped so the dry-run count and the paid calls are only the
+  ones the UI will show.
 - Builds the same `decide` request with **only** the `feel` question — no fetch, no extract, no chat
   call, no embedding — from what is already stored: title, site, summary, and the first slice of
   `content_text` where there is one. Writes `cover_feel`; records usage under the `feel` label in
@@ -175,12 +182,14 @@ harbor feel [--dry-run] [--limit N]
    `feelCriteria` has a non-empty line for each and nothing else; `feel.v1.md` loads and names all
    eight; the classify request still has exactly its three questions (`kind`, `paywalled`, `video`)
    and no `feel`.
-2. **The feel is its own call and its failure is harmless**: `Client.Feel` sends one decide request
-   with only the `feel` question (asserted on a fake decider); an invented choice or a missing answer
-   is rejected by the real `decide.ValidateResponse` and surfaces as an error from `Feel`; a valid
-   answer returns the key; usage is recorded under `feel`. In the pipeline, `Feel` returning an error
-   leaves the item `ready`, `CoverFeel` empty, the attempt count unchanged and no retry queued — the
-   fake-wire test exercises the real validation path, not just a fake decider that returns "".
+2. **The feel is its own call, gated, and its failure is harmless**: `Client.Feel` sends one decide
+   request with only the `feel` question (asserted on a fake decider); an invented choice or a missing
+   answer is rejected by the real `decide.ValidateResponse` and surfaces as an error from `Feel`; a
+   valid answer returns the key; usage is recorded under `feel`. In the pipeline, `Feel` is called only
+   for saves with no cover, no media and a non-text kind (a covered article, a tweet and a photo never
+   call it), and a `Feel` error leaves the item `ready`, `CoverFeel` empty, the attempt count unchanged
+   and no retry queued — the fake-wire test exercises the real validation path, not just a fake
+   decider that returns "".
 3. **Store**: migration adds `cover_feel` with default `''` on a fixture DB at the old shape; a fresh
    `ApplyEnrichment` writes the answer; a second `ApplyEnrichment` does **not** overwrite a value that
    is already there (manual or earlier AI); `PATCH` sets and clears it; an unknown key is a 4xx and
@@ -193,7 +202,8 @@ harbor feel [--dry-run] [--limit N]
 6. **The CLI**: `--dry-run` with a temp DB and a fake model prints the count and an estimate derived
    from seeded `usage_calls`, writes nothing and calls nothing; a real run with a fake decider writes
    `cover_feel` for exactly the selected rows, skips rows that already have one, honours `--limit`,
-   records usage, and never selects text cards; a model error on one row leaves it empty and continues
+   records usage, never selects text cards or `image` rows, and skips rows with an `og_json` image or
+   uploaded media; a model error on one row leaves it empty and continues
    or stops as the flag says — **decide: stop and report**, because a failing key is not a per-row
    problem.
 7. **Playwright**: a card whose item has no picture renders the cover art with its `data-feel`; the
@@ -269,7 +279,8 @@ Demo (on the potato, after the dry-run number is approved):
   `PATCH` returns to the seeded fallback.
 - Fallback = `FEEL_LIST[seedOf(id) % 8]` (same seed as ratio and light); pending cards use it from the
   job id.
-- `harbor feel` selection (live, ready, `cover_feel = ''`, not note/tweet), `--limit`, stop-and-report
-  on a model error, and `--dry-run` making no call and no write.
+- `harbor feel` selection (live, ready, `cover_feel = ''`, not note/tweet/image, no `og_json`
+  image/cover and no uploaded media), `--limit`, stop-and-report on a model error, and `--dry-run`
+  making no call and no write; the pipeline's feel call uses the same no-picture gate.
 - Whether a cover-less card still shows the kind glyph (recommend: no — the body already carries kind
   and tags).
