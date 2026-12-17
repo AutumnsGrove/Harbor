@@ -2,18 +2,44 @@
 const MARK=`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.3" fill="var(--amb)"/><path d="M3 16.5h18" stroke="var(--acc)" stroke-width="1.8"/><path d="M6 20.5h12" stroke="var(--dim)" stroke-width="1.6"/></svg>`;
 const attnCount=()=>S.failed.length;
 
-function chrome(route){
+/* The hazard exists only while there are undismissed failures. Zero failures, no button at all. */
+function hazardBtn(){
   const a=attnCount();
-  const bell=`<button class="ibtn" data-act="go" data-to="attention" aria-label="Needs attention: ${a}" title="Needs attention">${ico('triangle-alert')}${a?'<i style="position:absolute;right:6px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--amb);box-shadow:0 0 0 2px var(--bg)"></i>':''}</button>`;
+  if(!a)return '';
+  return `<button class="ibtn hz" data-act="go" data-to="attention" aria-label="Needs attention: ${count(a,'save')}" title="Needs attention">${ico('triangle-alert')}<i class="hz-n">${a}</i></button>`;
+}
+/* Desktop drawer: the same grouped list as the Spaces screen, floating over the grid. Closed on load. */
+function drawerHTML(){
+  return `<div class="sidewrap"><aside class="sidebar" role="dialog" aria-label="Spaces">
+    <div class="sidehead"><span class="grow">Spaces</span><button class="ibtn plain" data-act="sidebar" aria-label="Close spaces">${ico('x')}</button></div>
+    ${spacesListHTML(false)}
+    <div class="sidefoot"><button class="btn sm ghost" data-act="go" data-to="spaces">Manage spaces</button></div>
+  </aside></div>`;
+}
+
+function chrome(route){
   if(S.ui.phone){
     if(route.name!=='home')return '';
-    return `<header class="top"><button class="brand" data-act="go" data-to="home">${MARK}Harbor</button><span class="sp"></span><span style="position:relative">${bell}</span>${S.ui.selmode?'<button class="btn sm pri" data-act="select">Done</button>':`<button class="ibtn" data-act="select" aria-label="Select items">${ico('circle-check')}</button>`}<button class="ibtn" data-act="go" data-to="prefs" aria-label="Settings">${ico('settings')}</button></header>`;
+    const sp=S.spaces.find(s=>s.id===S.ui.space);
+    return `<header class="top phome"><button class="ibtn" data-act="go" data-to="spaces" aria-label="Spaces" title="Spaces">${ico('chevron-left')}</button>
+      <div class="ttl">${esc(sp?sp.n:'Everything')}</div>
+      <span class="row" style="gap:8px">${hazardBtn()}${S.ui.selmode?'<button class="btn sm pri" data-act="select">Done</button>':`<button class="ibtn" data-act="select" aria-label="Select items">${ico('circle-check')}</button>`}</span></header>`;
   }
   if(route.name==='reader'||route.name==='archive')return '';
-  return `<header class="top"><button class="brand" data-act="go" data-to="home">${MARK}Harbor</button>
+  return `<header class="top"><button class="ibtn" data-act="sidebar" aria-label="Spaces" aria-pressed="${S.ui.side}" title="Spaces">${ico('panel-left')}</button>
+  <button class="brand" data-act="go" data-to="home">${MARK}Harbor</button>
   <div class="searchbox"><label>${ico('search')}<input id="q" type="text" placeholder="Search everything, or paste a link to save" aria-label="Search or save" autocomplete="off" value="${esc(S.ui.q)}"><kbd>/</kbd></label><div class="savebar" hidden></div></div>
-  <span class="sp"></span><span style="position:relative">${bell}</span><button class="btn pri savebtn" data-act="compose">${ico('plus')}Save</button><button class="ibtn" data-act="go" data-to="prefs" aria-label="Settings" title="Settings">${ico('settings')}</button></header>`;
+  <span class="sp"></span>${hazardBtn()}<button class="ibtn" data-act="go" data-to="prefs" aria-label="Settings" title="Settings">${ico('settings')}</button></header>${S.ui.side?drawerHTML():''}`;
 }
+/* Clicking outside the drawer, or Escape, closes it. */
+document.addEventListener('click',e=>{
+  if(!S.ui.side)return;
+  if(e.target.closest?.('.sidebar')||e.target.closest?.('[data-act="sidebar"]'))return;
+  S.ui.side=false;route(true);
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&S.ui.side){S.ui.side=false;route(true)}
+});
 /* page header: breadcrumb on desktop, sticky bar on phone */
 function head(title,{back='home',label='Library',right=''}={}){
   return `<nav class="crumb" aria-label="Breadcrumb"><button data-act="go" data-to="${back}">${ico('chevron-left')}${esc(label)}</button><span class="sp"></span>${right}</nav>
@@ -49,42 +75,49 @@ const anyCard=it=>S.ui.phone?pcard(it):card(it);
 function homeBody(){
   const u=S.ui,list=visible(),sp=S.spaces.find(s=>s.id===u.space);
   const idle=(!u.q.trim()||isUrl(u.q))&&u.kind==='all'&&!u.space&&!u.tag&&!u.source&&!u.date;
+  const refining=!!u.q.trim()||u.kind!=='all'||!!u.tag||!!u.source||!!u.date;
   const act=[];
   if(u.tag)act.push(['tag',u.tag]);if(u.source)act.push(['source',SOURCES[u.source].n]);if(u.date)act.push(['date',DATE_OPTS[u.date]]);
-  const sugg=idle&&S.suggestion?`<div class="sugg">${ico('sparkles')}<div class="grow" style="flex:1"><b>${esc(S.suggestion.name)}?</b> <span class="muted">${esc(S.suggestion.why)}</span></div><button class="btn sm" data-act="sugg-open">Review</button><button class="btn sm ghost" data-act="sugg-no">Not now</button></div>`:'';
-  const attn=idle&&attnCount()&&!S.dismissAttn?`<div class="callout" style="margin-bottom:22px"><span>${count(attnCount(),'save')} couldn't be read: ${esc(S.failed[0].url)}</span><span class="sp"></span><button class="lnk" data-act="go" data-to="attention">Review</button><button class="lnk q" data-act="dismiss-attn">Dismiss</button></div>`:'';
   const pend=idle?S.pending.map(pendingCard).join(''):'';
   const cards=list.map(anyCard).join('');
   const emptyMsg=u.q.trim()?`Nothing matches “${esc(u.q.trim())}”.`:'Nothing in this view yet.';
   const empty=list.length||pend?'':`<div class="empty" style="column-span:all"><h3>${emptyMsg}</h3><p>Search covers titles, notes, page text, OCR and transcripts. ${u.q.trim()?'Try fewer words, or save it as a note.':'Saved items will appear here.'}</p></div>`;
-  return `${S.ui.phone?`<h1 class="ptitle">${esc(sp?sp.n:'All items')}</h1>`:''}
-  <div class="chips" role="group" aria-label="Spaces"><button class="chip" data-act="space" data-id="" aria-pressed="${!u.space}">Everything</button>${S.spaces.map(s=>`<button class="chip" data-act="space" data-id="${s.id}" aria-pressed="${u.space===s.id}">${s.id==='later'?ico('clock'):''}${esc(s.n)}<small>${s.lib}</small></button>`).join('')}<button class="chip" data-act="${S.ui.phone?'sheet':'go'}" data-to="spaces" style="color:var(--dim)">${ico('layout-grid')}All spaces</button></div>
-  <div class="kinds" role="group" aria-label="Kinds"><button class="chip sm" data-act="kind" data-k="all" aria-pressed="${u.kind==='all'}">All kinds</button>${Object.keys(KINDS).map(k=>`<button class="chip sm" data-act="kind" data-k="${k}" aria-pressed="${u.kind===k}">${KINDS[k].n}</button>`).join('')}</div>
+  const title=sp?sp.n:'Everything';
+  const total=sp?sp.lib:1284;
+  const rule=sp&&sp.t!=='manual'?`${esc(ruleText(sp))}`:'';
+  // Desktop keeps one heading row; the phone carries the title in its top bar.
+  const heading=S.ui.phone?'':`<div class="homerow"><div class="grow"><h1 class="homettl"><span class="sp-ic">${ico(sp?(sp.ic||'folder'):'layers')}</span>${esc(title)}</h1><p class="muted homect"><span class="num">${total.toLocaleString()}</span> item${total===1?'':'s'}${rule?` · ${sp.t==='auto'?'Auto Space':'Saved search'} · ${rule}`:''}${rule?` <button class="lnk acc" data-act="go" data-to="space-edit-${sp.id}">Edit rule</button>`:''}</p></div><button class="btn sm ${u.selmode?'pri':''}" data-act="select">${ico('circle-check')}${u.selmode?'Done':'Select'}</button></div>`;
+  const ruleline=S.ui.phone&&rule?`<p class="sprule muted">${rule} <button class="lnk acc" data-act="go" data-to="space-edit-${sp.id}">Edit rule</button></p>`:'';
+  // Filters live in the search pill's panel; the mockup shows them above the feed only while a query or filter is active.
+  const roomy=refining?`<div class="kinds" role="group" aria-label="Kinds"><button class="chip sm" data-act="kind" data-k="all" aria-pressed="${u.kind==='all'}">All kinds</button>${Object.keys(KINDS).map(k=>`<button class="chip sm" data-act="kind" data-k="${k}" aria-pressed="${u.kind===k}">${KINDS[k].n}</button>`).join('')}</div>
   <div class="filters"><button class="chip ghost" data-act="f-tag" aria-pressed="${!!u.tag}">${ico('tag')}Tag</button><button class="chip ghost" data-act="f-source" aria-pressed="${!!u.source}">${ico('send')}Source</button><button class="chip ghost" data-act="f-date" aria-pressed="${!!u.date}">${ico('calendar')}Date</button>
    ${act.map(([k,v])=>`<span class="token">${esc(v)}<button data-act="f-clear" data-k="${k}" aria-label="Remove ${esc(v)} filter">${ico('x')}</button></span>`).join('')}
-   <span class="sp"></span>${S.ui.phone?'':`<span class="muted num" style="font-size:var(--t-s)">${idle?`${list.length+S.pending.length} of ${S.items.length>20?'1,284':'1,284'} shown`:count(list.length,'result')}</span><button class="btn sm ${u.selmode?'pri':''}" data-act="select">${ico('circle-check')}${u.selmode?'Done':'Select'}</button>`}</div>
-  ${sp&&sp.t!=='manual'?`<p class="muted" style="margin:-8px 0 20px;font-size:var(--t-s)">${esc(sp.n)} · ${sp.t==='auto'?'Auto Space':'Saved search'} · ${esc(ruleText(sp))} <button class="chip sm" data-act="go" data-to="space-edit-${sp.id}" style="padding:2px 10px;margin-left:6px">Edit rule</button></p>`:''}
-  ${attn}${sugg}<div class="feed${u.selmode?' selmode':''}">${pend}${cards}${empty}</div>`;
+   <span class="sp"></span><span class="muted num" style="font-size:var(--t-s)">${count(list.length,'result')}</span></div>`:'';
+  return `${ruleline}${heading}${roomy}<div class="feed${u.selmode?' selmode':''}">${pend}${cards}${empty}</div>`;
 }
 function bulkHTML(){
   const n=S.ui.sel.size;if(!S.ui.selmode||S.ui.phone)return '';
   return `<div class="bulk" role="toolbar" aria-label="Bulk actions"><span class="ct num">${n} selected</span><button class="btn sm ghost" data-act="b-del" ${n?'':'disabled'}>${ico('trash-2')}Delete</button><button class="btn sm ghost" data-act="b-tag" ${n?'':'disabled'}>${ico('tag')}Tag</button><button class="btn sm ghost" data-act="b-space" ${n?'':'disabled'}>${ico('layers')}Add to Space</button><button class="btn sm ghost" data-act="b-refresh" ${n?'':'disabled'}>${ico('refresh-cw')}Refresh</button></div>`;
 }
-function dockHTML(){
+/* The floating band. Phone: Talk to Harbor · search · Save. Desktop: the search pill is in the top bar
+   (Raindrop-style); the band keeps the Talk to Harbor slot bottom-left and Save bottom-right. */
+function bandHTML(){
   const u=S.ui;
-  if(u.selmode)return `<div class="dock"><div><div class="ps bk"><span class="ct num">${u.sel.size} selected</span><button data-act="b-del">${ico('trash-2')}Delete</button><button data-act="b-tag">${ico('tag')}Tag</button><button data-act="b-space">${ico('layers')}Space</button><button data-act="b-refresh">${ico('refresh-cw')}Refresh</button></div></div></div>`;
-  return `<div class="dock"><div><button class="rb ${u.space==='later'?'on':''}" data-act="space" data-id="${u.space==='later'?'':'later'}" aria-label="Read later">${ico('clock')}</button><label class="ps">${ico('search')}<input id="pq" type="search" placeholder="Search" aria-label="Search" value="${esc(u.q)}"></label><button class="rb acc" data-act="compose" aria-label="Save">${ico('plus')}</button></div></div>`;
+  if(u.phone){
+    if(u.selmode)return `<div class="dock"><div><div class="ps bk"><span class="ct num">${u.sel.size} selected</span><button data-act="b-del">${ico('trash-2')}Delete</button><button data-act="b-tag">${ico('tag')}Tag</button><button data-act="b-space">${ico('layers')}Space</button><button data-act="b-refresh">${ico('refresh-cw')}Refresh</button></div></div></div>`;
+    return `<div class="dock"><div><button class="rb" data-act="assistant" aria-label="Talk to Harbor" title="Talk to Harbor">${ico('sparkles')}</button><label class="ps">${ico('search')}<input id="pq" type="search" placeholder="Search" aria-label="Search" value="${esc(u.q)}"></label><button class="rb acc" data-act="compose" aria-label="Save" title="Save">${ico('plus')}</button></div></div>`;
+  }
+  if(u.selmode)return '';
+  return `<div class="band-d"><div class="band-in"><button class="askpill" data-act="assistant" aria-label="Talk to Harbor" title="Talk to Harbor">${ico('sparkles')}Talk to Harbor</button><button class="fab" data-act="compose" aria-label="Save" title="Save">${ico('plus')}</button></div></div>`;
 }
-function phoneHome(){return ''}
 V.home=()=>{
-  const u=S.ui;
-  const top='';
-  return `${top}<div class="page" id="home-body">${homeBody()}</div><div id="bulk">${bulkHTML()}</div>${S.ui.phone?dockHTML():''}`;
+  return `<div class="page" id="home-body">${homeBody()}</div><div id="bulk">${bulkHTML()}</div>${bandHTML()}`;
 };
 function refreshHome(){
   const b=$('#home-body');if(!b)return;
   b.innerHTML=homeBody();$('#bulk').innerHTML=bulkHTML();
-  if(S.ui.phone){const d=$('.dock');if(d){const q=$('#pq');const had=document.activeElement===q,pos=q?.selectionStart;d.outerHTML=dockHTML();if(had){const nq=$('#pq');nq.focus();nq.setSelectionRange(pos,pos)}}}
+  const band=$('.dock')||$('.band-d');
+  if(band){const q=$('#pq');const had=document.activeElement===q,pos=q?.selectionStart;band.outerHTML=bandHTML();if(had){const nq=$('#pq');if(nq){nq.focus();nq.setSelectionRange(pos,pos)}}}
   lucide?.createIcons({root:app()});
 }
 /* actions */
@@ -96,13 +129,10 @@ ACT['f-clear']=el=>{S.ui[el.dataset.k]=null;refreshHome()};
 ACT['f-tag']=el=>{const v=vocab(),top=Object.entries(v).sort((a,b)=>b[1]-a[1]).slice(0,12);openMenu(el,top.map(([t,n])=>({label:t,small:n,v:t,on:S.ui.tag===t})),i=>{S.ui.tag=S.ui.tag===i.v?null:i.v;refreshHome()})};
 ACT['f-source']=el=>openMenu(el,Object.entries(SOURCES).map(([k,s])=>({label:s.n,icon:s.i,v:k,on:S.ui.source===k})),i=>{S.ui.source=S.ui.source===i.v?null:i.v;refreshHome()});
 ACT['f-date']=el=>openMenu(el,Object.entries(DATE_OPTS).map(([k,l])=>({label:l,v:k,on:S.ui.date===k})),i=>{S.ui.date=S.ui.date===i.v?null:i.v;refreshHome()});
-ACT['dismiss-attn']=()=>{S.dismissAttn=true;refreshHome()};
 ACT['sugg-no']=()=>{S.suggestion=null;refreshHome();toast('Okay, I will not suggest that again.')};
 ACT['sugg-open']=()=>{S.prefill=true;ED=null;location.hash='#space-new'};
-ACT.sheet=el=>{
-  modal(`<h2 class="h2" style="margin-bottom:10px">Spaces</h2><div class="rows">${[{id:'',n:'Everything',lib:'1,284',t:'all'},...S.spaces].map(s=>`<button class="link-row" data-act="sheet-pick" data-id="${s.id}" style="${S.ui.space===(s.id||null)?'color:var(--acc)':''}"><span class="grow">${esc(s.n)}</span><span class="s">${s.t==='all'?'':s.t+' · '}${s.lib}</span></button>`).join('')}</div><div class="foot"><button class="btn" data-act="go" data-to="spaces">Manage Spaces</button></div>`);
-};
-ACT['sheet-pick']=el=>{closeModal();S.ui.space=el.dataset.id||null;refreshHome()};
+ACT.sidebar=()=>{S.ui.side=!S.ui.side;route(true)};
+ACT.assistant=()=>modal(`<h2 class="h2">${ico('sparkles','ambc')} Talk to Harbor</h2><p class="muted" style="margin-top:6px">Say what you want to find or change — “everything about keyboards, tag it hardware” — and Harbor shows what it will change before it runs.</p><div class="field" style="margin-top:16px"><textarea class="ta" placeholder="e.g. What did I save about SQLite pagination?" aria-label="Talk to Harbor"></textarea></div><p class="hint" style="margin-top:10px">Placeholder for the bottom band's left slot. The flow is tracked in issue #127, so this button is not in the real app yet.</p><div class="foot"><button class="btn ghost" data-act="close">Close</button><button class="btn pri" disabled>${ico('sparkles')}Ask</button></div>`);
 /* card clicks and keyboard */
 document.addEventListener('click',e=>{
   const c=e.target.closest('#home-body [data-id].bc, #home-body [data-id].pc');if(!c||e.target.closest('[data-act]'))return;
@@ -169,12 +199,17 @@ function saveNew({url,note,imgs,later,src}){
 }
 ACT['sv-url']=()=>{const q=$('#q');const v=q.value.trim();q.value='';S.ui.q='';$('.savebar').hidden=true;saveNew({url:v,note:'',imgs:[],later:false,src:'app'})};
 
-/* ---- needs attention ---- */
+/* ---- needs attention: its own page, and the hazard on the bar exists only while rows wait here ---- */
+const ATTN_LEAD='A save never fails. These were saved, but Harbor could not read the page for them: the link, your note and any images are safe, only the title, summary and tags are missing. Retry, or dismiss the ones you do not care about.';
 V.attention=()=>`<div class="page narrow">${head('Needs attention',{back:'home',label:'Library'})}
- <div class="pagehead"><div class="grow"><h1 class="h1">Needs attention</h1><p class="lead">A save never fails. These could not be enriched after three tries over an hour. The link is kept, and so is anything you wrote.</p></div></div>
- ${S.failed.length?`<div class="panel"><div class="rows">${S.failed.map(f=>`<div><div class="grow"><div class="t">${esc(f.url)}</div><div class="s">${esc(f.err)} · ${f.tries} of 3 tries · ${esc(f.at)} · via ${SOURCES[f.src].n}</div></div><button class="btn sm" data-act="f-retry" data-id="${f.id}">${ico('refresh-cw')}Retry</button><button class="btn sm ghost" data-act="f-drop" data-id="${f.id}">Dismiss</button></div>`).join('')}</div></div>`:`<div class="empty"><h3>Nothing needs attention.</h3><p>Failed saves will appear here with a one-tap retry.</p></div>`}</div>`;
-ACT['f-retry']=el=>{S.failed=S.failed.filter(f=>f.id!==el.dataset.id);toast('Retrying. It will leave the queue in a minute or so.');route()};
-ACT['f-drop']=el=>{S.failed=S.failed.filter(f=>f.id!==el.dataset.id);route()};
+ ${S.ui.phone?`<p class="lead" style="margin:6px 0 20px">${ATTN_LEAD}</p>`:`<div class="pagehead"><div class="grow"><h1 class="h1">Needs attention</h1><p class="lead">${ATTN_LEAD}</p></div></div>`}
+ ${S.failed.length?`<div class="panel"><div class="attn-top"><span class="muted grow">${count(S.failed.length,'save')} waiting</span>${S.failed.length>1?`<span class="attn-acts"><button class="btn sm" data-act="f-retry-all">${ico('refresh-cw')}Retry all</button><button class="btn sm ghost" data-act="f-dismiss-all">Dismiss all</button></span>`:''}</div>
+  <div class="attn-list">${S.failed.map(f=>`<div class="attn-row"><div class="grow"><div class="t">${esc(f.title||f.url)}</div><div class="s">${esc(f.url)}</div><div class="s">${esc(f.err)} · tried ${f.tries} times · ${esc(f.at)} · via ${SOURCES[f.src].n}</div></div><div class="attn-acts"><button class="btn sm" data-act="f-retry" data-id="${f.id}">${ico('refresh-cw')}Retry</button><button class="btn sm ghost" data-act="f-drop" data-id="${f.id}">Dismiss</button></div></div>`).join('')}</div></div>`:`<div class="empty"><h3>Nothing needs attention.</h3><p>Saves Harbor cannot read wait here with a one-tap retry. While this page is empty the hazard on the library bar is gone too.</p></div>`}
+ <p class="hint" style="margin-top:16px">A dismissed save leaves this list and the count, and stays in the library. Retrying one later from its item page brings it back here if it fails again.</p></div>`;
+ACT['f-retry']=el=>{S.failed=S.failed.filter(f=>f.id!==el.dataset.id);toast('Retrying. It will leave the queue in a minute or so.');route(true)};
+ACT['f-drop']=el=>{S.failed=S.failed.filter(f=>f.id!==el.dataset.id);toast('Dismissed. It stays in the library.');route(true)};
+ACT['f-retry-all']=()=>{const n=S.failed.length;S.failed=[];toast(`Retrying ${count(n,'save')}.`);route(true)};
+ACT['f-dismiss-all']=()=>{const n=S.failed.length;S.failed=[];toast(`Dismissed ${count(n,'save')}. They stay in the library.`);route(true)};
 
 /* ---- first run ---- */
 V.firstrun=()=>`<div class="page"><div class="firstrun">

@@ -83,7 +83,7 @@ kbd{font:500 11px var(--font);color:var(--dim);background:var(--surf2);border-ra
 .stack{display:grid;gap:16px}
 .rows>*{display:flex;align-items:center;gap:14px;padding:14px 0;border-top:1px solid var(--line)}
 .rows>*:first-child{border-top:0}
-.rows .grow{flex:1;min-width:0}
+.rows .grow,.app .grow{flex:1;min-width:0}
 .rows .t{font-weight:500}
 .rows .s{color:var(--mute);font-size:var(--t-s);margin-top:1px}
 .eyebrow{font-size:var(--t-xs);letter-spacing:.09em;text-transform:uppercase;color:var(--dim);font-weight:500}

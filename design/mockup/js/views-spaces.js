@@ -1,12 +1,78 @@
 /* Spaces list, Space editor (rule builder), tag manager. */
 const spaceItems=sp=>S.items.filter(i=>ruleTest(sp,i));
-function mosaic(sp){const l=spaceItems(sp).filter(i=>i.cv).slice(0,3);return `<div class="mosaic">${[0,1,2].map(k=>`<div>${l[k]?cover(l[k]):''}</div>`).join('')}</div>`}
-const TYPE_LABEL={auto:'Auto',saved:'Saved search',manual:'Hand-picked'};
-V.spaces=()=>`<div class="page">${head('Spaces',{back:'home',label:'Library',right:`<button class="ibtn acc" data-act="go" data-to="space-new" aria-label="New Space">${ico('plus')}</button>`})}
- <div class="pagehead"><div class="grow"><h1 class="h1">Spaces</h1><p class="lead">Ways to browse by theme, never folders. Auto Spaces and saved searches update themselves. Hand-picked ones are lists you curate.</p></div><button class="btn pri" data-act="go" data-to="space-new">${ico('plus')}New Space</button></div>
- ${S.suggestion?`<div class="sugg" style="margin-bottom:26px">${ico('sparkles')}<div style="flex:1"><b>${esc(S.suggestion.name)}?</b> <span class="muted">${esc(S.suggestion.why)} You name it and choose to keep it.</span></div><button class="btn sm" data-act="sugg-open">Review</button><button class="btn sm ghost" data-act="sugg-no">Not now</button></div>`:''}
- <div class="spgrid">${S.spaces.map(s=>`<div class="spcard" data-act="open-space" data-id="${s.id}" role="link" tabindex="0" aria-label="${esc(s.n)}">${mosaic(s)}<div><div class="row"><span class="h3" style="flex:1">${s.id==='later'?ico('clock','ambc')+' ':''}${esc(s.n)}</span><span class="num muted">${s.lib}</span></div><p class="muted" style="font-size:var(--t-s);margin-top:3px">${esc(ruleText(s))}</p><div class="row" style="margin-top:10px"><span class="pill">${TYPE_LABEL[s.t]}</span>${s.imported?'<span class="pill">Raindrop</span>':''}</div></div></div>`).join('')}</div></div>`;
-ACT['open-space']=el=>{S.ui.space=el.dataset.id;S.ui.q='';S.ui.kind='all';location.hash='#home'};
+
+/* The one grouped list: the phone's Spaces screen and the desktop drawer both render this.
+   edit=true only on the screen; the drawer is navigation only. */
+const SPACE_ICONS=['folder','clock','calendar','newspaper','play','book-open','utensils','chef-hat','server','cpu',
+ 'file-text','compass','layers','lightbulb','star','heart','tag','music','film','image','map-pin','shopping-bag',
+ 'message-circle','mic','globe','monitor','sparkles','coffee','palette','gamepad-2'];
+const spIcon=sp=>sp.ic||'folder';
+function spRowHTML(sp,edit){
+  const active=S.ui.space===sp.id;
+  return `<div class="sp-itemwrap"><button class="sp-row" data-act="${edit?'sp-goedit':'space-pick'}" data-id="${sp.id}"${active?' aria-current="true"':''}>
+    <span class="sp-ic">${ico(spIcon(sp))}</span><span class="grow sp-nm">${esc(sp.n)}</span><span class="num sp-ct">${sp.lib}</span></button>
+    ${edit?`<button class="ibtn plain" data-act="sp-menu" data-id="${sp.id}" aria-label="Actions for ${esc(sp.n)}">${ico('ellipsis')}</button>`:''}</div>`;
+}
+function spacesListHTML(edit){
+  const u=S.ui,groups=S.spaceGroups;
+  return `<div class="spgroups">
+    <div class="panel sp-group"><button class="sp-row" data-act="${edit?'':'space-pick'}" data-id=""${!u.space?' aria-current="true"':''}><span class="sp-ic">${ico('layers')}</span><span class="grow sp-nm">Everything</span><span class="num sp-ct">1,284</span></button></div>
+    ${groups.map((g,gi)=>{
+      const spaces=S.spaces.filter(s=>s.g===g.id),open=edit||!u.closed.has(g.id);
+      return `<section class="sp-gwrap">
+        <div class="sp-ghead">
+          ${edit?`<input class="in sp-gin" data-gn="${g.id}" value="${esc(g.n)}" aria-label="Group name" placeholder="Group name">`
+                 :`<button class="sp-gtog" data-act="grp-toggle" data-id="${g.id}" aria-expanded="${open}">${ico(open?'chevron-down':'chevron-right')}${esc(g.n)}</button>`}
+          <span class="sp"></span>
+          ${edit?`<button class="ibtn plain" data-act="grp-up" data-id="${g.id}" aria-label="Move ${esc(g.n)} up" title="Move up"${gi===0?' disabled':''}>${ico('arrow-up')}</button>
+                  <button class="ibtn plain" data-act="grp-down" data-id="${g.id}" aria-label="Move ${esc(g.n)} down" title="Move down"${gi===groups.length-1?' disabled':''}>${ico('arrow-down')}</button>
+                  ${groups.length>1?`<button class="ibtn plain" data-act="grp-del" data-id="${g.id}" aria-label="Delete the ${esc(g.n)} group" title="Delete group">${ico('trash-2')}</button>`:''}`:''}
+          <button class="ibtn plain" data-act="grp-add" data-id="${g.id}" aria-label="New Space in ${esc(g.n)}" title="New Space in ${esc(g.n)}">${ico('plus')}</button>
+        </div>
+        ${open?`<div class="panel sp-group">${spaces.length?spaces.map(s=>spRowHTML(s,edit)).join(''):`<p class="muted sp-empty">No Spaces here yet.</p>`}</div>`:''}
+      </section>`;}).join('')}
+    ${edit?`<button class="btn ghost sp-newgrp" data-act="grp-new">${ico('plus')}New group</button>`:''}
+  </div>`;
+}
+V.spaces=()=>{
+  const u=S.ui,ed=u.spEdit,phone=u.phone;
+  const suggestion=S.suggestion?`<div class="sugg" style="margin-bottom:26px">${ico('sparkles')}<div style="flex:1"><b>${esc(S.suggestion.name)}?</b> <span class="muted">${esc(S.suggestion.why)} You name it and choose to keep it.</span></div><button class="btn sm" data-act="sugg-open">Review</button><button class="btn sm ghost" data-act="sugg-no">Not now</button></div>`:'';
+  const top=phone?`<div class="phead psp"><button class="ibtn" data-act="go" data-to="prefs" aria-label="Settings" title="Settings">${ico('settings')}</button><div class="sp"></div>
+    ${ed?`<button class="btn sm pri" data-act="sp-edit-toggle">Done</button>`:`<button class="ibtn" data-act="sp-edit-toggle" aria-label="Edit the Spaces list" title="Edit the Spaces list">${ico('pencil')}</button>`}
+    <button class="ibtn acc" data-act="go" data-to="space-new" aria-label="New Space" title="New Space">${ico('plus')}</button></div>
+    <h1 class="ptitle">Spaces</h1>`
+   :`${head('Spaces',{back:'home',label:'Library'})}
+    <div class="pagehead"><div class="grow"><h1 class="h1">Spaces</h1><p class="lead">Ways to browse by theme, never folders. Auto Spaces and saved searches update themselves; hand-picked ones are lists you curate. The group names are yours to change.</p></div>
+      <button class="btn ${ed?'pri':''}" data-act="sp-edit-toggle">${ico(ed?'check':'pencil')}${ed?'Done':'Edit list'}</button>
+      <button class="btn pri" data-act="go" data-to="space-new">${ico('plus')}New Space</button></div>`;
+  return `<div class="page${phone?'':' mid'}">
+    ${top}
+    ${suggestion}
+    ${ed?`<p class="hint" style="margin-bottom:16px">Rename a group in place. The arrows reorder it, and deleting a group moves its Spaces to the first group. Tap a Space to edit its icon, group and rule.</p>`:''}
+    ${spacesListHTML(ed)}
+  </div>`;
+};
+ACT['sp-edit-toggle']=()=>{S.ui.spEdit=!S.ui.spEdit;route(true)};
+ACT['space-pick']=el=>{S.ui.space=el.dataset.id||null;S.ui.q='';S.ui.kind='all';S.ui.tag=null;S.ui.source=null;S.ui.date=null;S.ui.side=false;S.ui.sel.clear();if(location.hash==='#home'||location.hash==='')route(true);else location.hash='#home'};
+ACT['sp-goedit']=el=>{ED=null;location.hash='#space-edit-'+el.dataset.id};
+ACT['grp-toggle']=el=>{const id=el.dataset.id;S.ui.closed.has(id)?S.ui.closed.delete(id):S.ui.closed.add(id);route(true)};
+ACT['grp-add']=el=>{S.newInGroup=el.dataset.id;if(location.hash==='#space-new'){ED=null;route(true)}else location.hash='#space-new'};
+ACT['grp-new']=()=>{S.spaceGroups.push({id:'g'+Date.now(),n:'New group'});route(true);setTimeout(()=>{const ins=$$('.sp-gin');ins[ins.length-1]?.select()},40)};
+ACT['grp-up']=el=>{const i=S.spaceGroups.findIndex(g=>g.id===el.dataset.id);if(i>0){const g=S.spaceGroups.splice(i,1)[0];S.spaceGroups.splice(i-1,0,g);route(true)}};
+ACT['grp-down']=el=>{const i=S.spaceGroups.findIndex(g=>g.id===el.dataset.id);if(i>=0&&i<S.spaceGroups.length-1){const g=S.spaceGroups.splice(i,1)[0];S.spaceGroups.splice(i+1,0,g);route(true)}};
+ACT['grp-del']=el=>{const g=S.spaceGroups.find(x=>x.id===el.dataset.id);if(!g||S.spaceGroups.length<2)return;const dest=S.spaceGroups.find(x=>x.id!==g.id);const n=S.spaces.filter(s=>s.g===g.id).length;
+  confirmBox(`Delete the “${g.n}” group?`,`Its ${count(n,'Space')} move to “${dest.n}”. No Space or item is deleted.`,'Delete group',()=>{S.spaces.forEach(s=>{if(s.g===g.id)s.g=dest.id});S.spaceGroups=S.spaceGroups.filter(x=>x.id!==g.id);toast(`Group deleted; Spaces moved to “${dest.n}”`);route(true)})};
+ACT['sp-menu']=el=>{const sp=S.spaces.find(s=>s.id===el.dataset.id);if(!sp)return;
+  const items=[{label:'Edit Space',icon:'pencil',v:'edit'},...S.spaceGroups.map(g=>({label:`Move to ${g.n}`,v:'mv:'+g.id,on:sp.g===g.id})),'-',{label:'Delete Space',icon:'trash-2',v:'del'}];
+  openMenu(el,items,i=>{
+    if(i.v==='edit'){ED=null;location.hash='#space-edit-'+sp.id;return}
+    if(i.v.startsWith('mv:')){const gid=i.v.slice(3);if(sp.g!==gid){sp.g=gid;toast(`Moved “${sp.n}”`);route(true)}return}
+    if(i.v==='del')confirmBox(`Delete “${sp.n}”?`,'The items in it are not deleted. Only the Space goes.','Delete Space',()=>{S.spaces=S.spaces.filter(s=>s.id!==sp.id);if(S.ui.space===sp.id)S.ui.space=null;toast('Space deleted');route(true)});
+  })};
+/* Group names are edited in place on the Spaces screen. */
+document.addEventListener('input',e=>{const id=e.target.dataset?.gn;if(!id)return;const g=S.spaceGroups.find(x=>x.id===id);if(g)g.n=e.target.value});
+document.addEventListener('focusout',e=>{const id=e.target.dataset?.gn;if(!id)return;const g=S.spaceGroups.find(x=>x.id===id);if(!g)return;g.n=g.n.trim().replace(/\s+/g,' ').slice(0,60)||'Untitled group';if(e.target.value!==g.n)e.target.value=g.n});
+document.addEventListener('change',e=>{if(e.target.id==='sp-group'&&ED)ED.g=e.target.value});
 
 /* editor */
 let ED=null;
@@ -14,9 +80,10 @@ const BLANK_RULE=()=>({tags_all:[],tags_any:[],kinds:[],sources:[],within_days:0
 function startEditor(arg){
   if(arg==='new'){
     const pre=S.prefill&&S.suggestion;
-    ED={id:null,n:pre?S.suggestion.name:'',t:pre?'auto':'auto',rule:Object.assign(BLANK_RULE(),pre?JSON.parse(JSON.stringify(S.suggestion.rule)):{}),fromSugg:!!pre};
-  }else{const sp=S.spaces.find(s=>s.id===arg);ED={id:sp.id,n:sp.n,t:sp.t,rule:Object.assign(BLANK_RULE(),JSON.parse(JSON.stringify(sp.rule||{})))}}
-  S.prefill=false;
+    ED={id:null,n:pre?S.suggestion.name:'',t:'auto',rule:Object.assign(BLANK_RULE(),pre?JSON.parse(JSON.stringify(S.suggestion.rule)):{}),fromSugg:!!pre,
+        ic:'folder',g:S.newInGroup||(S.spaceGroups[0]&&S.spaceGroups[0].id)||null};
+  }else{const sp=S.spaces.find(s=>s.id===arg);ED={id:sp.id,n:sp.n,t:sp.t,rule:Object.assign(BLANK_RULE(),JSON.parse(JSON.stringify(sp.rule||{}))),ic:sp.ic||'folder',g:sp.g||(S.spaceGroups[0]&&S.spaceGroups[0].id)||null}}
+  S.prefill=false;S.newInGroup=null;
 }
 const edSpace=()=>({id:ED.id||'tmp',n:ED.n,t:ED.t,rule:ED.rule,ids:[]});
 function tokenField(k,label,ph){
@@ -41,18 +108,28 @@ function editPreview(){
 V['space-edit']=arg=>{
   if(!ED)startEditor(arg);
   const isNew=!ED.id;
+  const count0=ED.id?((S.spaces.find(s=>s.id===ED.id)||{}).lib||0):0;
   return `<div class="page mid">${head(isNew?'New Space':'Edit Space',{back:'spaces',label:'Spaces'})}
   <div class="pagehead"><div class="grow"><h1 class="h1">${isNew?'New Space':'Edit '+esc(ED.n)}</h1>${ED.fromSugg?`<p class="lead">Harbor spotted this pattern. Rename it, adjust the rule, or discard it.</p>`:''}</div></div>
   <div class="stack" style="gap:28px">
    <div class="field"><label for="sp-name">Name</label><input class="in" id="sp-name" placeholder="e.g. Things to try this month" value="${esc(ED.n)}"></div>
+   <div class="row wrap" style="gap:24px;align-items:start">
+    <div class="field" style="flex:1;min-width:220px"><label for="sp-group">Group</label>
+     <select class="in" id="sp-group">${S.spaceGroups.map(g=>`<option value="${g.id}"${ED.g===g.id?' selected':''}>${esc(g.n)}</option>`).join('')}</select>
+     <p class="hint">The heading it sits under on the Spaces list. Rename or add groups in the list's edit mode.</p></div>
+    <div class="field"><label>Icon</label><div class="icpick" role="group" aria-label="Icon">
+     ${SPACE_ICONS.map(n=>`<button type="button" class="icopt" data-act="ed-ic" data-v="${n}" aria-pressed="${ED.ic===n}" aria-label="${n}" title="${n}">${ico(n)}</button>`).join('')}</div></div>
+   </div>
+   <div class="panel" id="ed-rowpreview" style="padding:8px 12px"><div class="sp-itemwrap"><span class="sp-ic">${ico(ED.ic)}</span><span class="grow sp-nm" id="ed-rowname">${esc(ED.n||'Untitled Space')}</span><span class="num sp-ct">${count0}</span></div></div>
    <div class="field"><label>Type</label><div class="seg" role="group" aria-label="Space type" style="width:max-content;max-width:100%"><button data-act="ed-type" data-v="auto" aria-pressed="${ED.t==='auto'}">Auto</button><button data-act="ed-type" data-v="saved" aria-pressed="${ED.t==='saved'}">Saved search</button><button data-act="ed-type" data-v="manual" aria-pressed="${ED.t==='manual'}">Hand-picked</button></div><p class="hint">${{auto:'Follows its rule and grows by itself. Harbor can suggest these, but never creates or renames one without you.',saved:'The same rule engine, kept as a search you named.',manual:'A list you curate. Read later and imported collections are hand-picked.'}[ED.t]}</p></div>
    <div class="field"><label>Rule <span class="dim">(every row must match)</span></label><div id="ed-rules" class="panel" style="padding:8px 22px">${editRules()}</div></div>
    <div class="panel" id="ed-preview">${editPreview()}</div>
    <div class="row wrap">${isNew?'':`<button class="btn danger ghost" data-act="ed-del">${ico('trash-2')}Delete Space</button>`}<span class="sp"></span><button class="btn ghost" data-act="go" data-to="spaces">Cancel</button><button class="btn pri" data-act="ed-save">${isNew?'Create Space':'Save'}</button></div>
   </div></div>`;
 };
+ACT['ed-ic']=el=>{ED.ic=el.dataset.v;route(true)};
 function refreshEd(){$('#ed-rules').innerHTML=editRules();$('#ed-preview').innerHTML=editPreview();lucide?.createIcons({root:app()})}
-document.addEventListener('input',e=>{if(!ED)return;if(e.target.id==='sp-name')ED.n=e.target.value;if(e.target.id==='r-text'){ED.rule.text=e.target.value;$('#ed-preview').innerHTML=editPreview();lucide?.createIcons({root:$('#ed-preview')})}});
+document.addEventListener('input',e=>{if(!ED)return;if(e.target.id==='sp-name'){ED.n=e.target.value;const rn=$('#ed-rowname');if(rn)rn.textContent=ED.n||'Untitled Space'}if(e.target.id==='r-text'){ED.rule.text=e.target.value;$('#ed-preview').innerHTML=editPreview();lucide?.createIcons({root:$('#ed-preview')})}});
 document.addEventListener('keydown',e=>{const k=e.target.dataset?.rk;if(k&&e.key==='Enter'){const t=canon(e.target.value);if(t&&!ED.rule[k].includes(t))ED.rule[k].push(t);refreshEd();setTimeout(()=>$(`[data-rk="${k}"]`)?.focus(),20)}});
 ACT['ed-type']=el=>{ED.t=el.dataset.v;route(true)};
 ACT['r-rm']=el=>{ED.rule[el.dataset.k]=ED.rule[el.dataset.k].filter(t=>t!==el.dataset.t);refreshEd()};
@@ -64,11 +141,11 @@ ACT['ed-save']=()=>{
   const n=ED.n.trim();if(!n){toast('Give the Space a name first.');$('#sp-name').focus();return}
   const rule=ED.t==='manual'?undefined:JSON.parse(JSON.stringify(ED.rule));
   if(rule){if(!rule.within_days)delete rule.within_days;if(!rule.text)delete rule.text;if(!rule.similar_to_item)delete rule.similar_to_item;['tags_all','tags_any','kinds','sources'].forEach(k=>{if(!rule[k].length)delete rule[k]})}
-  if(ED.id){const sp=S.spaces.find(s=>s.id===ED.id);Object.assign(sp,{n,t:ED.t,rule})}
-  else{S.spaces.push({id:'s'+Date.now(),n,t:ED.t,rule,ids:[],lib:0});if(ED.fromSugg)S.suggestion=null}
+  if(ED.id){const sp=S.spaces.find(s=>s.id===ED.id);Object.assign(sp,{n,t:ED.t,rule,ic:ED.ic,g:ED.g})}
+  else{S.spaces.push({id:'s'+Date.now(),n,t:ED.t,rule,ids:[],lib:0,ic:ED.ic,g:ED.g});if(ED.fromSugg)S.suggestion=null}
   const sp=ED.id?S.spaces.find(s=>s.id===ED.id):S.spaces[S.spaces.length-1];
   if(!ED.id)sp.lib=ED.t==='manual'?0:spaceItems(sp).length;
-  ED=null;toast(`Saved “${n}”`);location.hash='#spaces';
+  ED=null;S.ui.spEdit=false;toast(`Saved “${n}”`);location.hash='#spaces';
 };
 ACT['ed-del']=()=>confirmBox('Delete this Space?','The items in it are not deleted. Only the Space goes.','Delete Space',()=>{S.spaces=S.spaces.filter(s=>s.id!==ED.id);if(S.ui.space===ED.id)S.ui.space=null;ED=null;toast('Space deleted');location.hash='#spaces'});
 

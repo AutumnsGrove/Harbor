@@ -688,6 +688,8 @@ CREATE TABLE items (
                                                      -- enrichment writes 'dead' too)
   last_checked_at DATETIME,
   deleted_at      DATETIME,                          -- NULL = live; purged after 30 days
+  attention_dismissed_at DATETIME,                   -- NULL = shows in Needs attention (phase 14); cleared
+                                                     -- by a retry or a new failure
   -- three clocks: when it was made, when it was last saved, when it was last edited
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- original date (import preserves it)
   saved_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- last save; re-save bumps; home sorts on this
@@ -754,6 +756,16 @@ CREATE TABLE spaces (
   name       TEXT NOT NULL,
   kind       TEXT NOT NULL DEFAULT 'auto',
   rule_json  TEXT NOT NULL DEFAULT '{}',   -- see open-questions H3 for the exact vocabulary
+  icon       TEXT NOT NULL DEFAULT '',     -- phase 14: curated icon key; '' falls back to a folder
+  group_id   TEXT REFERENCES space_groups(id) ON DELETE SET NULL, -- phase 14: the shelf's heading
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- Phase 14: the user-named headings on the Spaces list and the desktop drawer. Order is position;
+-- deleting a group moves its Spaces to the first remaining group in the same transaction.
+CREATE TABLE space_groups (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  position   INTEGER NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE space_items (
@@ -867,10 +879,15 @@ model swap detectable and re-embeddable, and the brute-force cache reads whateve
 
 Five surfaces, no folders and no settings maze:
 
-- **Home** — search box (instant, hybrid, filter chips), Smart Space chips, pending cards, then
-  the recent grid (ordered by `saved_at`). **Masonry layout, explicitly** — variable-height cards (covers, screenshots,
-  images, note text), not a uniform grid. Cards show media, kind, title, tags. First run shows a
-  two-path empty state: **Import Raindrop** or **Paste a first link**.
+- **Home** — one bar and the grid. The phone's bar is `‹ Spaces`, the active Space's name, the hazard
+  button (only while there are undismissed failures) and Select, with the floating bottom band
+  (Talk to Harbor · search · plus); the desktop's bar is the sidebar toggle, the wordmark, the centred
+  search pill, the hazard button and Settings, with the bottom band keeping the Talk to Harbor slot
+  left and the save plus right. Pending cards first, then the recent grid (ordered by `saved_at`).
+  **Masonry layout, explicitly** — variable-height cards (covers, screenshots, images, note text), not
+  a uniform grid. Cards show media, kind, title, tags. The search pill carries the instant, hybrid
+  search and its kind/tag/source/date filter chips. First run shows a two-path empty state:
+  **Import Raindrop** or **Paste a first link**.
 - **Multi-select** — long-press or the select button enters a bulk bar: Delete, Tag, Add to Space,
   Refresh. Built for cleaning up an import.
 - **Save composer** — URL, Markdown note, up to 10 images, and a Read later switch; it warns when the link is already saved and will merge. Reachable from Home and from the quick-save page on
@@ -885,20 +902,37 @@ Five surfaces, no folders and no settings maze:
   (an isolated R2 origin, no forms, no JS). Reader text is the default; the raw file is also
   downloadable. The app never renders archived HTML unsandboxed.
 - **Settings** — version, update check/apply (Warbler pattern), import, tag manager (rename,
-  merge, delete), export, and a **Status** page (last poll, queue depth, last backup, mirror lag,
-  disk, last link check).
+  merge, delete), Needs attention, export, and a **Status** page (last poll, queue depth, last backup,
+  mirror lag, disk, last link check).
 
-Smart Spaces appear as a horizontal row of chips below search; `auto` spaces evaluate live from
-their rule, `saved` ones open a query, `manual` ones (Read later, imported collections) open their
-membership. Masonry columns are chosen in Settings per device class: 1–2 on phones (default 2),
-1–6 on tablets and desktops (default 4). Colour/brand/visual search is a later addition, not a v1
-surface.
+**Spaces are a shelf, not a chip cloud.** A Space is `auto` (evaluates live from its rule), `saved`
+(a named query) or `manual` (membership: Read later, imported collections). The Spaces list is a
+second screen on the phone (`‹` from the grid; Settings lives behind the gear on that screen, so the
+phone's grid bar stays one row) and a floating drawer on the desktop (top-left button, closed on every
+load, closed by Escape, a click outside or picking a Space), rendered by one component. Rows are
+grouped under headings the person names in the UI — created, renamed, reordered and deleted in the
+list's edit mode — with per-Space icons picked in the editor from a curated set (inline paths, no
+icon runtime; unknown keys fall back to a folder) and a count at the right. "Everything" is the first
+row. No chips sit above the grid; the AI suggestion banner stays on the Spaces screen. Masonry columns
+are chosen in Settings per device class: 1–2 on phones (default 2), 1–6 on tablets and desktops
+(default 4). Colour/brand/visual search is a later addition, not a v1 surface.
+
+**Failures wait on their own page.** Failed saves are never rendered inline in the feed. **Needs
+attention** lists every undismissed failure — Retry and Dismiss per row, Retry all / Dismiss all — and
+a dismissal persists (`items.attention_dismissed_at`), cleared by a retry or by a new failure of the
+same save. The hazard button in the bar (and a Settings row that shows a count pill only when there is
+one) exists only while something is undismissed; at zero it is gone. The copy says what the save lost
+in the person's words (title, summary, tags), never a stage or a Go error.
+
+**The floating band** holds Talk to Harbor at the left (issue #127 owns its flow; the slot ships
+without a dead button) and the save plus at the right on both widths; on the phone the search pill
+sits between them, and on the desktop the search pill floats centred in the top bar instead.
 
 ### Visual direction (settled 2026-11-03; mockup in `design/mockup/`)
 
 **Dark only**, with one reference: the clickable mockup in [`design/mockup/`](../design/mockup/README.md).
-Three directions were explored (Lantern, Chart Room, Quiet Gallery) and blended: Lantern's top bar,
-Space chips and 4-column masonry; Chart Room's teal-black ground and chart magenta; Quiet Gallery's
+Three directions were explored (Lantern, Chart Room, Quiet Gallery) and blended: Lantern's top bar and
+4-column masonry; Chart Room's teal-black ground and chart magenta; Quiet Gallery's
 single grotesque face, borderless cards and details on hover. Phone follows a native two-column
 pattern with a floating glass bar.
 
@@ -930,8 +964,8 @@ pattern with a floating glass bar.
   its archive; `is_paywalled` shows the same way.
 - **Recently deleted lives in Settings**, with Restore and Delete now.
 - **Keyboard shortcuts** on desktop: `/` search, `n` new save, `g h` home, `j k` move, `x` select, `?` list.
-- **Settings pages:** Tags, Spaces, Import, Recently deleted, Sources and tokens, Status, Export and
-  backup, Shortcuts, Design system.
+- **Settings pages:** Tags, Spaces, Import, Recently deleted, Sources and tokens, Needs attention,
+  Status, Export and backup, Shortcuts, Design system.
 - Tokens: [`design/mockup/css/tokens.css`](../design/mockup/css/tokens.css) is the source of truth.
 
 **PWA:** installable (manifest, icons, full-screen) and an Android `share_target` — which is
@@ -1076,6 +1110,7 @@ is the summary; it does not drift, because the plans reference it and design.md 
 | 10 | Brute-force vector search (hybrid ranking) + related items via Nova's `embed` | "That article about the thing", and what sits next to it | 1 evening |
 | 11 | Archive rendering via Worker → R2, then the scheduled re-archive + link checker | Links keep their contents and stay honest | a weekend |
 | 12 | Export command, `harbor restore` + restore drill, storage/mirror UI | Trustworthy to rely on daily | ongoing |
+| 14 | Quiet chrome: Spaces as a shelf (list screen + floating drawer), user-named groups and per-Space icons, the Needs attention page with a hazard that vanishes at zero, desktop search pill in the top bar | The library opens on items, and the chrome only appears when it has something to say | a weekend |
 
 Deliberately absent: extension, native apps, sharing (a much later, separate share Worker — §10),
 collaboration, and the Polaris MCP tool (deferred; Polaris has no MCP support today).
@@ -1293,6 +1328,26 @@ the first real import. Details, the milestone, and the cut list are in
 - E2E tests are **functional only**. There is no screenshot comparison, pixel-diff or visual
   regression suite; the mockup is reviewed by a human, and Playwright asserts behaviour and
   accessibility instead of appearance.
+
+**Settled in the 2026-12-17 quiet-chrome pass**
+
+- Home opens on the items: the Space chip cloud is gone. Spaces are a list screen on the phone and a floating, closed-by-default sidebar drawer on the
+  desktop (top-left button; Escape, a click outside or a pick closes it; not remembered across
+  reloads); the active Space's name is Home's title, and Settings moves to the gear on the phone's
+  Spaces screen. Spaces gain a **group** (a user-named heading from `space_groups`, ordered by
+  `position`) and an **icon** (a curated key, `''` = folder); names, order, creation and deletion are
+  edited in the UI, deleting a group moves its Spaces to the first remaining group in one transaction
+  and never deletes a Space, and icons are picked in the Space editor. The migration creates one
+  default group ("Spaces") holding every existing Space so the shelf opens populated. Enrichment
+  failures leave the feed for `/needs-attention` (Retry / Dismiss per row, Retry all / Dismiss all;
+  list cap 100 default and 200 max, retry-all cap 200); dismissal persists in
+  `items.attention_dismissed_at` and a retry or a new failure clears it. The hazard button exists only
+  while something is undismissed — zero failures, no button — and Settings carries an always-present
+  row whose count pill appears only when there is one. The bottom band is Talk to Harbor (left,
+  reserved for #127 and never an inactive button) and Save (right); the phone's search pill sits
+  between them, and on the desktop the search pill leaves the bottom band for a centred glass pill in
+  the top bar. Raindrop's structure is the reference; its look is not — the three colour jobs and
+  quiet stroke icons stay Harbor's. Full plan: [`plans/14-quiet-chrome.md`](plans/14-quiet-chrome.md).
 
 **Also settled**
 

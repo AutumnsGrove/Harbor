@@ -57,16 +57,40 @@ const ITEMS=[
  {id:'a4',kind:'article',title:'Why SQLite fits one-person software',url:'localfirst.example/sqlite-one-person',site:'localfirst.example',ago:18,saved:'Oct 16',src:'import',a:['sqlite','local-first','databases'],m:[],sum:'The case for a single-file database when the only user is you.',note:'',cv:{t:'grad',ar:1.3,c:['#31423a','#101a16','#b7e08a']},d:{read:'7 min',words:'1,780',author:'Local First',body:GENERIC_BODY},hl:[]}
 ];
 const PENDING=[{id:'q1',kind:'article',title:'arm64 boards worth buying in 2026',site:'github.com',src:'telegram',age:'12s',lbl:'Saving from Telegram'}];
-const FAILED=[{id:'f1',url:'oldforum.example/thread/221',err:'Timed out after 15 s (page larger than the 5 MB cap)',tries:3,at:'Nov 3, 09:41',src:'import'}];
+const FAILED=[
+ {id:'f1',title:'Notes on running a home server for one person',url:'oldforum.example/thread/221',err:'Timed out after 15 s (page larger than the 5 MB cap)',tries:3,at:'Nov 3, 09:41',src:'import'},
+ {id:'f2',title:'VibeOS — Fully Hallucinated Operating System',url:'vibeblog.example/hallucinated-os',err:'The page returned 403 and had no summary to borrow',tries:3,at:'Nov 3, 09:38',src:'telegram'},
+ {id:'f3',title:'Livia: An Emotion-Aware AR Companion',url:'liviablog.example/emotion-aware',err:'The page kept answering with a bot check',tries:5,at:'Nov 3, 09:22',src:'telegram'},
+ {id:'f4',title:'Making friends at the gym',url:'quietletter.example/gym-friends',err:'The page is gone (404)',tries:3,at:'Nov 2, 22:10',src:'shortcut'},
+ {id:'f5',title:'Price list, spring',url:'shop.example/price-list',err:'No readable text — the page is a single image',tries:3,at:'Nov 2, 18:04',src:'app'},
+ {id:'f6',title:'A recipe from a dead forum',url:'cookboard.example/t/8812',err:'The page never loaded (connection refused)',tries:3,at:'Nov 1, 14:51',src:'import'}
+];
 
-/* Spaces: type auto|saved|manual. rule fields are ANDed; tags_any / kinds / sources are ORed inside. */
+/* Space groups: the names are the person's own (renamed, added, reordered and deleted on the Spaces
+   screen). Order in the array is the order in the list. */
+const SPACE_GROUPS=[
+ {id:'inbox',n:'Inbox'},
+ {id:'content',n:'Content'},
+ {id:'tech',n:'Tech'},
+ {id:'mine',n:'My collections'}
+];
+
+/* Spaces: type auto|saved|manual, ic = icon key, g = group id. rule fields are ANDed; tags_any / kinds /
+   sources are ORed inside. */
 const SPACES=[
- {id:'later',n:'Read later',t:'manual',lib:14,ids:null,desc:'Hand-picked. Not a queue.'},
- {id:'hw',n:'Desk & hardware',t:'auto',lib:63,rule:{tags_any:['hardware','desk']},desc:'Grows by itself.'},
- {id:'lab',n:'Homelab',t:'saved',lib:88,rule:{tags_any:['homelab','tailscale','sqlite']},desc:'A saved search.'},
- {id:'kitchen',n:'Kitchen',t:'auto',lib:129,rule:{tags_any:['baking','noodles','coffee','miso']},desc:'Grows by itself.'},
- {id:'recent',n:'Recent reading',t:'auto',lib:31,rule:{kinds:['article','paper'],within_days:14},desc:'Articles and papers from the last two weeks.'},
- {id:'refs',n:'Design refs',t:'manual',lib:210,ids:['t1','b1','b2','m1','pl1'],desc:'Imported from a Raindrop collection.',imported:true}
+ {id:'later',n:'Read later',t:'manual',lib:14,ids:null,ic:'clock',g:'inbox',desc:'Hand-picked. Not a queue.'},
+ {id:'week',n:'This week',t:'auto',lib:23,rule:{within_days:7},ic:'calendar',g:'inbox',desc:'Everything saved in the last seven days.'},
+ {id:'articles',n:'Articles',t:'saved',lib:412,rule:{kinds:['article','paper']},ic:'newspaper',g:'content',desc:'Written pages and papers.'},
+ {id:'videos',n:'Videos',t:'saved',lib:170,rule:{kinds:['video','podcast']},ic:'play',g:'content',desc:'Videos and podcasts.'},
+ {id:'books',n:'Books',t:'saved',lib:58,rule:{kinds:['book']},ic:'book-open',g:'content',desc:'Books to read and keep.'},
+ {id:'recipes',n:'Recipes',t:'saved',lib:121,rule:{kinds:['recipe']},ic:'utensils',g:'content',desc:'Things to cook.'},
+ {id:'lab',n:'Homelab',t:'saved',lib:88,rule:{tags_any:['homelab','tailscale','sqlite']},ic:'server',g:'tech',desc:'A saved search.'},
+ {id:'hw',n:'Desk & hardware',t:'auto',lib:63,rule:{tags_any:['hardware','desk']},ic:'cpu',g:'tech',desc:'Grows by itself.'},
+ {id:'papers',n:'Papers & ML',t:'saved',lib:34,rule:{tags_any:['ml','papers']},ic:'file-text',g:'tech',desc:'Papers on the reading pile.'},
+ {id:'kitchen',n:'Kitchen',t:'auto',lib:129,rule:{tags_any:['baking','noodles','coffee','miso']},ic:'chef-hat',g:'mine',desc:'Grows by itself.'},
+ {id:'recent',n:'Recent reading',t:'auto',lib:31,rule:{kinds:['article','paper'],within_days:14},ic:'compass',g:'mine',desc:'Articles and papers from the last two weeks.'},
+ {id:'refs',n:'Design refs',t:'manual',lib:210,ids:['t1','b1','b2','m1','pl1'],ic:'layers',g:'mine',desc:'Imported from a Raindrop collection.',imported:true},
+ {id:'try',n:'Things to try',t:'manual',lib:3,ids:['p1','r1','n2'],ic:'lightbulb',g:'mine',desc:'Hand-picked for later.'}
 ];
 const TAG_ALIASES={'sqlite3':'sqlite','SQLite':'sqlite','home-lab':'homelab','local first':'local-first'};
 const SUGGESTION={name:'Raspberry Pi & SBCs',why:'You saved 6 items about single-board computers this month.',rule:{tags_any:['hardware','storage'],within_days:30},count:6};
@@ -83,10 +107,12 @@ const S={
   items:ITEMS.map(x=>({...x,a:[...x.a],m:[...x.m],hl:(x.hl||[]).map(h=>({...h}))})),
   pending:PENDING.map(x=>({...x})),failed:FAILED.map(x=>({...x})),
   spaces:SPACES.map(x=>({...x,rule:x.rule&&{...x.rule}})),
+  spaceGroups:SPACE_GROUPS.map(x=>({...x})),
   deleted:DELETED0.map(x=>({...x})),
   tagAlias:{...TAG_ALIASES},
   suggestion:{...SUGGESTION},
-  ui:{q:'',kind:'all',space:null,tag:null,source:null,date:null,sel:new Set(),selmode:false,phone:false},
+  ui:{q:'',kind:'all',space:null,tag:null,source:null,date:null,sel:new Set(),selmode:false,phone:false,
+      side:false,spEdit:false,closed:new Set()},   // side = desktop drawer; spEdit = Spaces screen edit mode
   update:{state:'idle'},       // idle | checking | available | updating | done
-  imported:false,firstRun:false,dismissAttn:false
+  imported:false,firstRun:false
 };

@@ -30,13 +30,13 @@ Routes are plain hashes so they survive a shared link.
 
 | Route | Screen | Build step it belongs to (design.md §12) |
 |---|---|---|
-| `#home` | Search, Space chips, kind and tag/source/date filters, masonry, pending cards, bulk select | 2, 3, 9 |
+| `#home` | The grid, and one bar: on the phone the top bar carries ‹ Spaces, the active Space's name, the hazard (only while failures wait) and Select, with the bottom band Talk to Harbor · search · plus; on the desktop a heading row, the floating band's Talk to Harbor slot and Save, and the search pill in the top bar. Kind and tag/source/date filters appear only while a query or filter is active. Pending cards, masonry, bulk select | 2, 3, 9, 10, 14 |
 | `#first-run` | Empty library: Import or paste a first link | 5 |
-| `#attention` | Failed saves with retry | 3 |
+| `#attention` | Needs attention: failed saves with Retry and Dismiss per row, Retry all / Dismiss all; dismissing the last one removes the hazard from the bar | 3, 14 |
 | `#item-<id>` | One layout per kind (all 12), editable title/kind/note/tags, related, provenance | 3, 6, 7 |
 | `#reader-<id>` | Reader with select-to-highlight, four colours, annotations, detached highlights | 8 |
 | `#archive-<id>` | Sandboxed archive (iframe `sandbox=""`), screenshot, PDF on demand | 11 |
-| `#spaces`, `#space-new`, `#space-edit-<id>` | Spaces list, AI suggestion, rule editor with live preview | 9 |
+| `#spaces`, `#space-new`, `#space-edit-<id>` | The Spaces list (Everything first, then user-named groups with collapse, reorder and delete; **Edit list** turns names into inputs and rows into editor links), AI suggestion, the Space editor with icon picker, group select and rule editor with live preview. On desktop the top-left button opens the same list as a floating drawer; it is closed on every load. | 9, 14 |
 | `#tags` | Tag manager: rename, merge (leaves aliases), delete | 9 |
 | `#prefs` | Settings hub with the update flow (check, update, health check, rollback note) | 0 |
 | `#doors` | Public-door tokens (Telegram, iOS Shortcut): rotate, revoke; the tailnet-only quick-save/share pages are shown separately with no token | 4 |
@@ -54,6 +54,22 @@ reloads.
 
 - Magenta marks what you can act on. Amber marks what is waiting on you. Teal marks healthy. Nothing
   else is coloured. `data-amber="off"` on `<html>` folds amber into magenta to prove the UI reads without it.
+- **Home is the items.** No Space chips, no failure panel, no suggestion banner above the grid. The
+  active Space's name is Home's title. Space icons are quiet stroke icons (the curated set is the picker
+  in the editor), because the three colour jobs rule above out a wall of coloured glyphs.
+- **Spaces are a list, not a cloud.** A second screen on the phone (the `‹` in the grid's top-left,
+  with Settings behind the gear on that screen) and a floating drawer on the desktop (top-left button,
+  closed on load, closed by Escape, a click outside or picking a Space). Edit mode on the screen renames,
+  reorders and deletes groups (Spaces move, never delete) and creates new ones; the drawer is navigation
+  only. One component renders both.
+- **Failures wait behind a hazard.** The hazard button exists only while there are undismissed failures:
+  zero failures, no button anywhere on the bar. Dismiss is per save (persisted server-side in the app);
+  a retry or a new failure brings it back. Settings always carries the row, with a count pill only when
+  there is one.
+- **The floating band.** Phone: Talk to Harbor (slot) · search · plus. Desktop: search pill floats in the
+  top bar, the plus stays bottom-right and the bottom-left slot is kept for Talk to Harbor. The sparkle
+  button in this mockup opens a placeholder sheet that says its flow is issue #127; no dead button ships
+  in the real app.
 - One face, no borders, details on hover (desktop) or always visible (phone).
 - A save never fails: pending, needs-attention and dead-link states are first-class.
 - Destructive actions are confirmed and undoable; delete moves to Recently deleted.
@@ -64,7 +80,11 @@ reloads.
 ## Porting notes
 
 - `tokens.css` becomes the app's root CSS variables unchanged.
-- `V.<name>` views map to SvelteKit routes (`/`, `/item/[id]`, `/reader/[id]`, `/spaces/[id]`, `/settings/*`).
+- `V.<name>` views map to SvelteKit routes (`/`, `/item/[id]`, `/reader/[id]`, `/spaces`,
+  `/needs-attention`, `/settings/*`). `Space` rows carry `ic` (icon key, fallback `folder`) and `g`
+  (group id); groups are `S.spaceGroups` (id, n) in array order. On the real store that is
+  `spaces.icon`, `spaces.group_id` and a `space_groups` table; failure dismissal is an
+  `items.attention_dismissed_at` column. The drawer's open state is session-only and starts closed.
 - `ruleTest` in `js/ui.js` is the reference for the Space rule vocabulary:
   `{tags_all, tags_any, kinds, sources, within_days, after, before, text, similar_to_item}`, fields
   ANDed, lists ORed. The mockup uses the same field names as `design.md`/H3; its `similar_to_item`
