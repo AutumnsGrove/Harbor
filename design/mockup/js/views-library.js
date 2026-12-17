@@ -124,7 +124,7 @@ function refreshHome(){
   lucide?.createIcons({root:app()});
 }
 /* actions */
-ACT.go=el=>{S.ui.side=false;location.hash='#'+el.dataset.to};
+ACT.go=el=>{S.ui.side=false;const to='#'+el.dataset.to;if(location.hash===to)route(true);else location.hash=to};
 ACT.space=el=>{S.ui.space=el.dataset.id||null;S.ui.sel.clear();refreshHome()};
 ACT.kind=el=>{const k=el.dataset.k;S.ui.kind=(S.ui.kind===k&&k!=='all')?'all':k;refreshHome()};
 ACT.select=()=>{S.ui.selmode=!S.ui.selmode;S.ui.sel.clear();app().classList.toggle('selmode',S.ui.selmode);refreshHome()};
