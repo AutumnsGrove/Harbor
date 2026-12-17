@@ -33,6 +33,18 @@
 	// every Space, ordered by usage by the server.
 	let spaces = $state<Space[]>([]);
 	let activeSpace = $state('');
+	// First-run only when the library itself is empty — an empty Space or a
+	// chip switch must never hide the toolbar and chips behind "Bring
+	// something in".
+	const emptyLibrary = $derived(
+		!loading &&
+			pending.length === 0 &&
+			(total === 0 ||
+				(total === null && !activeSpace && items.length === 0 && next === null && spaces.length === 0))
+	);
+	// Every feed request (reload, chip switch, load more) carries the current
+	// sequence; an older response landing late is dropped, like the item page.
+	let feedSeq = 0;
 
 	// The grid is round-robin, not CSS columns: the top row is the newest saves in
 	// order, reading left to right (#51). --cols in app.css owns the breakpoints;
@@ -70,24 +82,30 @@
 	}
 
 	async function load() {
+		const seq = ++feedSeq;
 		problem = null;
 		try {
 			const [page, status] = await Promise.all([
 				activeSpace ? api.spaces.items(activeSpace, { limit: 30 }) : api.items.list({ limit: 30 }),
 				api.status().catch(() => null)
 			]);
+			if (seq !== feedSeq) return;
 			items = page.items;
 			next = page.next ?? null;
 			if (status) total = status.items_total;
+			// Counts and usage order are live: refresh the chips with the feed.
+			void loadSpaces();
 		} catch (error) {
+			if (seq !== feedSeq) return;
 			problem = message(error);
 		} finally {
-			loading = false;
+			if (seq === feedSeq) loading = false;
 		}
 	}
 
 	async function chooseSpace(id: string) {
 		if (activeSpace === id) return;
+		const seq = ++feedSeq;
 		activeSpace = id;
 		items = [];
 		next = null;
@@ -97,12 +115,14 @@
 			const page = id
 				? await api.spaces.items(id, { limit: 30 })
 				: await api.items.list({ limit: 30 });
+			if (seq !== feedSeq) return;
 			items = page.items;
 			next = page.next ?? null;
 		} catch (error) {
+			if (seq !== feedSeq) return;
 			problem = message(error);
 		} finally {
-			loadingMore = false;
+			if (seq === feedSeq) loadingMore = false;
 		}
 	}
 
@@ -115,17 +135,20 @@
 
 	async function loadMore() {
 		if (!next || loadingMore) return;
+		const seq = feedSeq;
 		loadingMore = true;
 		try {
 			const page = activeSpace
 				? await api.spaces.items(activeSpace, { limit: 30, cursor: next })
 				: await api.items.list({ limit: 30, cursor: next });
+			if (seq !== feedSeq) return;
 			items = [...items, ...page.items];
 			next = page.next;
 		} catch (error) {
+			if (seq !== feedSeq) return;
 			problem = message(error);
 		} finally {
-			loadingMore = false;
+			if (seq === feedSeq) loadingMore = false;
 		}
 	}
 
@@ -248,7 +271,7 @@
 		<p>{problem}</p>
 		<button class="btn" onclick={load}><Icon name="refresh" /> Try again</button>
 	</div>
-{:else if items.length === 0 && pending.length === 0}
+{:else if emptyLibrary}
 	<!-- The first-run screen. Both paths work, so neither carries a status label:
 	     a badge is for exceptional state, and this block only renders when the
 	     library is empty and both are live. -->
@@ -350,6 +373,12 @@
 			<Icon name="alert" size={14} /> New saves are not arriving right now. Anything already in the library
 			is fine.
 		</p>
+	{/if}
+
+	{#if loadingMore && items.length === 0}
+		<p class="hint" role="status">Loading…</p>
+	{:else if items.length === 0 && next === null && activeSpace}
+		<div class="empty"><p>No items in this Space yet.</p></div>
 	{/if}
 
 	<div class="feed" bind:this={feed}>
