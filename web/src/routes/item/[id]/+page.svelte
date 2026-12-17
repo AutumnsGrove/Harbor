@@ -149,7 +149,7 @@
 		} catch (error) {
 			if (seq === loadSeq && item?.id === target) tagProblem = message(error);
 		} finally {
-			tagSaving = false;
+			if (seq === loadSeq) tagSaving = false;
 		}
 	}
 
@@ -198,7 +198,7 @@
 		} catch (error) {
 			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
-			saving = false;
+			if (seq === loadSeq) saving = false;
 		}
 	}
 
@@ -218,7 +218,7 @@
 		} catch (error) {
 			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
-			saving = false;
+			if (seq === loadSeq) saving = false;
 		}
 	}
 
@@ -242,7 +242,7 @@
 		} catch (error) {
 			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
-			saving = false;
+			if (seq === loadSeq) saving = false;
 		}
 	}
 
@@ -264,7 +264,7 @@
 		} catch (error) {
 			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
-			saving = false;
+			if (seq === loadSeq) saving = false;
 		}
 	}
 
