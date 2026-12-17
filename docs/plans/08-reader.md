@@ -1,7 +1,8 @@
 # Phase 8 — Reader and highlights
 
-**Status:** in progress — the anchor and the reader renderer have landed; store, HTTP, the reader
-route and the item page are outstanding · **Design refs:** [§9](../design.md#9-ui-sveltekit-embedded) (Reader, highlights),
+**Status:** in progress — the anchor, the reader renderer, the highlight store and API and the
+re-extraction hook have landed; the reader route and the item page are outstanding · **Design refs:**
+[§9](../design.md#9-ui-sveltekit-embedded) (Reader, highlights),
 [A3](../open-questions.md), [H2](../open-questions.md), [L1/L3](../open-questions.md)
 **Depends on:** phase 3 (extraction) · **Gate:** none · **Est:** a weekend
 
@@ -113,9 +114,11 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
       changed", delete.
 - [ ] Item page: highlights list with quote + note + colour, sorted by position, each linking to the
       reader.
-- [ ] Re-extraction hook: when `text_hash` changes, re-anchor in the enrichment job, set
-      `highlights.detached` on each, and log the counts (`reanchored`, `detached`); the item page
-      counts detached rows with a query, not a cached column.
+- [x] Re-extraction hook: when `text_hash` changes, re-anchor in the enrichment job, set
+      `highlights.detached` on each, and log the counts (`reanchored`, `detached`). The store CRUD
+      (`CreateHighlight`, `Highlight`, `UpdateHighlight`, `DeleteHighlight`, `ReanchorHighlights`,
+      `ResolveHighlights`), the HTTP routes and the `enrich` pass are in. The item page's detached
+      count belongs to the item-page task above and is still to build.
 - [ ] Markdown notes: render `items.note` with a preview toggle through the same sanitiser (phase 2
       shipped a plain textarea); `FuzzMarkdownNote` covers both the note path and the reader.
       (`extract.RenderNote` and `FuzzMarkdownNote` have landed; the item page's preview toggle is
@@ -128,7 +131,8 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
 ## Exit criteria
 
 Automated: anchor table + fuzz + property tests green; renderer XSS assertions green; selection unit
-tests green; `make check` green.
+tests green; `make check` green. (Anchor, renderer, store, HTTP and the re-extraction hook have their
+tests; the selection unit tests arrive with the reader route.)
 
 Demo, on a phone and a desktop:
 
