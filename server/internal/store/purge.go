@@ -39,7 +39,6 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 		}
 		type candidate struct{ sha, path, key string }
 		var candidates []candidate
-		seenSHA := map[string]bool{}
 		for _, item := range items {
 			rows, err := tx.QueryContext(ctx,
 				`SELECT sha256, local_path, r2_key FROM media WHERE item_id = ?`, item.ID)
@@ -52,10 +51,7 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 					rows.Close()
 					return err
 				}
-				if !seenSHA[sha] {
-					seenSHA[sha] = true
-					candidates = append(candidates, candidate{sha: sha, path: path, key: key})
-				}
+				candidates = append(candidates, candidate{sha: sha, path: path, key: key})
 			}
 			err = rows.Err()
 			rows.Close()
@@ -72,35 +68,48 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 			}
 			result.Deleted++
 		}
+		// A local file is addressed by its sha, so it goes when no media row
+		// still carries that hash. An R2 key is not: the same bytes can live
+		// under incoming/<job>/<n> and media/<sha[0:2]>/<sha> (design §11), so
+		// each key is counted on its own.
 		now := Stamp(time.Now().UTC())
+		seenPath := map[string]bool{}
+		seenKey := map[string]bool{}
 		for _, c := range candidates {
-			var n int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM media WHERE sha256 = ?`, c.sha).Scan(&n); err != nil {
-				return err
-			}
-			if n > 0 {
-				continue
-			}
-			if c.path != "" {
-				res, err := tx.ExecContext(ctx,
-					`INSERT INTO cleanup_queue (kind, ref, created_at) VALUES ('local', ?, ?)
-					 ON CONFLICT(kind, ref) DO NOTHING`, c.path, now)
-				if err != nil {
-					return fmt.Errorf("queueing local cleanup %q: %w", c.path, err)
+			if c.path != "" && !seenPath[c.path] {
+				seenPath[c.path] = true
+				var n int
+				if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM media WHERE sha256 = ?`, c.sha).Scan(&n); err != nil {
+					return err
 				}
-				if affected, _ := res.RowsAffected(); affected > 0 {
-					result.Cleanup++
+				if n == 0 {
+					res, err := tx.ExecContext(ctx,
+						`INSERT INTO cleanup_queue (kind, ref, created_at) VALUES ('local', ?, ?)
+						 ON CONFLICT(kind, ref) DO NOTHING`, c.path, now)
+					if err != nil {
+						return fmt.Errorf("queueing local cleanup %q: %w", c.path, err)
+					}
+					if affected, _ := res.RowsAffected(); affected > 0 {
+						result.Cleanup++
+					}
 				}
 			}
-			if c.key != "" {
-				res, err := tx.ExecContext(ctx,
-					`INSERT INTO cleanup_queue (kind, ref, created_at) VALUES ('r2', ?, ?)
-					 ON CONFLICT(kind, ref) DO NOTHING`, c.key, now)
-				if err != nil {
-					return fmt.Errorf("queueing r2 cleanup %q: %w", c.key, err)
+			if c.key != "" && !seenKey[c.key] {
+				seenKey[c.key] = true
+				var n int
+				if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM media WHERE r2_key = ?`, c.key).Scan(&n); err != nil {
+					return err
 				}
-				if affected, _ := res.RowsAffected(); affected > 0 {
-					result.Cleanup++
+				if n == 0 {
+					res, err := tx.ExecContext(ctx,
+						`INSERT INTO cleanup_queue (kind, ref, created_at) VALUES ('r2', ?, ?)
+						 ON CONFLICT(kind, ref) DO NOTHING`, c.key, now)
+					if err != nil {
+						return fmt.Errorf("queueing r2 cleanup %q: %w", c.key, err)
+					}
+					if affected, _ := res.RowsAffected(); affected > 0 {
+						result.Cleanup++
+					}
 				}
 			}
 		}

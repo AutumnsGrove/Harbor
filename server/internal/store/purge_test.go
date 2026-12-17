@@ -118,3 +118,85 @@ func TestExpiredDeletedFindsOnlyOldSoftDeletes(t *testing.T) {
 		t.Errorf("expired = %v, want [old]", ids)
 	}
 }
+
+func TestBulkPurgeCountsR2KeysPerKeyNotPerSha(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	sha := strings.Repeat("e", 64)
+	seed := func(id, key string) {
+		t.Helper()
+		url := "https://example.test/" + id
+		if _, err := s.CreateItem(ctx, ItemInput{ID: id, URL: &url, Title: id, Kind: model.KindArticle}); err != nil {
+			t.Fatalf("CreateItem %s: %v", id, err)
+		}
+		if _, err := s.AddMedia(ctx, model.Media{
+			ItemID: id, Kind: model.MediaImage, SHA256: sha,
+			LocalPath: "ee/" + sha, R2Key: key,
+		}); err != nil {
+			t.Fatalf("AddMedia %s: %v", id, err)
+		}
+	}
+	seed("a", "media/ee/"+sha)
+	seed("b", "incoming/job2/0")
+
+	// Purging a while b still holds the sha: a's own R2 key is queued, the
+	// local file is not (b still references the bytes).
+	if _, err := s.BulkPurge(ctx, []string{"a"}); err != nil {
+		t.Fatalf("BulkPurge a: %v", err)
+	}
+	local, keys, _ := s.PendingCleanup(ctx)
+	if len(local) != 0 {
+		t.Errorf("local queue while sha still referenced = %v, want none", local)
+	}
+	if len(keys) != 1 || keys[0] != "media/ee/"+sha {
+		t.Errorf("r2 queue after purging a = %v, want its own key", keys)
+	}
+	if err := s.ClearCleanup(ctx, "r2", keys); err != nil {
+		t.Fatalf("ClearCleanup: %v", err)
+	}
+
+	// Purging b now queues the local file and b's distinct key.
+	if _, err := s.BulkPurge(ctx, []string{"b"}); err != nil {
+		t.Fatalf("BulkPurge b: %v", err)
+	}
+	local, keys, _ = s.PendingCleanup(ctx)
+	if len(local) != 1 || local[0] != "ee/"+sha {
+		t.Errorf("local queue after last reference = %v, want [ee/%s]", local, sha)
+	}
+	if len(keys) != 1 || keys[0] != "incoming/job2/0" {
+		t.Errorf("r2 queue after purging b = %v, want [incoming/job2/0]", keys)
+	}
+}
+
+func TestBulkPurgeQueuesBothKeysInOneBatch(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	sha := strings.Repeat("f", 64)
+	for i, key := range []string{"incoming/job1/0", "media/ff/" + sha} {
+		id := "x" + string(rune('0'+i))
+		url := "https://example.test/" + id
+		if _, err := s.CreateItem(ctx, ItemInput{ID: id, URL: &url, Title: id, Kind: model.KindArticle}); err != nil {
+			t.Fatalf("CreateItem %s: %v", id, err)
+		}
+		if _, err := s.AddMedia(ctx, model.Media{
+			ItemID: id, Kind: model.MediaImage, SHA256: sha,
+			LocalPath: "ff/" + sha, R2Key: key,
+		}); err != nil {
+			t.Fatalf("AddMedia %s: %v", id, err)
+		}
+	}
+	if _, err := s.BulkPurge(ctx, []string{"x0", "x1"}); err != nil {
+		t.Fatalf("BulkPurge: %v", err)
+	}
+	local, keys, _ := s.PendingCleanup(ctx)
+	if len(local) != 1 {
+		t.Errorf("local queue = %v, want [ff/%s]", local, sha)
+	}
+	got := map[string]bool{}
+	for _, k := range keys {
+		got[k] = true
+	}
+	if !got["incoming/job1/0"] || !got["media/ff/"+sha] || len(keys) != 2 {
+		t.Errorf("r2 queue = %v, want both distinct keys", keys)
+	}
+}
