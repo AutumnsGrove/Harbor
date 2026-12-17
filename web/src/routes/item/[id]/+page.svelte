@@ -13,7 +13,6 @@
 	import Icon from '../../../lib/components/Icon.svelte';
 	import KindPanel from '../../../lib/components/KindPanel.svelte';
 	import SummaryBlock from '../../../lib/components/SummaryBlock.svelte';
-	import TagRow from '../../../lib/components/TagRow.svelte';
 
 	const id = $derived(page.params.id ?? '');
 
@@ -27,6 +26,9 @@
 	let problem = $state<string | null>(null);
 	let notice = $state<string | null>(null);
 	let related = $state<Item[]>([]);
+	let tagDraft = $state('');
+	let tagSaving = $state(false);
+	let tagProblem = $state<string | null>(null);
 	// Every load gets a sequence number; a late response for the previous item
 	// (related cards navigate within this same route) is dropped.
 	let loadSeq = 0;
@@ -112,6 +114,48 @@
 			item = null;
 		} finally {
 			if (seq === loadSeq) loading = false;
+		}
+	}
+
+	function manualTags(): string[] {
+		return (item?.tags ?? []).filter((name) => item?.tagSources?.[name] === 'manual');
+	}
+
+	async function saveManualTags(next: string[]) {
+		if (!item || tagSaving) return;
+		const target = item.id;
+		tagSaving = true;
+		tagProblem = null;
+		try {
+			const answer = await api.items.update(target, { tags: next });
+			if (item?.id !== target) return;
+			item = answer.item;
+		} catch (error) {
+			if (item?.id === target) tagProblem = message(error);
+		} finally {
+			tagSaving = false;
+		}
+	}
+
+	function addTag() {
+		const name = tagDraft.trim();
+		if (!name) return;
+		tagDraft = '';
+		void saveManualTags([...manualTags(), name]);
+	}
+
+	function removeTag(name: string) {
+		void saveManualTags(manualTags().filter((tag) => tag !== name));
+	}
+
+	async function toggleReadLater() {
+		if (!item) return;
+		const target = item.id;
+		try {
+			const answer = await api.items.update(target, { readLater: !(item.readLater ?? false) });
+			if (item?.id === target) item = answer.item;
+		} catch (error) {
+			if (item?.id === target) problem = message(error);
 		}
 	}
 
@@ -314,9 +358,14 @@
 				<i class="dot"></i>
 			{/if}
 			<span>Saved {day(entry.savedAt)}</span>
-			{#if entry.readLater}
-				<span class="pill amb"><Icon name="clock" size={13} /> Read later</span>
-			{/if}
+			<button
+				class="pill amb pillbtn"
+				type="button"
+				aria-pressed={entry.readLater ?? false}
+				onclick={toggleReadLater}
+			>
+				<Icon name="clock" size={13} /> {entry.readLater ? 'Read later' : 'Add to Read later'}
+			</button>
 			{#if entry.state === 'failed'}
 				<span class="pill amb"><Icon name="alert" size={13} /> Not read</span>
 			{:else if entry.walled}
@@ -401,7 +450,22 @@
 		<section class="sec">
 			<div class="eyebrow">Tags</div>
 			{#if entry.tags?.length}
-				<TagRow tags={entry.tags} />
+				<div class="tag-edit">
+					{#each entry.tags as name (name)}
+						<span class="tag-chip" class:ai={entry.tagSources?.[name] === 'ai'}>
+							{name}
+							{#if entry.tagSources?.[name] === 'manual'}
+								<button
+									class="tag-x"
+									type="button"
+									aria-label={`Remove ${name}`}
+									onclick={() => removeTag(name)}
+									disabled={tagSaving}>×</button
+								>
+							{/if}
+						</span>
+					{/each}
+				</div>
 			{:else}
 				<p class="hint">
 					{entry.state === 'failed'
@@ -411,6 +475,17 @@
 							: 'No tags yet. They arrive with the summary.'}
 				</p>
 			{/if}
+			<form class="tag-add" onsubmit={(event) => (event.preventDefault(), addTag())}>
+				<input
+					class="input sm"
+					bind:value={tagDraft}
+					placeholder="Add a tag…"
+					aria-label="Add a tag"
+					autocomplete="off"
+				/>
+				<button class="btn sm" type="submit" disabled={tagSaving || !tagDraft.trim()}>Add</button>
+			</form>
+			{#if tagProblem}<p class="hint" role="alert">{tagProblem}</p>{/if}
 		</section>
 
 		{#if related.length > 0}

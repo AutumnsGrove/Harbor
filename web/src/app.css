@@ -2526,3 +2526,43 @@ p.ambc {
 	color: var(--dim);
 	font-variant-numeric: tabular-nums;
 }
+
+/* manual tag editing on the item page (phase 9) */
+.tag-edit {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 10px;
+}
+.tag-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 10px;
+	border-radius: var(--pill);
+	font-size: var(--t-s);
+	color: var(--ink);
+	background: var(--surf2);
+}
+.tag-chip.ai {
+	color: var(--mute);
+}
+.tag-x {
+	all: unset;
+	cursor: pointer;
+	color: var(--mute);
+	padding: 0 2px;
+}
+.tag-x:hover {
+	color: var(--ink);
+}
+.tag-add {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+.pillbtn {
+	cursor: pointer;
+	font: inherit;
+	border: 0;
+}
