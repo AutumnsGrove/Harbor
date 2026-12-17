@@ -107,7 +107,7 @@ web/src/routes/+page.svelte         chips + instant results + masonry + pending
       final weights and the reasoning in design.md §8.
 - [x] A `make bench-search` target that builds a synthetic 10k DB, so the number is reproducible on the
       potato and not just on the Mac.
-- [x] Update design.md §8 with the measured numbers and the final weights; resolve the "still open"
+- [ ] Update design.md §8 with the final weights (the measured numbers are there); resolve the "still open"
       item in §13.
 
 ## Exit criteria
