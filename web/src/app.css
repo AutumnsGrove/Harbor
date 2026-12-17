@@ -2958,6 +2958,188 @@ button.hl-row:focus-visible {
 .hl-detached .eyebrow::after {
 	content: '';
 	flex: 1;
+/* ── quiet chrome (plans/14-quiet-chrome.md) ─────────────────────────────────── */
+
+.top .sp {
+	flex: 1;
+}
+
+.ibtn.plain {
+	background: none;
+}
+
+.ibtn.sm {
+	width: 30px;
+	height: 30px;
+}
+
+.ibtn.sm svg {
+	width: 15px;
+	height: 15px;
+}
+
+.ibtn[disabled] {
+	opacity: 0.3;
+	pointer-events: none;
+}
+
+/* the hazard: only rendered while undismissed failures exist */
+.ibtn.hz {
+	position: relative;
+	color: var(--amb);
+	background: var(--amb-soft);
+	display: grid;
+	place-items: center;
+}
+
+.ibtn.hz:hover {
+	background: color-mix(in srgb, var(--amb) 18%, transparent);
+	color: var(--amb);
+}
+
+.hz-count {
+	position: absolute;
+	right: -3px;
+	top: -3px;
+	min-width: 17px;
+	height: 17px;
+	padding: 0 4px;
+	border-radius: 9px;
+	background: var(--amb);
+	color: var(--amb-ink);
+	font-size: 10.5px;
+	font-weight: 600;
+	line-height: 17px;
+	text-align: center;
+	box-shadow: 0 0 0 2px var(--bg);
+}
+
+/* the desktop drawer: closed on load, floating over the grid */
+.drawer {
+	position: fixed;
+	top: 76px;
+	left: max(18px, calc((100cqi - 1280px) / 2 + 18px));
+	z-index: 40;
+	width: 312px;
+	max-height: min(640px, calc(100dvh - 120px));
+	overflow: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 10px 12px;
+	border-radius: var(--r-xl);
+	background: color-mix(in srgb, #0d191c 94%, transparent);
+	box-shadow:
+		0 30px 80px -20px rgba(0, 0, 0, 0.92),
+		inset 0 0 0 1px rgba(232, 236, 230, 0.05);
+	animation: rise 0.18s var(--ease);
+}
+
+.drawer-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 2px 4px 2px 8px;
+}
+
+.drawer-head .eyebrow {
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+	font-size: var(--t-xs);
+	color: var(--dim);
+}
+
+.drawer-head .ibtn {
+	width: 28px;
+	height: 28px;
+}
+
+.drawer-foot {
+	display: inline-block;
+	padding: 8px 10px 2px;
+	font-size: var(--t-s);
+	color: var(--mute);
+}
+
+.drawer-foot:hover {
+	color: var(--ink);
+}
+
+/* the one grouped Spaces list: the screen on the phone, the drawer on desktop */
+.shelf {
+	display: grid;
+	gap: 14px;
+	max-width: 720px;
+}
+
+.shelf-sec {
+	display: grid;
+	gap: 4px;
+}
+
+.shelf-group {
+	padding: 4px 8px;
+	border-radius: var(--r-l);
+}
+
+.shelf-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 2px 0;
+}
+
+.shelf-gtoggle {
+	all: unset;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+	border-radius: 8px;
+	color: var(--mute);
+	font-size: var(--t-s);
+	font-weight: 500;
+}
+
+.shelf-gtoggle:hover {
+	color: var(--ink);
+}
+
+.shelf-gtoggle.static {
+	cursor: default;
+}
+
+.shelf-gtoggle:focus-visible {
+	outline: 2px solid var(--acc);
+}
+
+.shelf-gname {
+	height: 32px;
+	max-width: 220px;
+	padding: 0 10px;
+	font-size: var(--t-s);
+	background: var(--surf2);
+}
+
+.shelf-head .ibtn {
+	width: 30px;
+	height: 30px;
+}
+
+.srow {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	position: relative;
+}
+
+.srow + .srow::before {
+	content: '';
+	position: absolute;
+	left: 52px;
+	right: 8px;
+	top: 0;
 	height: 1px;
 	background: var(--line);
 }
@@ -3012,6 +3194,382 @@ button.hl-row:focus-visible {
 	}
 	.reading {
 		font-size: 17px;
+.srow-main {
+	all: unset;
+	box-sizing: border-box;
+	cursor: pointer;
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 8px;
+	border-radius: 12px;
+}
+
+.srow-main:hover {
+	background: var(--surf3);
+}
+
+.srow-main:focus-visible {
+	outline: 2px solid var(--acc);
+	outline-offset: -2px;
+}
+
+.srow-main[aria-current='true'] .srow-name {
+	color: var(--acc);
+}
+
+.srow-ic {
+	width: 28px;
+	height: 28px;
+	flex: none;
+	display: grid;
+	place-items: center;
+	border-radius: 8px;
+	background: rgba(232, 236, 230, 0.05);
+	color: var(--mute);
+}
+
+.srow-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--t-l);
+	font-weight: 500;
+}
+
+.srow-count {
+	color: var(--dim);
+	font-size: var(--t-m);
+}
+
+.srow-move {
+	all: unset;
+	box-sizing: border-box;
+	cursor: pointer;
+	width: 84px;
+	height: 30px;
+	padding: 0 8px;
+	border-radius: 8px;
+	background: var(--surf3);
+	color: var(--mute);
+	font-size: var(--t-xs);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.shelf-empty {
+	padding: 10px 8px;
+	font-size: var(--t-s);
+}
+
+.shelf-problem {
+	color: var(--acc);
+	padding: 4px 8px;
+}
+
+.shelf-newgroup {
+	width: max-content;
+}
+
+.drawer .shelf {
+	max-width: none;
+	gap: 10px;
+}
+
+.drawer .shelf-group {
+	background: rgba(232, 236, 230, 0.035);
+}
+
+.drawer .shelf-gtoggle {
+	font-size: var(--t-xs);
+	letter-spacing: 0.07em;
+	text-transform: uppercase;
+	color: var(--dim);
+}
+
+.drawer .srow-main {
+	padding: 8px;
+	gap: 10px;
+}
+
+.drawer .srow-ic {
+	width: 26px;
+	height: 26px;
+}
+
+.drawer .srow-name {
+	font-size: var(--t-m);
+}
+
+.drawer .srow-count {
+	font-size: var(--t-s);
+}
+
+/* Home's heading row on wide screens; the homebar is the phone's own bar */
+.homebar {
+	display: none;
+}
+
+.homerow {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 20px;
+}
+
+.homerow .grow {
+	flex: 1;
+	min-width: 0;
+}
+
+.homettl {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	font: 650 var(--t-2xl) / 1.1 var(--font);
+	letter-spacing: -0.025em;
+}
+
+.homettl-ic {
+	width: 34px;
+	height: 34px;
+	display: grid;
+	place-items: center;
+	border-radius: 10px;
+	background: rgba(232, 236, 230, 0.05);
+	color: var(--mute);
+}
+
+.homect {
+	margin-top: 6px;
+	font-size: var(--t-s);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+
+.rulelink {
+	color: var(--acc);
+	font-weight: 500;
+}
+
+.rulelink:hover {
+	text-decoration: underline;
+}
+
+/* the Spaces screen */
+.spaces-screen {
+	display: grid;
+	gap: 16px;
+	max-width: 1040px;
+	margin: 0 auto;
+}
+
+.spaces-phonehead {
+	display: none;
+}
+
+.spaces-title {
+	display: none;
+}
+
+.spaces-headrow {
+	display: flex;
+	align-items: flex-end;
+	gap: 18px;
+	flex-wrap: wrap;
+}
+
+.spaces-headrow > div:first-child {
+	flex: 1;
+	min-width: 240px;
+}
+
+.spaces-headrow .lead {
+	margin-top: 8px;
+}
+
+.crumb-back {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--mute);
+	font-size: var(--t-s);
+	margin-bottom: 12px;
+}
+
+.crumb-back:hover {
+	color: var(--ink);
+}
+
+/* Needs attention */
+.attention-page {
+	max-width: 860px;
+	margin: 0 auto;
+	display: grid;
+	gap: 14px;
+}
+
+.attention-page .lead {
+	margin-bottom: 6px;
+}
+
+.attn-panel {
+	display: grid;
+	gap: 0;
+}
+
+.attn-top {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	margin-bottom: 6px;
+}
+
+.attn-acts {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-left: auto;
+}
+
+.attn-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 16px;
+	padding: 14px 0;
+	border-top: 1px solid var(--line);
+}
+
+.attn-row:first-of-type {
+	border-top: 0;
+}
+
+.attn-row .grow {
+	flex: 1;
+	min-width: 0;
+}
+
+.attn-title {
+	font-weight: 550;
+}
+
+.attn-title:hover {
+	color: var(--acc);
+}
+
+.attn-sub {
+	color: var(--mute);
+	font-size: var(--t-s);
+	margin-top: 2px;
+	overflow-wrap: anywhere;
+}
+
+.attn-row .attn-acts {
+	flex: none;
+}
+
+.attention-notice {
+	color: var(--mute);
+}
+
+.attention-hint {
+	margin-top: 6px;
+}
+
+/* the search pill leaves the bottom band for the top bar on wide screens */
+@container app (min-width: 721px) {
+	.search-dock {
+		top: 12px;
+		bottom: auto;
+		left: 50%;
+		right: auto;
+		transform: translateX(-50%);
+		width: min(560px, 42cqi);
+		max-width: 560px;
+		flex-direction: column-reverse;
+		z-index: 25;
+	}
+}
+
+@container app (max-width: 720px) {
+	.app.ownbar .top {
+		display: none;
+	}
+
+	.top {
+		padding: 14px 16px 8px;
+	}
+
+	.shelf-toggle {
+		display: none;
+	}
+
+	.drawer {
+		display: none;
+	}
+
+	.homerow {
+		display: none;
+	}
+
+	.homebar {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 12px 0 8px;
+	}
+
+	.homebar-title {
+		flex: 1;
+		min-width: 0;
+		text-align: center;
+		font: 600 17px / 1.2 var(--font);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.spaces-phonehead {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.spaces-title {
+		display: block;
+		font: 650 34px / 1.05 var(--font);
+		letter-spacing: -0.015em;
+	}
+
+	.spaces-headrow {
+		display: none;
+	}
+
+	.attention-page {
+		max-width: none;
+	}
+
+	.attn-row {
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+
+	.attn-row .attn-acts {
+		width: 100%;
+		margin-left: 0;
+	}
+
+	.pendinglbl {
+		left: 7px;
+		bottom: 7px;
 	}
 }
 

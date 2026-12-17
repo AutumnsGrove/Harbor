@@ -5,8 +5,11 @@
 	import { onMount } from 'svelte';
 
 	import { api, isApiError, type Item, type PendingJob, type Space } from '#lib/api';
+	import { refreshAttention } from '#lib/attention.svelte';
 	import { splitColumns } from '#lib/feed';
+	import { shelf } from '#lib/shelf.svelte';
 
+	import AttentionButton from '../lib/components/AttentionButton.svelte';
 	import Card from '../lib/components/Card.svelte';
 	import Composer from '../lib/components/Composer.svelte';
 	import CoverArt from '../lib/components/CoverArt.svelte';
@@ -21,19 +24,14 @@
 	let composing = $state(false);
 	let toast = $state<string | null>(null);
 	let pending = $state<PendingJob[]>([]);
-	let pendingGone = $state(false);
 	let lastPending = new Set<string>();
-	let failed = $state<Item[]>([]);
-	let attentionDismissed = $state(false);
-	let retrying = $state<string | null>(null);
-	// The whole library's count from /api/status, not just the loaded page: the
-	// toolbar says how many saves there are, which is a different question from
-	// how many are on screen.
+	// The whole library's count from /api/status, not just the loaded page.
 	let total = $state<number | null>(null);
-	// Space chips are the library's primary navigation (phase 9/10): All plus
-	// every Space, ordered by usage by the server.
+	// The shelf's Spaces (plans/14-quiet-chrome.md): the active Space comes from the
+	// shared shelf store so the sidebar drawer and the Spaces screen can set it.
 	let spaces = $state<Space[]>([]);
-	let activeSpace = $state('');
+	const activeSpace = $derived(shelf.space);
+	const activeSpaceInfo = $derived(spaces.find((space) => space.id === activeSpace) ?? null);
 	const manualSpaces = $derived(spaces.filter((space) => space.kind === 'manual'));
 	let selecting = $state(false);
 	let selected = $state<Set<string>>(new Set());
@@ -118,10 +116,8 @@
 		}
 	}
 
-	async function chooseSpace(id: string) {
-		if (activeSpace === id) return;
+	async function switchSpace(id: string) {
 		const seq = ++feedSeq;
-		activeSpace = id;
 		items = [];
 		next = null;
 		problem = null;
@@ -140,6 +136,20 @@
 			if (seq === feedSeq) loadingMore = false;
 		}
 	}
+
+	// Picking a Space anywhere (the drawer, the Spaces screen) updates the shelf
+	// store; Home fetches the new feed when the id changes.
+	let lastSpace: string | null = null;
+	$effect(() => {
+		const id = shelf.space;
+		if (lastSpace === null) {
+			lastSpace = id;
+			return;
+		}
+		if (lastSpace === id) return;
+		lastSpace = id;
+		void switchSpace(id);
+	});
 
 	function toggleSelecting() {
 		selecting = !selecting;
@@ -233,31 +243,8 @@
 	}
 
 	async function loadAttention() {
-		try {
-			const answer = await api.attention.list();
-			failed = answer.items;
-			// The row says what the person can do; the Go error is a diagnostic, so it
-			// goes to the console rather than onto the canvas (#107).
-			for (const entry of answer.items) {
-				if (entry.lastError) console.warn(`harbor: ${entry.id} needs another read: ${entry.lastError}`);
-			}
-		} catch {
-			// The library itself is fine; the strip is an optional warning.
-		}
-	}
-
-	async function retry(item: Item) {
-		retrying = item.id;
-		try {
-			await api.items.retry(item.id);
-			failed = failed.filter((entry) => entry.id !== item.id);
-			say('Retrying. It will leave the queue in a minute.');
-			void loadPending();
-		} catch (error) {
-			problem = message(error);
-		} finally {
-			retrying = null;
-		}
+		// The hazard button carries the count now; a failed read leaves it hidden.
+		await refreshAttention();
 	}
 
 	function saved(item: Item, merged: boolean) {
@@ -276,13 +263,11 @@
 			const ids = new Set(answer.jobs.map((job) => job.id));
 			const finished = [...lastPending].some((id) => !ids.has(id));
 			pending = answer.jobs;
-			pendingGone = false;
 			lastPending = ids;
 			if (finished) await load();
 		} catch {
-			// That new saves are not arriving is the human fact; which component is down
-			// is not, and nobody at this screen can act on the name.
-			pendingGone = true;
+			// That new saves are not arriving is the human fact; the Needs attention
+			// page carries that note now, so the feed stays quiet.
 		}
 	}
 
@@ -399,41 +384,51 @@
 		</section>
 	</div>
 {:else}
-	<div class="toolbar">
-		<h1 class="h2">Library</h1>
-		<button class="btn sm ghost" type="button" onclick={toggleSelecting} aria-pressed={selecting}>
+	<!-- Phone bar (plans/14-quiet-chrome.md): Spaces, the active Space's name, the
+	     hazard when it exists, and Select. The desktop heading row below carries
+	     the same title and Select next to the grid. -->
+	<header class="homebar">
+		<a class="ibtn" href="/spaces" aria-label="Spaces" title="Spaces">
+			<Icon name="arrow-left" size={18} />
+		</a>
+		<h1 class="homebar-title">{activeSpace ? (activeSpaceInfo?.name ?? 'Space') : 'Everything'}</h1>
+		<AttentionButton />
+		<button
+			class="ibtn"
+			type="button"
+			aria-label={selecting ? 'Done selecting' : 'Select items'}
+			aria-pressed={selecting}
+			onclick={toggleSelecting}
+		>
+			<Icon name={selecting ? 'check' : 'circle-check'} size={18} />
+		</button>
+	</header>
+
+	<div class="homerow">
+		<div class="grow">
+			<h1 class="homettl">
+				<span class="homettl-ic">
+					<Icon name={activeSpace ? (activeSpaceInfo?.icon || 'folder') : 'layers'} size={20} />
+				</span>
+				{activeSpace ? (activeSpaceInfo?.name ?? 'Space') : 'Everything'}
+			</h1>
+			<p class="homect muted">
+				<span class="num">
+					{activeSpaceInfo
+						? activeSpaceInfo.count.toLocaleString()
+						: (total ?? items.length).toLocaleString()}
+				</span>
+				item{activeSpaceInfo ? (activeSpaceInfo.count === 1 ? '' : 's') : (total ?? items.length) === 1 ? '' : 's'}
+				{#if activeSpaceInfo && activeSpaceInfo.kind !== 'manual'}
+					· {activeSpaceInfo.kind === 'auto' ? 'Auto Space' : 'Saved search'} ·
+					<a class="rulelink" href={`/settings/spaces?edit=${encodeURIComponent(activeSpaceInfo.id)}`}>Edit rule</a>
+				{/if}
+			</p>
+		</div>
+		<button class="btn sm ghost" class:pri={selecting} type="button" aria-pressed={selecting} onclick={toggleSelecting}>
 			{selecting ? 'Done' : 'Select'}
 		</button>
-		<span class="dim num">
-			{#if total !== null}
-				{total.toLocaleString()} item{total === 1 ? '' : 's'}
-			{:else}
-				{items.length}{next ? '+' : ''} item{items.length === 1 ? '' : 's'}
-			{/if}
-		</span>
 	</div>
-
-	<nav class="space-chips" aria-label="Spaces">
-		<button
-			class="search-chip"
-			class:on={activeSpace === ''}
-			type="button"
-			aria-pressed={activeSpace === ''}
-			onclick={() => chooseSpace('')}>All</button
-		>
-		{#each spaces as space (space.id)}
-			<button
-				class="search-chip"
-				class:on={activeSpace === space.id}
-				type="button"
-				aria-pressed={activeSpace === space.id}
-				onclick={() => chooseSpace(space.id)}
-			>
-				{space.name} <span class="chip-count">{space.count}</span>
-			</button>
-		{/each}
-		<a class="search-chip clear" href="/settings/spaces">Manage</a>
-	</nav>
 
 	{#if problem}
 		<div class="callout amb banner" role="status">
@@ -441,38 +436,6 @@
 			<span>{problem}</span>
 			<button class="btn sm ghost" onclick={load}>Retry</button>
 		</div>
-	{/if}
-
-	{#if failed.length > 0 && !attentionDismissed}
-		<div class="attention" role="status">
-			<div class="attention-head">
-				<Icon name="alert" size={15} />
-				<strong
-					>{failed.length} save{failed.length === 1 ? '' : 's'} still need{failed.length === 1
-						? 's'
-						: ''} reading.</strong
-				>
-				<span class="dim">The saves are safe; only the title, summary and tags are missing.</span>
-				<button class="btn sm ghost" onclick={() => (attentionDismissed = true)}>
-					Not now
-				</button>
-			</div>
-			{#each failed.slice(0, 3) as entry (entry.id)}
-				<div class="attention-row">
-					<span class="grow">{entry.title || entry.url || 'Untitled note'}</span>
-					<button class="btn sm" onclick={() => retry(entry)} disabled={retrying === entry.id}>
-						{retrying === entry.id ? 'Retrying…' : 'Retry'}
-					</button>
-				</div>
-			{/each}
-		</div>
-	{/if}
-
-	{#if pendingGone}
-		<p class="pending-note" role="status">
-			<Icon name="alert" size={14} /> New saves are not arriving right now. Anything already in the library
-			is fine.
-		</p>
 	{/if}
 
 	{#if loadingMore && items.length === 0}

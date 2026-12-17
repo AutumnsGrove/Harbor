@@ -1,12 +1,37 @@
 <script lang="ts">
 	// Settings → Spaces: list, create, edit and delete rule-driven Spaces. The
-	// live count comes from POST /api/spaces/preview, the real evaluator.
+	// live count comes from POST /api/spaces/preview, the real evaluator. Phase 14
+	// adds the shelf's group and the curated icon key to the editor.
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 
-	import { api, type SearchSpaceRule, type Space, type SpaceKind, type SpaceSuggestion } from '#lib/api';
+	import {
+		api,
+		type SearchSpaceRule,
+		type Space,
+		type SpaceGroup,
+		type SpaceKind,
+		type SpaceSuggestion
+	} from '#lib/api';
 	import Icon from '../../../lib/components/Icon.svelte';
 
+	// The curated Space icon set (plans/14-quiet-chrome.md). Unknown stored keys
+	// are accepted by the server and fall back to the folder here.
+	const SPACE_ICONS = [
+		'folder', 'clock', 'calendar', 'newspaper', 'play', 'book-open', 'utensils', 'chef-hat',
+		'server', 'cpu', 'file-text', 'compass', 'layers', 'lightbulb', 'star', 'heart', 'tag',
+		'music', 'film', 'image', 'map-pin', 'shopping-bag', 'message-circle', 'mic', 'globe',
+		'monitor', 'sparkles', 'coffee', 'palette', 'gamepad-2'
+	];
+	const KNOWN_ICONS = new Set(SPACE_ICONS);
+
 	let spaces = $state<Space[]>([]);
+	let groups = $state<SpaceGroup[]>([]);
+	let newIcon = $state('folder');
+	let newGroupId = $state('');
+	let editIcon = $state('folder');
+	let editGroupId = $state('');
+
 	let problem = $state<string | null>(null);
 	const sampleRule = '{\n  "kinds": ["article", "paper"],\n  "within_days": 90\n}';
 	let newName = $state('');
@@ -36,7 +61,9 @@
 
 	async function reload() {
 		try {
-			spaces = (await api.spaces.list()).spaces;
+			const answer = await api.spaces.list();
+			spaces = answer.spaces;
+			groups = answer.groups;
 		} catch (error) {
 			fail(error);
 		}
@@ -107,9 +134,17 @@
 		busy = true;
 		problem = null;
 		try {
-			await api.spaces.create({ name: newName.trim(), kind: newKind, rule: rule ?? {} });
+			await api.spaces.create({
+				name: newName.trim(),
+				kind: newKind,
+				rule: rule ?? {},
+				icon: newIcon,
+				groupId: newGroupId || null
+			});
 			newName = '';
 			newRule = sampleRule;
+			newIcon = 'folder';
+			newGroupId = '';
 			preview = null;
 			await reload();
 		} catch (error) {
@@ -124,6 +159,8 @@
 		editName = space.name;
 		editRule = JSON.stringify(space.rule, null, 2);
 		editPreview = null;
+		editIcon = KNOWN_ICONS.has(space.icon ?? '') ? (space.icon as string) : space.icon || 'folder';
+		editGroupId = space.groupId ?? '';
 	}
 
 	async function saveEdit(space: Space) {
@@ -135,7 +172,12 @@
 		busy = true;
 		problem = null;
 		try {
-			await api.spaces.update(space.id, { name: editName.trim(), rule });
+			await api.spaces.update(space.id, {
+				name: editName.trim(),
+				rule,
+				icon: editIcon,
+				groupId: editGroupId || null
+			});
 			editing = null;
 			await reload();
 		} catch (error) {
@@ -173,7 +215,17 @@
 	}
 
 	onMount(() => {
-		void reload();
+		void reload().then(() => {
+			const requestedGroup = page.url.searchParams.get('group');
+			if (requestedGroup && groups.some((group) => group.id === requestedGroup)) {
+				newGroupId = requestedGroup;
+			}
+			const requestedEdit = page.url.searchParams.get('edit');
+			if (requestedEdit) {
+				const space = spaces.find((entry) => entry.id === requestedEdit);
+				if (space && !space.slug) startEdit(space);
+			}
+		});
 		void loadSuggestions();
 	});
 </script>
@@ -207,6 +259,35 @@
 				<option value="manual">Manual — hand-curated</option>
 			</select>
 		</label>
+		<div class="editrow">
+			<label class="field">
+				<span>Group</span>
+				<select class="input" bind:value={newGroupId} aria-label="Group">
+					<option value="">Ungrouped</option>
+					{#each groups as group (group.id)}
+						<option value={group.id}>{group.name}</option>
+					{/each}
+				</select>
+				<span class="hint">The heading it sits under on the Spaces list and the sidebar.</span>
+			</label>
+			<div class="field">
+				<span>Icon</span>
+				<div class="icon-pick" role="group" aria-label="Icon">
+					{#each SPACE_ICONS as icon (icon)}
+						<button
+							type="button"
+							class="icon-opt"
+							aria-pressed={newIcon === icon}
+							aria-label={icon}
+							title={icon}
+							onclick={() => (newIcon = icon)}
+						>
+							<Icon name={icon} size={17} />
+						</button>
+					{/each}
+				</div>
+			</div>
+		</div>
 		{#if newKind !== 'manual'}
 			<label class="field">
 				<span>Rule (JSON)</span>
@@ -271,6 +352,34 @@
 						<span>Name</span>
 						<input class="input" bind:value={editName} />
 					</label>
+					<div class="editrow">
+						<label class="field">
+							<span>Group</span>
+							<select class="input" bind:value={editGroupId} aria-label="Group">
+								<option value="">Ungrouped</option>
+								{#each groups as group (group.id)}
+									<option value={group.id}>{group.name}</option>
+								{/each}
+							</select>
+						</label>
+						<div class="field">
+							<span>Icon</span>
+							<div class="icon-pick" role="group" aria-label="Icon">
+								{#each SPACE_ICONS as icon (icon)}
+									<button
+										type="button"
+										class="icon-opt"
+										aria-pressed={editIcon === icon}
+										aria-label={icon}
+										title={icon}
+										onclick={() => (editIcon = icon)}
+									>
+										<Icon name={icon} size={17} />
+									</button>
+								{/each}
+							</div>
+						</div>
+					</div>
 					{#if space.kind !== 'manual'}
 						<label class="field">
 							<span>Rule (JSON)</span>

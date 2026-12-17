@@ -20,6 +20,7 @@
 		type ColumnKind,
 		type ColumnPrefs
 	} from '#lib/columns';
+	import { attention, refreshAttention } from '#lib/attention.svelte';
 	import { dailySeries } from '#lib/sparkline';
 
 	import Icon from '../../lib/components/Icon.svelte';
@@ -229,6 +230,7 @@
 	onMount(() => {
 		void load();
 		void loadUsage();
+		void refreshAttention();
 
 		// The feed picks --cols-mobile with @container app (max-width: 720px), which
 		// measures .app's content box rather than the viewport. Observe that same
@@ -270,6 +272,7 @@
 		<a href="#import">Import</a>
 		<a href="/settings/tags">Tags</a>
 		<a href="/settings/spaces">Spaces</a>
+		<a href="/needs-attention">Needs attention</a>
 		<a href="#ai-usage">AI usage</a>
 		<a href="#recently-deleted">Recently deleted</a>
 	</nav>
@@ -416,6 +419,22 @@
 				</div>
 				<a class="btn" href="/settings/tags">Tags <Icon name="arrow-right" size={15} /></a>
 				<a class="btn" href="/settings/spaces">Spaces <Icon name="arrow-right" size={15} /></a>
+			</div>
+		</section>
+
+		<section class="sset" id="needs-attention">
+			<div class="row wrap">
+				<div class="grow">
+					<h2 class="h2">Needs attention</h2>
+					<p class="note">
+						Saves Harbor could not read the page for — the link, your note and any images are always
+						kept. Retry them, or dismiss the ones you do not care about.
+					</p>
+				</div>
+				{#if attention.total > 0}
+					<span class="pill amb">{attention.total} waiting</span>
+				{/if}
+				<a class="btn" href="/needs-attention">Open <Icon name="arrow-right" size={15} /></a>
 			</div>
 		</section>
 

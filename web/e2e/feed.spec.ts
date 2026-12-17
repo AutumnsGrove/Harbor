@@ -78,7 +78,10 @@ async function mockApi(
 		})
 	);
 
-	await page.route('**/api/attention', (route) => route.fulfill({ json: { items: [] } }));
+	await page.route('**/api/attention**', (route) => route.fulfill({ json: { items: [], total: 0 } }));
+	await page.route('**/api/spaces**', (route) =>
+		route.fulfill({ json: { spaces: [], groups: [] } })
+	);
 }
 
 /** Every card, sorted the way an eye reads the grid. */
@@ -146,12 +149,12 @@ for (const { width, columns } of WIDTHS) {
 	});
 }
 
-test('the toolbar shows the library total, not just the loaded page', async ({ page }) => {
+test('the heading shows the library total, not just the loaded page', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await mockApi(page, { items: 16, pageSize: 8, total: 1478 });
 	await page.goto('/');
 
-	await expect(page.locator('.toolbar .num')).toHaveText('1,478 items');
+	await expect(page.locator('.homerow .homect .num')).toHaveText('1,478');
 });
 
 test('stored column choices apply to phones and the wide layout separately', async ({ page }) => {
