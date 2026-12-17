@@ -4,7 +4,7 @@
 	// phases land; what is here is real data from /api/items.
 	import { onMount } from 'svelte';
 
-	import { api, isApiError, type Item, type PendingJob } from '#lib/api';
+	import { api, isApiError, type Item, type PendingJob, type Space } from '#lib/api';
 	import { splitColumns } from '#lib/feed';
 
 	import Card from '../lib/components/Card.svelte';
@@ -29,6 +29,10 @@
 	// toolbar says how many saves there are, which is a different question from
 	// how many are on screen.
 	let total = $state<number | null>(null);
+	// Space chips are the library's primary navigation (phase 9/10): All plus
+	// every Space, ordered by usage by the server.
+	let spaces = $state<Space[]>([]);
+	let activeSpace = $state('');
 
 	// The grid is round-robin, not CSS columns: the top row is the newest saves in
 	// order, reading left to right (#51). --cols in app.css owns the breakpoints;
@@ -69,11 +73,11 @@
 		problem = null;
 		try {
 			const [page, status] = await Promise.all([
-				api.items.list({ limit: 30 }),
+				activeSpace ? api.spaces.items(activeSpace, { limit: 30 }) : api.items.list({ limit: 30 }),
 				api.status().catch(() => null)
 			]);
 			items = page.items;
-			next = page.next;
+			next = page.next ?? null;
 			if (status) total = status.items_total;
 		} catch (error) {
 			problem = message(error);
@@ -82,11 +86,40 @@
 		}
 	}
 
+	async function chooseSpace(id: string) {
+		if (activeSpace === id) return;
+		activeSpace = id;
+		items = [];
+		next = null;
+		problem = null;
+		loadingMore = true;
+		try {
+			const page = id
+				? await api.spaces.items(id, { limit: 30 })
+				: await api.items.list({ limit: 30 });
+			items = page.items;
+			next = page.next ?? null;
+		} catch (error) {
+			problem = message(error);
+		} finally {
+			loadingMore = false;
+		}
+	}
+
+	function loadSpaces() {
+		api.spaces
+			.list()
+			.then((res) => (spaces = res.spaces))
+			.catch(() => (spaces = []));
+	}
+
 	async function loadMore() {
 		if (!next || loadingMore) return;
 		loadingMore = true;
 		try {
-			const page = await api.items.list({ limit: 30, cursor: next });
+			const page = activeSpace
+				? await api.spaces.items(activeSpace, { limit: 30, cursor: next })
+				: await api.items.list({ limit: 30, cursor: next });
 			items = [...items, ...page.items];
 			next = page.next;
 		} catch (error) {
@@ -168,6 +201,7 @@
 
 	onMount(() => {
 		void load();
+		loadSpaces();
 		void loadPending();
 		void loadAttention();
 		const timer = setInterval(() => {
@@ -255,6 +289,28 @@
 			{/if}
 		</span>
 	</div>
+
+	<nav class="space-chips" aria-label="Spaces">
+		<button
+			class="search-chip"
+			class:on={activeSpace === ''}
+			type="button"
+			aria-pressed={activeSpace === ''}
+			onclick={() => chooseSpace('')}>All</button
+		>
+		{#each spaces as space (space.id)}
+			<button
+				class="search-chip"
+				class:on={activeSpace === space.id}
+				type="button"
+				aria-pressed={activeSpace === space.id}
+				onclick={() => chooseSpace(space.id)}
+			>
+				{space.name} <span class="chip-count">{space.count}</span>
+			</button>
+		{/each}
+		<a class="search-chip clear" href="/settings/spaces">Manage</a>
+	</nav>
 
 	{#if problem}
 		<div class="callout amb banner" role="status">

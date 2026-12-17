@@ -376,6 +376,31 @@ export type RotatedDoor = {
 	webhook?: 'set' | 'failed' | 'skipped';
 };
 
+export type SpaceKind = 'auto' | 'saved' | 'manual';
+
+export type Space = {
+	id: string;
+	slug?: string;
+	name: string;
+	kind: SpaceKind;
+	rule: Record<string, unknown>;
+	count: number;
+};
+
+export type SearchSpaceRule = {
+	tags_all?: string[];
+	tags_any?: string[];
+	kinds?: string[];
+	sources?: string[];
+	within_days?: number;
+	after?: string;
+	before?: string;
+	text?: string;
+	similar_to_item?: string;
+};
+
+export type Tag = { id: number; name: string; count: number };
+
 export const api = {
 	version: () => request<VersionResponse>('/api/version'),
 
@@ -425,6 +450,42 @@ export const api = {
 	pending: {
 		/** Read-only: the Worker's queued + claimed jobs that are not items yet. */
 		list: () => request<PendingResponse>('/api/pending')
+	},
+
+	spaces: {
+		list: () => request<{ spaces: Space[] }>('/api/spaces'),
+		items: (id: string, options: { limit?: number; cursor?: string | null } = {}) => {
+			const query = new URLSearchParams();
+			if (options.limit) query.set('limit', String(options.limit));
+			if (options.cursor) query.set('cursor', options.cursor);
+			const suffix = query.size > 0 ? `?${query}` : '';
+			return request<ItemListResponse>(`/api/spaces/${encodeURIComponent(id)}/items${suffix}`);
+		},
+		create: (input: { name: string; kind?: SpaceKind; rule?: SearchSpaceRule }) =>
+			request<{ space: Space }>('/api/spaces', jsonRequest('POST', input)),
+		update: (id: string, input: { name?: string; kind?: SpaceKind; rule?: SearchSpaceRule }) =>
+			request<{ space: Space }>(`/api/spaces/${encodeURIComponent(id)}`, jsonRequest('PATCH', input)),
+		remove: (id: string) =>
+			request<void>(`/api/spaces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+		/** Server-evaluated live count for the editor's rule preview. */
+		preview: (rule: SearchSpaceRule) =>
+			request<{ count: number }>('/api/spaces/preview', jsonRequest('POST', { rule })),
+		addItem: (spaceId: string, itemId: string) =>
+			request<void>(`/api/spaces/${encodeURIComponent(spaceId)}/items`, jsonRequest('POST', { itemId })),
+		removeItem: (spaceId: string, itemId: string) =>
+			request<void>(
+				`/api/spaces/${encodeURIComponent(spaceId)}/items/${encodeURIComponent(itemId)}`,
+				{ method: 'DELETE' }
+			)
+	},
+
+	tags: {
+		list: () => request<{ tags: Tag[] }>('/api/tags'),
+		rename: (id: number, name: string) =>
+			request<{ tag: Tag }>(`/api/tags/${id}`, jsonRequest('PATCH', { name })),
+		merge: (id: number, into: number) =>
+			request<void>(`/api/tags/${id}/merge`, jsonRequest('POST', { into })),
+		remove: (id: number) => request<void>(`/api/tags/${id}`, { method: 'DELETE' })
 	},
 
 	usage: {
