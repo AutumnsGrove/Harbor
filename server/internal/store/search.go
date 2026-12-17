@@ -4,6 +4,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -33,18 +35,23 @@ func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
 }
 
-// canonicalTagNameTx resolves a tag name or alias to the canonical spelling.
-func (s *Store) canonicalTagName(name string) string {
+// canonicalTagName resolves a tag name or alias to the canonical spelling. A
+// name that matches nothing stays as typed (it then matches zero hits); any
+// other error is returned rather than degrading to an empty search.
+func (s *Store) canonicalTagName(ctx context.Context, name string) (string, error) {
 	var canonical string
-	err := s.db.QueryRowContext(context.Background(), `
+	err := s.db.QueryRowContext(ctx, `
 		SELECT t.name FROM tags t WHERE t.name = ?1
 		UNION ALL
 		SELECT t2.name FROM tag_aliases a JOIN tags t2 ON t2.id = a.tag_id WHERE a.alias = ?1
 		LIMIT 1`, name).Scan(&canonical)
-	if err != nil {
-		return name
+	if errors.Is(err, sql.ErrNoRows) {
+		return name, nil
 	}
-	return canonical
+	if err != nil {
+		return "", fmt.Errorf("resolving tag %q: %w", name, err)
+	}
+	return canonical, nil
 }
 
 // SearchFTS returns the keyword hits ordered by bm25 then id. An empty match
@@ -78,7 +85,11 @@ func (s *Store) SearchFTS(ctx context.Context, match string, f SearchFilter, lim
 			if name == "" {
 				continue
 			}
-			names = append(names, s.canonicalTagName(name))
+			canonical, err := s.canonicalTagName(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			names = append(names, canonical)
 		}
 		if len(names) > 0 {
 			where = append(where, "EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id"+
@@ -130,7 +141,7 @@ func (s *Store) ItemsByIDs(ctx context.Context, ids []string) (map[string]model.
 		args[i] = id
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+itemColumns+` FROM items WHERE id IN (`+placeholders(len(ids))+`)`, args...)
+		`SELECT `+itemColumns+` FROM items WHERE deleted_at IS NULL AND id IN (`+placeholders(len(ids))+`)`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("reading search items: %w", err)
 	}

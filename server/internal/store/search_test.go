@@ -73,11 +73,14 @@ func TestItemsByIDsRestoresNothingAndSkipsMissing(t *testing.T) {
 	s := openTestStore(t)
 	seedSearchItems(t, s)
 	ctx := context.Background()
+	if err := s.SoftDeleteItem(ctx, "recipe"); err != nil {
+		t.Fatalf("SoftDeleteItem: %v", err)
+	}
 	items, err := s.ItemsByIDs(ctx, []string{"arch", "recipe", "nope"})
 	if err != nil {
 		t.Fatalf("ItemsByIDs: %v", err)
 	}
-	if len(items) != 2 || items["arch"].Title == "" || items["recipe"].Title == "" {
-		t.Errorf("items = %v", items)
+	if len(items) != 1 || items["arch"].Title == "" {
+		t.Errorf("items = %v, want only the live item", items)
 	}
 }

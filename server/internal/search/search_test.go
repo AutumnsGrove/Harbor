@@ -54,11 +54,19 @@ func TestCacheTopKAndLifecycle(t *testing.T) {
 		t.Fatalf("Upsert: %v", err)
 	}
 	hits, _ = c.TopK([]float32{1, 0}, 10)
-	if len(hits) != 4 || hits[0].Score < 0.9999 && hits[0].ItemID != "a" && hits[0].ItemID != "d" {
-		t.Errorf("after upsert hits = %v", hits)
+	if len(hits) != 4 {
+		t.Fatalf("after upsert hits = %v, want four", hits)
+	}
+	// d was stored as {10,0} and must have been normalised on write: it ties
+	// with a ({1,0}) at cosine 1, ordered by id.
+	if hits[0].ItemID != "a" || hits[1].ItemID != "d" || hits[0].Score < 0.9999 || hits[1].Score < 0.9999 {
+		t.Errorf("normalised upsert hits = %v, want a and d tied near 1.0", hits[:2])
 	}
 	if err := c.Upsert("d", "m", []float32{1}); err != ErrDimsMismatch {
 		t.Errorf("upsert dims change = %v, want ErrDimsMismatch", err)
+	}
+	if err := c.Upsert("d", "other-model", []float32{1, 0}); err != ErrModelMismatch {
+		t.Errorf("upsert model change = %v, want ErrModelMismatch", err)
 	}
 	c.Delete("a")
 	if c.Len() != 3 {

@@ -196,8 +196,13 @@ func (c *Cache) Upsert(itemID, model string, vec []float32) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	old := c.snap.Load()
-	if old != nil && (old.dims != len(vec) || old.model != model) {
-		return ErrDimsMismatch
+	if old != nil {
+		if old.model != model {
+			return ErrModelMismatch
+		}
+		if old.dims != len(vec) {
+			return ErrDimsMismatch
+		}
 	}
 	if old == nil {
 		c.snap.Store(&snapshot{dims: len(vec), model: model, ids: []string{itemID},
