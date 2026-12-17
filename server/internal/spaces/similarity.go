@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/AutumnsGrove/Harbor/server/internal/search"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 )
 
@@ -74,6 +75,34 @@ func (s ScanSimilarity) Neighbours(ctx context.Context, itemID string) ([]string
 	ids := make([]string, len(hits))
 	for i, h := range hits {
 		ids[i] = h.id
+	}
+	return ids, nil
+}
+
+// CacheSimilarity is phase 10's implementation of the same interface over the
+// search vector cache (normalised, loaded at boot and kept fresh by the store
+// hook). The rule code does not change: it still asks Neighbours and binds the
+// ids as parameters.
+type CacheSimilarity struct {
+	Cache     *search.Cache
+	Threshold float64
+}
+
+func (s CacheSimilarity) Neighbours(ctx context.Context, itemID string) ([]string, error) {
+	if s.Cache == nil || s.Cache.Len() == 0 {
+		return nil, nil
+	}
+	threshold := s.Threshold
+	if threshold <= 0 {
+		threshold = SimilarityThreshold
+	}
+	hits, err := s.Cache.Related(itemID, threshold, 0)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(hits))
+	for i, hit := range hits {
+		ids[i] = hit.ItemID
 	}
 	return ids, nil
 }

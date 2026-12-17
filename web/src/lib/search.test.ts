@@ -8,6 +8,11 @@ describe('searchQueryString', () => {
 			'q=rust&kinds=article%2Crecipe&tags=rust&limit=20'
 		);
 	});
+	it('writes tag and source filters', () => {
+		expect(searchQueryString('rust', { tags: ['rust'], sources: ['import', 'app'] })).toBe(
+			'q=rust&tags=rust&sources=import%2Capp'
+		);
+	});
 	it('encodes spaces and dates', () => {
 		expect(searchQueryString('two words', { after: '2026-01-01', before: '2026-12-31' })).toBe(
 			'q=two+words&after=2026-01-01&before=2026-12-31'

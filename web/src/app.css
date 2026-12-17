@@ -2460,3 +2460,53 @@ p.ambc {
 		bottom: calc(22px + env(safe-area-inset-bottom));
 	}
 }
+
+/* related items row on the item page (phase 10) */
+.related-row {
+	display: flex;
+	gap: 10px;
+	overflow-x: auto;
+	padding-bottom: 4px;
+}
+.related-card {
+	flex: 0 0 auto;
+	max-width: 230px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 10px 12px;
+	border-radius: var(--r-m);
+	background: var(--surf);
+	color: var(--ink);
+	text-decoration: none;
+}
+.related-card:hover {
+	background: var(--surf2);
+}
+.related-kind {
+	font-size: var(--t-xs);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--dim);
+}
+.related-card strong {
+	font-size: var(--t-s);
+	font-weight: 550;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.search-chip-input {
+	all: unset;
+	box-sizing: border-box;
+	width: 82px;
+	padding: 4px 10px;
+	border-radius: var(--pill);
+	font-size: var(--t-xs);
+	color: var(--ink);
+	background: rgba(232, 236, 230, 0.06);
+}
+.search-chip-input::placeholder {
+	color: var(--dim);
+}

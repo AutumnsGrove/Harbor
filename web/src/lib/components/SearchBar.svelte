@@ -8,6 +8,7 @@
 
 	import Icon from './Icon.svelte';
 
+	const sources = ['app', 'telegram', 'shortcut', 'quick', 'share', 'import'];
 	const kinds = [
 		'article',
 		'product',
@@ -25,6 +26,8 @@
 
 	let query = $state('');
 	let kind = $state('');
+	let tag = $state('');
+	let source = $state('');
 	let recent = $state(false);
 	let results = $state<SearchResult[]>([]);
 	let next = $state<string | null>(null);
@@ -55,9 +58,12 @@
 	}
 
 	function filters() {
-		const kinds = kind ? [kind] : [];
-		const after = recent ? daysAgoDate(90) : undefined;
-		return { kinds, after };
+		return {
+			kinds: kind ? [kind] : [],
+			tags: tag.trim() ? [tag.trim()] : [],
+			sources: source ? [source] : [],
+			after: recent ? daysAgoDate(90) : undefined
+		};
 	}
 
 	async function run(cursor: string | null = null) {
@@ -91,6 +97,8 @@
 	function clear() {
 		query = '';
 		kind = '';
+		tag = '';
+		source = '';
 		recent = false;
 		results = [];
 		next = null;
@@ -102,6 +110,8 @@
 		const q = query;
 		const k = kind;
 		const r = recent;
+		void tag;
+		void source;
 		void r;
 		syncUrl(q, k);
 		clearTimeout(timer);
@@ -174,8 +184,32 @@
 					aria-pressed={recent}
 					onclick={() => (recent = !recent)}>Last 90 days</button
 				>
-				{#if kind || recent}
-					<button class="search-chip clear" type="button" onclick={() => ((kind = ''), (recent = false))}>
+			</div>
+			<div class="search-chips" role="group" aria-label="Filter by tag and source">
+				<input
+					class="search-chip-input"
+					type="text"
+					bind:value={tag}
+					placeholder="tag…"
+					aria-label="Filter by tag"
+					autocomplete="off"
+					spellcheck="false"
+				/>
+				{#each sources as src (src)}
+					<button
+						class="search-chip"
+						class:on={source === src}
+						type="button"
+						aria-pressed={source === src}
+						onclick={() => (source = source === src ? '' : src)}>{src}</button
+					>
+				{/each}
+				{#if kind || tag.trim() || source || recent}
+					<button
+						class="search-chip clear"
+						type="button"
+						onclick={() => ((kind = ''), (tag = ''), (source = ''), (recent = false))}
+					>
 						Clear filters
 					</button>
 				{/if}

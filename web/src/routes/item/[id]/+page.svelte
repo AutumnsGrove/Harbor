@@ -5,7 +5,6 @@
 	// otherwise.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
 
 	import { api, isApiError, type Item } from '#lib/api';
 	import { coverRatio, lightAt, seedOf } from '#lib/art';
@@ -27,6 +26,10 @@
 	let confirmingDelete = $state(false);
 	let problem = $state<string | null>(null);
 	let notice = $state<string | null>(null);
+	let related = $state<Item[]>([]);
+	// Every load gets a sequence number; a late response for the previous item
+	// (related cards navigate within this same route) is dropped.
+	let loadSeq = 0;
 	let titleEl = $state<HTMLTextAreaElement | null>(null);
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -75,33 +78,60 @@
 		kind = next.kind;
 	}
 
-	async function load() {
+	async function load(itemId: string) {
+		const seq = ++loadSeq;
+		// Same-route navigation reuses this component, so per-item UI state
+		// from the previous item is cleared here too.
 		problem = null;
+		related = [];
+		coverFailed = false;
+		confirmingDelete = false;
+		notice = null;
 		try {
-			const answer = await api.items.get(id);
+			const answer = await api.items.get(itemId);
+			if (seq !== loadSeq) return;
 			adopt(answer.item);
+			// The related row is quiet and optional: a missing semantic index
+			// (or an empty one) leaves it out rather than showing an error.
+			api.items
+				.related(answer.item.id)
+				.then((res) => {
+					if (seq === loadSeq) related = res.items;
+				})
+				.catch(() => {
+					if (seq === loadSeq) related = [];
+				});
 			// The callout says what can be done; the Go error is a diagnostic and belongs
 			// in the console, not on the page (#107).
 			if (answer.item.state === 'failed' && answer.item.lastError) {
 				console.warn(`harbor: ${answer.item.id} needs another read: ${answer.item.lastError}`);
 			}
 		} catch (error) {
+			if (seq !== loadSeq) return;
 			problem = message(error);
+			item = null;
 		} finally {
-			loading = false;
+			if (seq === loadSeq) loading = false;
 		}
 	}
 
 	async function save() {
 		if (!item || saving || !dirty) return;
+		const target = item.id;
+		// A mutation bumps the sequence too, so an in-flight load for another
+		// item cannot land on top of it, and its own late response is dropped
+		// after a route change.
+		const opSeq = ++loadSeq;
 		saving = true;
 		problem = null;
 		notice = null;
 		try {
-			const answer = await api.items.update(item.id, { title, note, kind });
+			const answer = await api.items.update(target, { title, note, kind });
+			if (opSeq !== loadSeq) return;
 			adopt(answer.item);
 			say('Saved.');
 		} catch (error) {
+			if (opSeq !== loadSeq) return;
 			problem = message(error);
 		} finally {
 			saving = false;
@@ -110,13 +140,20 @@
 
 	async function remove() {
 		if (!item || saving) return;
+		const target = item.id;
+		const opSeq = ++loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			await api.items.remove(item.id);
+			await api.items.remove(target);
+			if (opSeq !== loadSeq) return;
 			await goto('/');
 		} catch (error) {
+			if (opSeq !== loadSeq) return;
 			problem = message(error);
+		} finally {
+			// Even a stale response must clear the lock: the new item's buttons
+			// are gated on `saving`.
 			saving = false;
 		}
 	}
@@ -126,13 +163,17 @@
 	// server clears the marker and the verdict, and the loop re-reads it.
 	async function retry() {
 		if (!item || saving) return;
+		const target = item.id;
+		const opSeq = ++loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			const answer = await api.items.retry(item.id);
+			const answer = await api.items.retry(target);
+			if (opSeq !== loadSeq) return;
 			adopt(answer.item);
 			say('Queued for another read.');
 		} catch (error) {
+			if (opSeq !== loadSeq) return;
 			problem = message(error);
 		} finally {
 			saving = false;
@@ -141,14 +182,18 @@
 
 	async function restore() {
 		if (!item || saving) return;
+		const target = item.id;
+		const opSeq = ++loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			const answer = await api.items.restore(item.id);
+			const answer = await api.items.restore(target);
+			if (opSeq !== loadSeq) return;
 			adopt(answer.item);
 			confirmingDelete = false;
 			say('Restored to the library.');
 		} catch (error) {
+			if (opSeq !== loadSeq) return;
 			problem = message(error);
 		} finally {
 			saving = false;
@@ -181,7 +226,14 @@
 			minute: '2-digit'
 		});
 	}
-	onMount(load);
+	// Related cards navigate between `/item/{id}` URLs, which reuses this
+	// component; reload whenever the route id changes rather than only on mount.
+	$effect(() => {
+		const itemId = id;
+		if (!itemId) return;
+		loading = true;
+		void load(itemId);
+	});
 </script>
 
 <svelte:head>
@@ -360,6 +412,20 @@
 				</p>
 			{/if}
 		</section>
+
+		{#if related.length > 0}
+			<section class="sec">
+				<div class="eyebrow">Related</div>
+				<div class="related-row">
+					{#each related as rel (rel.id)}
+						<a class="related-card" href={`/item/${rel.id}`}>
+							<span class="related-kind">{rel.kind}</span>
+							<strong>{rel.title || rel.url || 'Untitled'}</strong>
+						</a>
+					{/each}
+				</div>
+			</section>
+		{/if}
 
 		<section class="sec">
 			<div class="eyebrow">Details</div>
