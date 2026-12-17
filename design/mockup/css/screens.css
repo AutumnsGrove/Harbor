@@ -61,9 +61,10 @@
 .bc-text.q .tx{font-size:21px;line-height:1.3;font-weight:500}
 .bc-text .sub{margin-top:14px;align-items:center}
 .bc.dead .bc-m{filter:saturate(.3) brightness(.85)}
-.bc.pending .bc-m{height:140px;display:grid;place-items:center;color:var(--amb);font-size:13px}
-.bc.pending .bc-m span{display:flex;gap:8px;align-items:center}
-.bc.pending .bc-m span:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--amb)}
+.bc.pending .bc-m{position:relative}
+.bc.pending .bc-m .plabel,.app.phone .pc.pending .plabel{position:absolute;left:10px;bottom:10px;background:rgba(6,12,14,.66);backdrop-filter:blur(8px);border-radius:var(--pill);padding:4px 10px;font-size:var(--t-xs);color:var(--amb);display:inline-flex;align-items:center;gap:6px}
+.bc.pending .bc-m .plabel:before,.app.phone .pc.pending .plabel:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--amb)}
+.app.phone .pc.pending .plabel{left:7px;bottom:7px}
 .bc .sel{position:absolute;left:10px;top:10px;z-index:3;width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.75);background:rgba(0,0,0,.35);display:none;place-items:center}
 .selmode .bc .sel{display:grid}.selmode .bc .kchip{display:none}
 .bc.on .sel{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
@@ -239,6 +240,21 @@
 .icopt svg{width:17px;height:17px}
 .icopt:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
+/* the eight painted covers: the item page's picker and the design-system gallery */
+.feelpick{display:grid;gap:8px}
+.feelpick .lab{font-size:var(--t-xs)}
+.feelopts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.feelopt{all:unset;box-sizing:border-box;cursor:pointer;border-radius:10px;overflow:hidden;display:block;box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.feelopt svg{display:block;width:100%;height:auto;border-radius:10px}
+.feelopt:hover{box-shadow:0 0 0 1px rgba(255,255,255,.22)}
+.feelopt[aria-pressed="true"]{box-shadow:0 0 0 2px var(--acc)}
+.feelopt:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.feelgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.feelcard .file svg{display:block;width:100%;height:auto;border-radius:14px}
+.feelcard .cap{display:grid;gap:2px;margin-top:8px;font-size:var(--t-s)}
+.feelcard .cap b{font-weight:600}
+@container app (max-width:900px){.feelgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 .spgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
 .spcard{display:grid;gap:14px;background:var(--surf);border-radius:var(--r-l);padding:16px;cursor:pointer;transition:background var(--dur)}
 .spcard:hover{background:var(--surf2)}
@@ -325,7 +341,9 @@
 .app.phone .pc .badge{right:7px;bottom:7px}.app.phone .pc .badge.warn{left:7px;right:auto}
 .app.phone .pc.dead .pc-m{filter:saturate(.3)}
 .app.phone .pc.pending{border:1px dashed var(--amb)}
-.app.phone .pc.pending .pc-m{height:70px}.app.phone .pc.pending .mt{color:var(--amb)}
+.app.phone .pc.pending .mt{color:var(--amb)}
+.app.phone .pc.pending .pc-m .plabel{position:absolute;left:8px;bottom:8px}
+.app.phone .pc.pending .pc-m svg.cover{border-radius:0}
 .app.phone .pc .ck{position:absolute;right:8px;top:8px;width:24px;height:24px;border-radius:50%;border:2px solid rgba(255,255,255,.7);background:rgba(0,0,0,.35);display:none;place-items:center;z-index:2}
 .app.phone.selmode .pc .ck{display:grid}
 .app.phone .pc.on .ck{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
@@ -373,7 +391,6 @@
 .app.phone .sugg,.app.phone .callout{flex-wrap:wrap}
 .app.phone .sugg>div{flex-basis:100%}
 .app.phone .callout>span:not(.sp){flex-basis:calc(100% - 24px)}
-.app.phone .pc.pending .pc-m{background:linear-gradient(90deg,var(--surf) 0,#16272b 50%,var(--surf) 100%) 0 0/300px 100%}
 .app.phone .metaline .dot{display:none}
 .app.phone .actions .btn{height:36px;padding:0 14px}
 .app.phone .rows>*{flex-wrap:wrap}
