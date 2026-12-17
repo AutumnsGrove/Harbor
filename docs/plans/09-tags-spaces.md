@@ -1,6 +1,7 @@
 # Phase 9 — Tags and Smart Spaces: browsing by theme
 
-**Status:** planned · **Design refs:** [§9](../design.md#9-ui-sveltekit-embedded),
+**Status:** built and merged (#121, #122, #123, #124, #135, #136, #137, #138); the device demo on the
+real library is outstanding · **Design refs:** [§9](../design.md#9-ui-sveltekit-embedded),
 [H3](../open-questions.md), [J5](../open-questions.md), [J3](../open-questions.md),
 [I4](../open-questions.md) · **Depends on:** phase 3 · **Gate:** none · **Est:** a weekend
 
@@ -118,7 +119,9 @@ makes `text` search content and tags, and compares dates against `saved_at`.
    with tags and highlights intact; "delete now" purges DB + local media + R2 keys (the Worker's `DELETE /objects` is
    faked on the potato side; the route itself is tested in the Worker suite, including that a door
    token is refused); the purge job removes items older than 30 days and nothing else. Restore of an item whose
-   canonical URL now exists in a live duplicate → **decide: merge on restore**, with the note appended.
+   canonical URL now exists in a live duplicate is impossible: `items_by_url` is UNIQUE across
+   soft-deleted rows too, so re-saving a deleted URL restores and merges into the same row
+   (`MergeItem`), and `RestoreItem` only undeletes (decided 2026-12-17, design.md §13).
 10. **Read later** is a manual Space: membership is `space_items`, deleting the Space deletes no items,
     and the item page toggle edits membership.
 11. **Suggestions**: a suggestion never creates a Space; accepting it creates one with the suggested
@@ -126,31 +129,32 @@ makes `text` search content and tags, and compares dates against `saved_at`.
 
 ## Tasks
 
-- [ ] `spaces/rule.go` + `eval.go` before any UI, with the reference evaluator in `_test.go`.
-- [ ] Write the in-memory reference evaluator in the test file from the vocabulary above so drift
+- [x] `spaces/rule.go` + `eval.go` before any UI, with the reference evaluator in `_test.go`.
+- [x] Write the in-memory reference evaluator in the test file from the vocabulary above so drift
       between it and the SQL is caught by the equivalence test; record the mockup deltas listed in
       Rules for the UI port.
-- [ ] `Similarity` interface with a scan-based implementation over `item_embeddings` (phase 10 swaps
+- [x] `Similarity` interface with a scan-based implementation over `item_embeddings` (phase 10 swaps
       in the cache-backed one).
-- [ ] Manual tag edits and the tag manager call the phase 3 tag write path; there is exactly one
+- [x] Manual tag edits and the tag manager call the phase 3 tag write path; there is exactly one
       implementation of normalise → resolve alias → reuse canonical → insert.
-- [ ] Tag manager: list with counts, rename, merge (searchable target picker), delete with a
-      confirmation that says how many items are affected.
+- [ ] Tag manager: list with counts, rename, merge (searchable target picker — a plain select shipped), delete
+      with a confirmation that says how many items are affected.
 - [ ] Spaces: list with counts and a preview thumbnail; create/edit with the rule editor; live preview
       showing "N items" as the rule changes (debounced, server-evaluated — the preview must use the
-      real evaluator, not a JS copy).
-- [ ] Home chips: horizontal row under search, ordered by usage; "All" first; chips are the primary
+      real evaluator, not a JS copy). Shipped: counts, JSON rule editor and an on-click server
+      preview; no thumbnail and no debounced live preview yet.
+- [x] Home chips: horizontal row under search, ordered by usage; "All" first; chips are the primary
       navigation, so they must be keyboard reachable.
-- [ ] Bulk select: `x` on desktop, long-press on mobile; bar with Delete, Tag, Add to Space, Refresh;
+- [x] Bulk select: `x` on desktop, long-press on mobile; bar with Delete, Tag, Add to Space, Refresh;
       counts; escape clears.
-- [ ] Recently deleted in Settings with restore / delete now, and a countdown of days remaining.
-- [ ] Worker `DELETE /objects` (potato scope; scope-matrix test; deletes only keys under `incoming/`,
+- [x] Recently deleted in Settings with restore / delete now, and a countdown of days remaining.
+- [x] Worker `DELETE /objects` (potato scope; scope-matrix test; deletes only keys under `incoming/`,
       `media/`, `archives/`). Purge job registered in the in-process scheduler: daily, 30 days, logs
       counts, calls that route for R2 keys, removes local media files and R2 keys that no remaining
       row references (reference-count by sha and by key before any unlink or delete).
-- [ ] AI suggestions: a nightly job that looks for ≥5 items sharing a new tag or kind in 30 days and
+- [x] AI suggestions: a nightly job that looks for ≥5 items sharing a new tag or kind in 30 days and
       writes a *suggestion row*; UI shows it in the Spaces list as "suggested"; accept/dismiss.
-- [ ] Update design.md §13 with the `similar_to_item` threshold and the restore-merge rule.
+- [x] Update design.md §13 with the `similar_to_item` threshold and the restore-merge rule.
 
 ## Exit criteria
 

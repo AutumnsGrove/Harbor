@@ -1,6 +1,6 @@
 # Phase 10 — Hybrid search and related items
 
-**Status:** planned · **Design refs:** [§8](../design.md#8-search),
+**Status:** built and merged (#131–#134); the weight-tuning session and the potato demo are outstanding · **Design refs:** [§8](../design.md#8-search),
 [C3](../open-questions.md) · **Depends on:** phases 3, 9 (chips/filters) · **Gate:**
 [S3](spikes.md#s3--brute-force-vector-cache-at-10k-items),
 [S5](spikes.md#s5--nova-embed-returns-what-designmd-says) · **Est:** 1 evening + tuning
@@ -91,23 +91,24 @@ web/src/routes/+page.svelte         chips + instant results + masonry + pending
 
 ## Tasks
 
-- [ ] Implement S3's chosen variant exactly, and put its measured numbers in a comment above the cache
+- [x] Implement S3's chosen variant exactly, and put its measured numbers in a comment above the cache
       so nobody "optimises" it back.
-- [ ] Boot: load vectors; if the count mismatches `item_embeddings`, rebuild and log once.
-- [ ] Indexer: append on write, remove on delete/purge, update on re-embed (content hash).
-- [ ] `GET /api/search` with cursor pagination over the fused list; total count is not required (it is
+- [ ] Boot: load vectors; if the count mismatches `item_embeddings`, rebuild and log once (loads at boot and
+      logs failures, but no count-mismatch rebuild yet).
+- [x] Indexer: append on write, remove on delete/purge, update on re-embed (content hash).
+- [x] `GET /api/search` with cursor pagination over the fused list; total count is not required (it is
       expensive and unused) — return `has_more`.
-- [ ] Instant search UI: debounce 200 ms, abort on change, URL reflects `?q=`/filters (shareable), no
+- [x] Instant search UI: debounce 200 ms, abort on change, URL reflects `?q=`/filters (shareable), no
       separate search page, `/` focuses the box, `Esc` clears.
-- [ ] Filter chips: kind, tag, source, date — combined, with a visible "clear filters".
-- [ ] Related items row on the item page: 3–6, quiet, click-through, no graph view.
-- [ ] Replace phase 9's scan-based `Similarity` (used by the `similar_to_item` Space rule) with one
+- [x] Filter chips: kind, tag, source, date — combined, with a visible "clear filters".
+- [x] Related items row on the item page: 3–6, quiet, click-through, no graph view.
+- [x] Replace phase 9's scan-based `Similarity` (used by the `similar_to_item` Space rule) with one
       backed by this cache; the rule code does not change.
 - [ ] Ranking tuning session: 20 real queries, log the top 10 for each, adjust weights once, record the
       final weights and the reasoning in design.md §8.
-- [ ] A `make bench-search` target that builds a synthetic 10k DB, so the number is reproducible on the
+- [x] A `make bench-search` target that builds a synthetic 10k DB, so the number is reproducible on the
       potato and not just on the Mac.
-- [ ] Update design.md §8 with the measured numbers and the final weights; resolve the "still open"
+- [ ] Update design.md §8 with the final weights (the measured numbers are there); resolve the "still open"
       item in §13.
 
 ## Exit criteria

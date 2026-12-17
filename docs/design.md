@@ -1156,6 +1156,9 @@ the first real import. Details, the milestone, and the cut list are in
 - The fetcher presents a **browser User-Agent** (reversing the honest `Harbor/0` line, 2026-11-26).
   A page that then serves no readable text is a wall, not a broken save.
 - Export is JSON + Markdown + Netscape HTML + a media manifest and files.
+- Restoring a soft-deleted item has no duplicate path: `items_by_url` is UNIQUE across soft-deleted
+  rows too, so a live item cannot share the URL; re-saving a deleted URL restores and merges into
+  the same row (`MergeItem`), and `RestoreItem` only undeletes (2026-12-17).
 - Soft-deleted items are purged 30 days after deletion by a daily in-process loop; a purge removes
   the row, the local media files and the R2 keys (`DELETE /objects` on the Worker, potato scope, only
   `incoming/`, `media/`, `archives/`), and a content-addressed file is removed only when its last
