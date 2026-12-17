@@ -137,11 +137,12 @@ makes `text` search content and tags, and compares dates against `saved_at`.
       in the cache-backed one).
 - [x] Manual tag edits and the tag manager call the phase 3 tag write path; there is exactly one
       implementation of normalise → resolve alias → reuse canonical → insert.
-- [x] Tag manager: list with counts, rename, merge (searchable target picker), delete with a
-      confirmation that says how many items are affected.
-- [x] Spaces: list with counts and a preview thumbnail; create/edit with the rule editor; live preview
+- [ ] Tag manager: list with counts, rename, merge (searchable target picker — a plain select shipped), delete
+      with a confirmation that says how many items are affected.
+- [ ] Spaces: list with counts and a preview thumbnail; create/edit with the rule editor; live preview
       showing "N items" as the rule changes (debounced, server-evaluated — the preview must use the
-      real evaluator, not a JS copy).
+      real evaluator, not a JS copy). Shipped: counts, JSON rule editor and an on-click server
+      preview; no thumbnail and no debounced live preview yet.
 - [x] Home chips: horizontal row under search, ordered by usage; "All" first; chips are the primary
       navigation, so they must be keyboard reachable.
 - [x] Bulk select: `x` on desktop, long-press on mobile; bar with Delete, Tag, Add to Space, Refresh;

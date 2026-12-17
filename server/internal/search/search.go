@@ -102,6 +102,12 @@ type Embedding struct {
 // Cache holds one normalised copy of every live item's embedding. Reads are
 // lock-free on an immutable snapshot; writes build a new snapshot and swap it,
 // so a rebuild during a query never exposes a half-built list.
+//
+// S3 measurements (Apple M2, 2026-12-17; re-check on the potato before trusting
+// them at scale): reading/decoding 10k 1024-dim BLOBs from SQLite takes 46.5 ms,
+// normalising them into this cache 19.3 ms (41.8 MB: 40.96 MB of float32 + ~0.85
+// MB overhead), and a top-50 cosine query 11.4 ms single-threaded (34 ms at 30k,
+// 57 ms at 50k). Keep the brute-force slice; revisit at 50k, never by vibes.
 type Cache struct {
 	mu   sync.Mutex
 	snap atomic.Pointer[snapshot]

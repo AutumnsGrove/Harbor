@@ -93,7 +93,8 @@ web/src/routes/+page.svelte         chips + instant results + masonry + pending
 
 - [x] Implement S3's chosen variant exactly, and put its measured numbers in a comment above the cache
       so nobody "optimises" it back.
-- [x] Boot: load vectors; if the count mismatches `item_embeddings`, rebuild and log once.
+- [ ] Boot: load vectors; if the count mismatches `item_embeddings`, rebuild and log once (loads at boot and
+      logs failures, but no count-mismatch rebuild yet).
 - [x] Indexer: append on write, remove on delete/purge, update on re-embed (content hash).
 - [x] `GET /api/search` with cursor pagination over the fused list; total count is not required (it is
       expensive and unused) — return `has_more`.
