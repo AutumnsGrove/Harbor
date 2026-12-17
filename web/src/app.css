@@ -242,7 +242,9 @@ a {
 .page {
 	max-width: 1280px;
 	margin: 0 auto;
-	padding: 8px 36px 72px;
+	/* The bottom band holds the floating actions (currently just the plus), so
+	   the feed ends above them rather than behind them. */
+	padding: 8px 36px 112px;
 }
 
 .page.narrow {
@@ -755,7 +757,7 @@ a {
 	}
 
 	.page {
-		padding: 4px 16px 48px;
+		padding: 4px 16px 104px;
 	}
 
 	.h1 {
@@ -983,6 +985,43 @@ a {
 	display: flex;
 	justify-content: center;
 	margin: 8px 0 24px;
+}
+
+/* The save action floats at the bottom-right, above the feed, so the primary
+   thing you do stays under your thumb. Future bottom pills (search, talk to
+   Harbor) join it in the same floating band. */
+.fab {
+	all: unset;
+	box-sizing: border-box;
+	cursor: pointer;
+	position: fixed;
+	right: 32px;
+	bottom: calc(28px + env(safe-area-inset-bottom));
+	z-index: 30;
+	display: grid;
+	place-items: center;
+	width: 56px;
+	height: 56px;
+	border-radius: 50%;
+	background: var(--acc);
+	color: var(--acc-ink);
+	box-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.75);
+	transition:
+		filter var(--dur),
+		transform var(--dur);
+}
+
+.fab:hover {
+	filter: brightness(1.08);
+}
+
+.fab:active {
+	transform: scale(0.96);
+}
+
+.fab:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: 3px;
 }
 
 /* ── modal, fields and banners ──────────────────────────────────────────────── */
@@ -1215,6 +1254,11 @@ kbd {
 }
 
 @media (max-width: 720px) {
+	.fab {
+		right: 16px;
+		bottom: calc(18px + env(safe-area-inset-bottom));
+	}
+
 	/* On a phone the composer is a sheet that rises from the bottom edge. */
 	.scrim {
 		place-items: end center;
@@ -1356,7 +1400,8 @@ input.switch:checked::after {
 .toast {
 	position: fixed;
 	left: 50%;
-	bottom: 22px;
+	/* Above the floating bottom band, so a toast never covers the plus. */
+	bottom: calc(98px + env(safe-area-inset-bottom));
 	transform: translateX(-50%);
 	z-index: 60;
 	padding: 11px 20px;
