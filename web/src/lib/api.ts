@@ -234,6 +234,8 @@ export type Item = {
 	tooLarge?: boolean;
 	/** Filled for one item; absent in a list so the grid stays one query. */
 	tags?: string[];
+	/** Who attached each tag (ai|manual) — one item only, like tags. */
+	tagSources?: Record<string, string>;
 	/** details_json, filled for one item; the per-kind layout is built on it. */
 	details?: ItemDetails;
 	readLater?: boolean;
@@ -350,6 +352,9 @@ export type UpdateItemInput = {
 	note?: string;
 	summary?: string;
 	kind?: ItemKind;
+	readLater?: boolean;
+	/** Replaces the manual tag set; AI tags are left alone. */
+	tags?: string[];
 };
 
 /** One public door as Settings shows it. The token itself is never in a listing. */
@@ -478,6 +483,13 @@ export const api = {
 				{ method: 'DELETE' }
 			)
 	},
+
+	bulk: (input: {
+		action: 'delete' | 'tag' | 'add-to-space' | 'refresh' | 'purge';
+		ids: string[];
+		tags?: string[];
+		spaceId?: string;
+	}) => request<{ changed: number }>('/api/bulk', jsonRequest('POST', input)),
 
 	tags: {
 		list: () => request<{ tags: Tag[] }>('/api/tags'),

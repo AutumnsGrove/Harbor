@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -59,8 +60,11 @@ type itemDTO struct {
 	Cover string `json:"cover,omitempty"`
 
 	// Filled for one item, left empty in a list so the grid is one query.
-	Tags      []string `json:"tags,omitempty"`
-	ReadLater bool     `json:"readLater,omitempty"`
+	Tags []string `json:"tags,omitempty"`
+	// TagSources says who attached each tag (ai|manual) so the editor knows
+	// which ones it may remove. One item only, like Tags.
+	TagSources map[string]string `json:"tagSources,omitempty"`
+	ReadLater  bool              `json:"readLater,omitempty"`
 
 	// Details is details_json parsed: the schema.org fields the per-kind layout
 	// renders (recipe ingredients, product offers, place address…). One item
@@ -455,8 +459,13 @@ func (s *Server) restoreItem(w http.ResponseWriter, r *http.Request, id string) 
 func (s *Server) detail(r *http.Request, item model.Item) itemDTO {
 	dto := toDTO(item)
 	dto.ReadLater = s.library.InReadLater(r.Context(), item.ID)
-	if tags, err := s.library.TagsForItem(r.Context(), item.ID); err == nil {
-		dto.Tags = tags
+	if sources, err := s.library.TagsForItemWithSource(r.Context(), item.ID); err == nil {
+		dto.TagSources = make(map[string]string, len(sources))
+		for name, source := range sources {
+			dto.Tags = append(dto.Tags, name)
+			dto.TagSources[name] = string(source)
+		}
+		sort.Strings(dto.Tags)
 	} else {
 		s.log.Warn("tags for an item are unavailable", "error", err, "id", item.ID)
 	}

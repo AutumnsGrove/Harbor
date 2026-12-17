@@ -33,6 +33,7 @@
 	let problem = $state<string | null>(null);
 	let deleted = $state<Item[]>([]);
 	let deletedProblem = $state<string | null>(null);
+	let purging = $state<string | null>(null);
 	let restoring = $state<string | null>(null);
 	let usage = $state<UsageResponse | null>(null);
 	let usageProblem = $state<string | null>(null);
@@ -99,6 +100,26 @@
 			deletedProblem = null;
 		} catch (error) {
 			deletedProblem = message(error);
+		}
+	}
+
+	function daysLeft(iso: string | undefined): number {
+		if (!iso) return 30;
+		const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+		return Math.min(30, Math.max(0, 30 - days));
+	}
+
+	async function purgeNow(entry: Item) {
+		if (!confirm('Delete this item permanently? Its media and archive keys go with it and cannot be restored.'))
+			return;
+		purging = entry.id;
+		try {
+			await api.bulk({ action: 'purge', ids: [entry.id] });
+			await loadDeleted();
+		} catch (error) {
+			deletedProblem = message(error);
+		} finally {
+			purging = null;
 		}
 	}
 
@@ -511,10 +532,15 @@
 						<div>
 							<div class="grow">
 								<div class="t">{entry.title || entry.url || 'Untitled note'}</div>
-								<div class="s">deleted {deletedWhen(entry.deletedAt)} · {entry.kind}</div>
+								<div class="s">
+									deleted {deletedWhen(entry.deletedAt)} · {daysLeft(entry.deletedAt)} days left · {entry.kind}
+								</div>
 							</div>
-							<button class="btn sm" onclick={() => restore(entry)} disabled={restoring === entry.id}>
+							<button class="btn sm" onclick={() => restore(entry)} disabled={restoring === entry.id || purging === entry.id}>
 								{restoring === entry.id ? 'Restoring…' : 'Restore'}
+							</button>
+							<button class="btn sm ghost" onclick={() => purgeNow(entry)} disabled={purging === entry.id || restoring === entry.id}>
+								{purging === entry.id ? 'Deleting…' : 'Delete now'}
 							</button>
 						</div>
 					{/each}

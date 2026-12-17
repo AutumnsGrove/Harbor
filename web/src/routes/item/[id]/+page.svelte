@@ -13,7 +13,6 @@
 	import Icon from '../../../lib/components/Icon.svelte';
 	import KindPanel from '../../../lib/components/KindPanel.svelte';
 	import SummaryBlock from '../../../lib/components/SummaryBlock.svelte';
-	import TagRow from '../../../lib/components/TagRow.svelte';
 
 	const id = $derived(page.params.id ?? '');
 
@@ -27,6 +26,17 @@
 	let problem = $state<string | null>(null);
 	let notice = $state<string | null>(null);
 	let related = $state<Item[]>([]);
+	let tagDraft = $state('');
+	let tagSaving = $state(false);
+	let tagProblem = $state<string | null>(null);
+	// New mutations (tags, Read later) queue behind each other so two PATCHes
+	// cannot resolve out of order and adopt a snapshot missing the other change.
+	let mutationChain: Promise<void> = Promise.resolve();
+	function enqueue(work: () => Promise<void>): Promise<void> {
+		const next = mutationChain.then(work, work);
+		mutationChain = next.catch(() => undefined);
+		return next;
+	}
 	// Every load gets a sequence number; a late response for the previous item
 	// (related cards navigate within this same route) is dropped.
 	let loadSeq = 0;
@@ -87,6 +97,10 @@
 		coverFailed = false;
 		confirmingDelete = false;
 		notice = null;
+		tagDraft = '';
+		tagProblem = null;
+		tagSaving = false;
+		saving = false;
 		try {
 			const answer = await api.items.get(itemId);
 			if (seq !== loadSeq) return;
@@ -115,46 +129,96 @@
 		}
 	}
 
+	function manualTags(): string[] {
+		return (item?.tags ?? []).filter((name) => item?.tagSources?.[name] === 'manual');
+	}
+
+	async function saveManualTags(next: string[]) {
+		if (!item || tagSaving) return;
+		const target = item.id;
+		const seq = loadSeq;
+		tagSaving = true;
+		tagProblem = null;
+		try {
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.update(target, { tags: next });
+				if (seq !== loadSeq || item?.id !== target) return;
+				item = answer.item;
+			});
+		} catch (error) {
+			if (seq === loadSeq && item?.id === target) tagProblem = message(error);
+		} finally {
+			if (seq === loadSeq) tagSaving = false;
+		}
+	}
+
+	function addTag() {
+		const name = tagDraft.trim();
+		if (!name) return;
+		tagDraft = '';
+		void saveManualTags([...manualTags(), name]);
+	}
+
+	function removeTag(name: string) {
+		void saveManualTags(manualTags().filter((tag) => tag !== name));
+	}
+
+	async function toggleReadLater() {
+		if (!item) return;
+		const target = item.id;
+		const seq = loadSeq;
+		try {
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.update(target, { readLater: !(item.readLater ?? false) });
+				if (seq !== loadSeq || item?.id !== target) return;
+				item = answer.item;
+			});
+		} catch (error) {
+			if (seq === loadSeq && item?.id === target) problem = message(error);
+		}
+	}
+
 	async function save() {
 		if (!item || saving || !dirty) return;
 		const target = item.id;
-		// A mutation bumps the sequence too, so an in-flight load for another
-		// item cannot land on top of it, and its own late response is dropped
-		// after a route change.
-		const opSeq = ++loadSeq;
+		const seq = loadSeq;
 		saving = true;
 		problem = null;
 		notice = null;
 		try {
-			const answer = await api.items.update(target, { title, note, kind });
-			if (opSeq !== loadSeq) return;
-			adopt(answer.item);
-			say('Saved.');
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.update(target, { title, note, kind });
+				if (seq !== loadSeq || item?.id !== target) return;
+				adopt(answer.item);
+				say('Saved.');
+			});
 		} catch (error) {
-			if (opSeq !== loadSeq) return;
-			problem = message(error);
+			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
-			saving = false;
+			if (seq === loadSeq) saving = false;
 		}
 	}
 
 	async function remove() {
 		if (!item || saving) return;
 		const target = item.id;
-		const opSeq = ++loadSeq;
+		const seq = loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			await api.items.remove(target);
-			if (opSeq !== loadSeq) return;
-			await goto('/');
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				await api.items.remove(target);
+				if (seq !== loadSeq || item?.id !== target) return;
+				await goto('/');
+			});
 		} catch (error) {
-			if (opSeq !== loadSeq) return;
-			problem = message(error);
+			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
-			// Even a stale response must clear the lock: the new item's buttons
-			// are gated on `saving`.
-			saving = false;
+			if (seq === loadSeq) saving = false;
 		}
 	}
 
@@ -164,39 +228,43 @@
 	async function retry() {
 		if (!item || saving) return;
 		const target = item.id;
-		const opSeq = ++loadSeq;
+		const seq = loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			const answer = await api.items.retry(target);
-			if (opSeq !== loadSeq) return;
-			adopt(answer.item);
-			say('Queued for another read.');
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.retry(target);
+				if (seq !== loadSeq || item?.id !== target) return;
+				adopt(answer.item);
+				say('Queued for another read.');
+			});
 		} catch (error) {
-			if (opSeq !== loadSeq) return;
-			problem = message(error);
+			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
-			saving = false;
+			if (seq === loadSeq) saving = false;
 		}
 	}
 
 	async function restore() {
 		if (!item || saving) return;
 		const target = item.id;
-		const opSeq = ++loadSeq;
+		const seq = loadSeq;
 		saving = true;
 		problem = null;
 		try {
-			const answer = await api.items.restore(target);
-			if (opSeq !== loadSeq) return;
-			adopt(answer.item);
-			confirmingDelete = false;
-			say('Restored to the library.');
+			await enqueue(async () => {
+				if (seq !== loadSeq || item?.id !== target) return;
+				const answer = await api.items.restore(target);
+				if (seq !== loadSeq || item?.id !== target) return;
+				adopt(answer.item);
+				confirmingDelete = false;
+				say('Restored to the library.');
+			});
 		} catch (error) {
-			if (opSeq !== loadSeq) return;
-			problem = message(error);
+			if (seq === loadSeq && item?.id === target) problem = message(error);
 		} finally {
-			saving = false;
+			if (seq === loadSeq) saving = false;
 		}
 	}
 
@@ -314,9 +382,14 @@
 				<i class="dot"></i>
 			{/if}
 			<span>Saved {day(entry.savedAt)}</span>
-			{#if entry.readLater}
-				<span class="pill amb"><Icon name="clock" size={13} /> Read later</span>
-			{/if}
+			<button
+				class="pill amb pillbtn"
+				type="button"
+				aria-pressed={entry.readLater ?? false}
+				onclick={toggleReadLater}
+			>
+				<Icon name="clock" size={13} /> {entry.readLater ? 'Read later' : 'Add to Read later'}
+			</button>
 			{#if entry.state === 'failed'}
 				<span class="pill amb"><Icon name="alert" size={13} /> Not read</span>
 			{:else if entry.walled}
@@ -401,7 +474,22 @@
 		<section class="sec">
 			<div class="eyebrow">Tags</div>
 			{#if entry.tags?.length}
-				<TagRow tags={entry.tags} />
+				<div class="tag-edit">
+					{#each entry.tags as name (name)}
+						<span class="tag-chip" class:ai={entry.tagSources?.[name] === 'ai'}>
+							{name}
+							{#if entry.tagSources?.[name] === 'manual'}
+								<button
+									class="tag-x"
+									type="button"
+									aria-label={`Remove ${name}`}
+									onclick={() => removeTag(name)}
+									disabled={tagSaving}>×</button
+								>
+							{/if}
+						</span>
+					{/each}
+				</div>
 			{:else}
 				<p class="hint">
 					{entry.state === 'failed'
@@ -411,6 +499,17 @@
 							: 'No tags yet. They arrive with the summary.'}
 				</p>
 			{/if}
+			<form class="tag-add" onsubmit={(event) => (event.preventDefault(), addTag())}>
+				<input
+					class="input sm"
+					bind:value={tagDraft}
+					placeholder="Add a tag…"
+					aria-label="Add a tag"
+					autocomplete="off"
+				/>
+				<button class="btn sm" type="submit" disabled={tagSaving || !tagDraft.trim()}>Add</button>
+			</form>
+			{#if tagProblem}<p class="hint" role="alert">{tagProblem}</p>{/if}
 		</section>
 
 		{#if related.length > 0}
