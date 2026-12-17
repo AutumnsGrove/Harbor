@@ -266,18 +266,28 @@ func TestAttentionDismissRules(t *testing.T) {
 	}
 
 	// Retry-all re-queues undismissed failures, honours the limit and reports
-	// the remainder.
+	// the full remainder, not just what a limit+1 probe saw (pi-review on #148).
 	for _, id := range []string{"a", "b"} {
 		if _, err := s.RecordEnrichmentFailure(ctx, id, "still failing", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
+	mustCreate(t, s, ItemInput{ID: "c", Note: "also fails"})
+	if _, err := s.RecordEnrichmentFailure(ctx, "c", "still failing", nil); err != nil {
+		t.Fatal(err)
+	}
+	// Three waiting: retrying one leaves two, even though limit+1 only sees one
+	// past the slice.
 	retried, remaining, err := s.RetryFailed(ctx, 1)
 	if err != nil {
-		t.Fatalf("RetryFailed: %v", err)
+		t.Fatalf("RetryFailed(1): %v", err)
 	}
-	if retried != 1 || remaining != 1 {
-		t.Errorf("RetryFailed(1) = retried %d, remaining %d; want 1, 1", retried, remaining)
+	if retried != 1 || remaining != 2 {
+		t.Errorf("RetryFailed(1) = retried %d, remaining %d; want 1, 2", retried, remaining)
+	}
+	retried, remaining, err = s.RetryFailed(ctx, 1)
+	if err != nil || retried != 1 || remaining != 1 {
+		t.Errorf("RetryFailed(1) again = %d, %d, %v; want 1, 1", retried, remaining, err)
 	}
 	retried, remaining, err = s.RetryFailed(ctx, 200)
 	if err != nil || retried != 1 || remaining != 0 {

@@ -108,16 +108,22 @@ func (s *Store) DismissAllAttention(ctx context.Context) (int, error) {
 }
 
 // RetryFailed re-queues up to limit undismissed failures, newest saved first.
-// It returns how many were retried and how many are left waiting, so the UI can
-// say so when the cap bites. Zero remaining means nothing was left out.
+// It returns how many were retried and how many undismissed failures are still
+// waiting afterwards (the full remainder, not just what the probe saw), so the
+// UI can say so when the cap bites.
 func (s *Store) RetryFailed(ctx context.Context, limit int) (retried, remaining int, err error) {
 	if limit <= 0 || limit > AttentionRetryCap {
 		limit = AttentionRetryCap
 	}
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
+		var waiting int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM items
+			WHERE state = 'failed' AND deleted_at IS NULL AND attention_dismissed_at IS NULL`).Scan(&waiting); err != nil {
+			return fmt.Errorf("counting failures to retry: %w", err)
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT id FROM items
 			WHERE state = 'failed' AND deleted_at IS NULL AND attention_dismissed_at IS NULL
-			ORDER BY saved_at DESC, seq DESC LIMIT ?`, limit+1)
+			ORDER BY saved_at DESC, seq DESC LIMIT ?`, limit)
 		if err != nil {
 			return fmt.Errorf("selecting failures to retry: %w", err)
 		}
@@ -133,26 +139,21 @@ func (s *Store) RetryFailed(ctx context.Context, limit int) (retried, remaining 
 		if err := rows.Close(); err != nil {
 			return err
 		}
-		if len(ids) > limit {
-			remaining = len(ids) - limit
-			ids = ids[:limit]
-		}
 		for _, id := range ids {
-			if _, err := tx.ExecContext(ctx, `UPDATE items
+			result, err := tx.ExecContext(ctx, `UPDATE items
 				SET state = 'queued', attempts = 0, next_attempt_at = NULL, last_error = '',
 				    attention_dismissed_at = NULL
-				WHERE id = ? AND state = 'failed' AND deleted_at IS NULL`, id); err != nil {
+				WHERE id = ? AND state = 'failed' AND deleted_at IS NULL`, id)
+			if err != nil {
 				return fmt.Errorf("retrying %s: %w", id, err)
 			}
-			retried++
-		}
-		if remaining == 0 {
-			var more int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM items
-				WHERE state = 'failed' AND deleted_at IS NULL AND attention_dismissed_at IS NULL`).Scan(&more); err != nil {
-				return fmt.Errorf("counting failures left to retry: %w", err)
+			if n, err := result.RowsAffected(); err == nil && n > 0 {
+				retried++
 			}
-			remaining = more
+		}
+		remaining = waiting - retried
+		if remaining < 0 {
+			remaining = 0
 		}
 		return nil
 	})
