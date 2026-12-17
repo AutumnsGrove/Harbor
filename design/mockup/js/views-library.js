@@ -49,8 +49,12 @@ function head(title,{back='home',label='Library',right=''}={}){
 /* ---- cards ---- */
 function cover_(it){return it.cv?cover(it):''}
 function pendingCard(p){
-  if(S.ui.phone)return `<article class="pc pending"><div class="pc-m ph"></div><div class="pc-b"><h3>${esc(p.title)}</h3><p class="mt">${esc(p.lbl)} · ${esc(p.age)}</p></div></article>`;
-  return `<article class="bc pending"><div class="bc-m ph"><span>${esc(p.lbl)}</span></div><div class="bc-t"><h3>${esc(p.title)}</h3><p class="sub"><span>${esc(p.site)}</span><span>· ${esc(p.age)}</span></p></div></article>`;
+  // A save still being read borrows one of the eight feels, seeded from the job id; the model's own
+  // pick replaces it when the read lands.
+  const art=cover({id:p.id,cv:{t:'art',k:fallbackFeel(p.id),ar:p.lbl.includes('image')?1.2:1.55}});
+  const lbl=`<span class="plabel">${esc(p.lbl)}</span>`;
+  if(S.ui.phone)return `<article class="pc pending"><div class="pc-m">${art}${lbl}</div><div class="pc-b"><h3>${esc(p.title)}</h3><p class="mt">${esc(p.site)} · ${esc(p.age)}</p></div></article>`;
+  return `<article class="bc pending"><div class="bc-m">${art}${lbl}</div><div class="bc-t"><h3>${esc(p.title)}</h3><p class="sub"><span>${esc(p.site)}</span><span>· ${esc(p.age)}</span></p></div></article>`;
 }
 function card(it){
   const K=KINDS[it.kind],on=S.ui.sel.has(it.id),sel=`<span class="sel">${ico('check')}</span>`;
@@ -194,7 +198,7 @@ function saveNew({url,note,imgs,later,src}){
     S.pending=S.pending.filter(x=>x.id!==id);
     const kind=url?'article':imgs.length?'image':'note';
     const it={id,kind,title:url?clean:(imgs.length&&!note?'Pasted image':note.split('\n')[0].slice(0,60)),url:clean,site,ago:0,saved:'Nov 3',src,a:url?['new']:[],m:[],rl:later?1:0,sum:url?'Summary will appear here once the page has been read.':'',note,
-      cv:imgs[0]?imgs[0].cv:url?{t:'grad',ar:1.5,c:['#2a3b44','#0e171a','#ff5f93']}:null,d:{read:'4 min',words:'—',author:'—',body:GENERIC_BODY,desc:'',ocr:'',colors:['#2a3b44','#ff5f93'],dims:'—',bytes:'—',sha:'—',mirrored:false},hl:[]};
+      cv:imgs[0]?imgs[0].cv:url?{t:'art',k:fallbackFeel(id),ar:1.5}:null,d:{read:'4 min',words:'—',author:'—',body:GENERIC_BODY,desc:'',ocr:'',colors:['#2a3b44','#ff5f93'],dims:'—',bytes:'—',sha:'—',mirrored:false},hl:[]};
     S.items.unshift(it);
     if(location.hash==='#home')refreshHome();
     toast(`Ready: ${it.title}`);

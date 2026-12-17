@@ -509,6 +509,13 @@ Per job:
    place, movie** — plus optional `noul` checks (`is_paywalled`, `is_video`). `article` is the
    catch-all for written pages and unclassifiable links (including code repos); the model is never
    allowed to answer `unknown`. Typed answers with probabilities, no text to parse.
+   **The cover's feel** is a second, small `decide` call (same Jev model, prompt `feel.v1.md`): one
+   `choice` question asking which of the eight painted covers the page feels like (`ember`, `tide`,
+   `moss`, `dusk`, `paper`, `lamp`, `storm`, `clay`, phase 15), from the page's text and never the
+   site's palette. It is its own request on purpose: Nova's `decide` rejects a choice answer outside
+   its criteria, so a missing or invented feel can only fail *this* call — the pipeline logs it, files
+   the item with `cover_feel` blank and the seeded fallback draws. The answer is stored in
+   `items.cover_feel` when empty and recorded in `usage_calls` under `feel`.
 5. **Tag + summarize** with `deepseek/deepseek-v4.1-flash-1017`: 3–6 tags, a two-sentence summary,
    a cleaned title. Free-form text, strict JSON schema, prompt version stored.
 6. **Embed** with Nova's `embed` surface and `perplexity/pplx-embed-v1-0.6b` (1024 dims). The
@@ -825,7 +832,8 @@ phase never claims a number in advance.
 Later columns live in their phase's migration, never in the block above —
 `TestMigration0001IsDesignSection7Verbatim` and `TestStructsMatchDesignDDL` hold that block to the
 shipped `0001_init.sql` verbatim. So far: phase 14 adds `space_groups(id, name, position,
-created_at)`, `spaces.icon`, `spaces.group_id` and `items.attention_dismissed_at`.
+created_at)`, `spaces.icon`, `spaces.group_id` and `items.attention_dismissed_at`; phase 15 adds
+`items.cover_feel`.
 
 Still undecided: multiple attachments per item (the table allows it; the UI picks).
 
@@ -946,7 +954,10 @@ pattern with a floating glass bar.
   design/icon/harbor.svg web/static design/icon/harbor-maskable.svg` and commit the output. Meridian's
   icon is this same harbor from straight above, in Meridian's own colours.
 - **Depth is allowed, borders still are not.** Cards and covers carry a tinted shadow (`--lift`) and lift
-  on hover; cover-less cards get a light that falls differently per item. Headings run 700 at 48 px with
+  on hover. A save with no picture gets one of eight simple abstract covers — `ember`, `tide`, `moss`,
+  `dusk`, `paper`, `lamp`, `storm`, `clay` — chosen by a Jev `decide` question (`cover_feel`) and drawn as
+  inline SVG from the item id (phase 15); the item id picks one as the fallback and while a save is
+  still being read, and the item page carries a picker to override the model. Headings run 700 at 48 px with
   -0.04em tracking so hierarchy comes from weight and scale, not colour.
 - **One face**, Schibsted Grotesk, including the reader. No serif, no mono except inline code.
 - **No borders.** Separation is surface tone and space; the one hairline is the 7% rule between list rows.
@@ -1104,6 +1115,7 @@ is the summary; it does not drift, because the plans reference it and design.md 
 | 11 | Archive rendering via Worker → R2, then the scheduled re-archive + link checker | Links keep their contents and stay honest | a weekend |
 | 12 | Export command, `harbor restore` + restore drill, storage/mirror UI | Trustworthy to rely on daily | ongoing |
 | 14 | Quiet chrome: Spaces as a shelf (list screen + floating drawer), user-named groups and per-Space icons, the Needs attention page with a hazard that vanishes at zero, desktop search pill in the top bar | The library opens on items, and the chrome only appears when it has something to say | a weekend |
+| 15 | Something to look at: eight abstract painted covers, the Jev `feel` question that picks one, an item-page picker, and `harbor feel` for the existing rows | No save looks unfinished for want of an image | a day + a backfill sitting |
 
 Deliberately absent: extension, native apps, sharing (a much later, separate share Worker — §10),
 collaboration, and the Polaris MCP tool (deferred; Polaris has no MCP support today).
@@ -1357,6 +1369,20 @@ the first real import. Details, the milestone, and the cut list are in
   between them, and on the desktop the search pill leaves the bottom band for a centred glass pill in
   the top bar. Raindrop's structure is the reference; its look is not — the three colour jobs and
   quiet stroke icons stay Harbor's. Full plan: [`plans/14-quiet-chrome.md`](plans/14-quiet-chrome.md).
+
+**Settled in the 2026-12-17 covers pass**
+
+- A save without a picture gets one of **eight simple abstract covers** (`ember`, `tide`, `moss`,
+  `dusk`, `paper`, `lamp`, `storm`, `clay`), drawn inline from the item id, instead of the dark gradient
+  and kind glyph. A second, small Jev `decide` call (prompt `feel.v1.md`) asks one `choice`: which
+  cover the page feels like. It is separate from classify because Nova rejects a choice outside its
+  criteria, so a missing or invented answer can only lose the cover — the fallback draws — and never
+  fails the save. The answer is stored in `items.cover_feel`, written only when empty (a pick made on
+  the item page is never overwritten); a blank answer draws the seeded fallback
+  (`FEEL_LIST[seedOf(id) % 8]`), which also covers pending cards. The item page carries a picker of
+  the eight, and `harbor feel` fills existing rows with the same single-question decide call,
+  `--dry-run` first (count + estimate from `usage_calls`, no network, no write — the run waits for
+  Autumn's number). Full plan: [`plans/15-something-to-look-at.md`](plans/15-something-to-look-at.md).
 
 **Also settled**
 
