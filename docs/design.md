@@ -1105,7 +1105,12 @@ the first real import. Details, the milestone, and the cut list are in
 - Public collection sharing: **not in v1** — no public read path exists. If it ever comes, it is a
   separate share Worker the potato pushes chosen items to (§10), never a read route on the intake
   Worker.
-- Non-goals: no browser extension, no native mobile app (PWA if anything).
+- Non-goals for v1: no browser extension, no native mobile app (PWA if anything).
+- **Reopened 2026-12-17 (post-v1):** a browser extension for saving links, notes and page highlights,
+  Firefox/Zen first ([plans/13](plans/13-extension.md), issue #129). The phase 4 drop stands for v1;
+  the original objection now covers only API churn, since a private extension is self-distributed
+  through unlisted AMO signing rather than a store. No public read path is added: repainting
+  highlights on revisit is browser-local.
 - The Worker is the ingestion point for remote saves: it streams blobs into R2 immediately, then
   the potato pulls, verifies, and stores them locally (content-addressed). In-app saves write
   locally and mirror up. R2 is both the durable intake buffer and the off-box copy.
