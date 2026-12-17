@@ -151,6 +151,9 @@
 		} catch (error) {
 			if (opSeq !== loadSeq) return;
 			problem = message(error);
+		} finally {
+			// Even a stale response must clear the lock: the new item's buttons
+			// are gated on `saving`.
 			saving = false;
 		}
 	}
