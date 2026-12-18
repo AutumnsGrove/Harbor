@@ -218,8 +218,8 @@ happened, and `make check` is green on `main`.
 | 12a | Backup, restore drill, export (before first real import) | ◐ code complete and merged; **the real drill ran on the potato 2026-11-23** (1,476 saves, backup → restore → identical counts); the clean-box-from-R2 half is unblocked — presign signs `backups/` and the Worker holds the R2 credential — and needs only the drill run |
 | 12b | Status page, maintenance, runbook | ☐ |
 | 13 | Browser extension (post-v1) | ☐ planned, [#129](https://github.com/AutumnsGrove/Harbor/issues/129) |
-| 14 | Quiet chrome | ☐ planned — the mockup and the plan are written; the Talk to Harbor button stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
-| 15 | Something to look at | ☐ planned — the mockup draws all eight covers; the backfill waits on its `--dry-run` count and estimate |
+| 14 | Quiet chrome | ◐ built and deployed 2026-12-18 (`r490.427b826`, #141 + #148): schema 0005 seeded the Spaces group over all 25 Spaces, phone Home at the fold and the Needs attention page (`total` 21) walked on the real library, drawer and top-bar search pill checked on desktop; the mutating edit-mode walk and Space pick on the potato remain; Talk to Harbor stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
+| 15 | Something to look at | ◐ built and deployed 2026-12-18 (`r490.427b826`, #144 + #148): pipeline picks on new saves, seeded fallback and item picker draw on the old library; `harbor feel --dry-run` counted 233 imageless items, mean $0.00004/call (33 recorded), estimated **$0.0089** — the backfill waits on the go-ahead |
 | 16 | Edit an item | ◐ built and deployed 2026-12-18; demo ran on the real library — rename from a card, saved-date fix moved the card, cover swap/restore, retry + refile kept the text edits. One exit criterion is open: a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) |
 
 ---

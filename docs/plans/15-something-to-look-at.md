@@ -1,6 +1,6 @@
 # Phase 15 — Something to look at: eight painted covers and the question that picks one
 
-**Status:** planned · **Design refs:** [§6](../design.md#6-enrichment-pipeline),
+**Status:** ◐ built and deployed 2026-12-18 (`r490.427b826`, #144 and #148); the pipeline picks on new saves and the seeded fallback draws on the older library; `harbor feel --dry-run` reports 233 imageless items at an estimated $0.0089 — the backfill has not been run yet · **Design refs:** [§6](../design.md#6-enrichment-pipeline),
 [§7](../design.md#7-data-model-sketch--open-in-details), [§9](../design.md#9-ui-sveltekit-embedded) ·
 **Depends on:** phase 3 (the classify call and the pipeline) · **Gate:** none · **Est:** a day, plus
 one sitting for the backfill
@@ -247,6 +247,25 @@ Demo (on the potato, after the dry-run number is approved):
    model's pick when it lands. Re-enriching an item never overwrites a pick made by hand.
 4. On Home every imageless card is finished — no gradient-with-glyph placeholder left anywhere — and no
    two adjacent cards wear the same feel by accident of the hash.
+
+## What actually happened (2026-12-18)
+
+Deployed `427b826` to the potato (`r490.427b826`) and checked the live library read-only:
+
+- **`harbor feel --dry-run`** (the gate before spending): **233** imageless ready items, mean cost per
+  `feel` call **$0.00004** across the 33 calls already recorded by the pipeline, **estimated total
+  $0.0089**; it wrote nothing and called nothing. The real run is waiting on the go-ahead.
+- **The pipeline's picks work live.** New saves enriched since the deploy carry a `coverFeel` (e.g.
+  `4f0e5825…` → `moss`); saves with a page image do not — and one item enriched before a phase 16 custom
+  cover is now `coverSource: custom` with its earlier `paper` pick harmless underneath.
+- **The fallback draws on the old library.** Home's imageless cards carry `svg.coverart` with seeded
+  `data-feel` values (`clay`, `moss`, `ember`, …) and no gradient-with-glyph placeholder anywhere; an
+  item with no `coverFeel` (`1b4cd340…`) shows its seeded feel (`storm`) on the item page with the
+  eight-swatch picker pressed on it.
+- **Covered items keep their picture.** A card with `cover` renders `img.coverimg` and an item page
+  with a real cover shows no feel picker.
+- **Still to do on the box:** run the backfill once approved, and save a fresh imageless link to watch
+  the pending seeded cover swap to the model's pick.
 
 ## Risks
 
