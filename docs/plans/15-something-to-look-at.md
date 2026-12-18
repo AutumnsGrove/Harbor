@@ -264,8 +264,15 @@ Deployed `427b826` to the potato (`r490.427b826`) and checked the live library r
   eight-swatch picker pressed on it.
 - **Covered items keep their picture.** A card with `cover` renders `img.coverimg` and an item page
   with a real cover shows no feel picker.
-- **Still to do on the box:** run the backfill once approved, and save a fresh imageless link to watch
-  the pending seeded cover swap to the model's pick.
+- **Still to do on the box:** save a fresh imageless link to watch the pending seeded cover swap to
+  the model's pick.
+
+- **The backfill ran (2026-12-18 17:59Z, with Autumn's go-ahead):** 233 asked, 233 written;
+  `harbor feel --dry-run` then reported nothing waiting, and `usage` shows 266 `feel` calls for
+  $0.00749 (33 pipeline + 233 backfill). Of 281 imageless non-text items scanned through the API, 267
+  now carry a `coverFeel`; the 14 without are not `ready` (failed rows in Needs attention — they get
+  a feel on retry and read). Spread: tide 84, dusk 38, paper 36, lamp 34, storm 24, ember 24,
+  moss 21, clay 6.
 
 ## Risks
 

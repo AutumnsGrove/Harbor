@@ -4,9 +4,10 @@ The refinement agenda, worked through on 2026-11-03. Almost everything is now se
 answers are folded into [design.md](design.md) and recorded here with the reasoning that produced
 them.
 
-**Still open:** hybrid ranking weights and the remaining spikes in section G (S1–S4, S6, S8, S12).
-S5, S7, S10 and S11 were verified on 2026-11-18 (S7 changed the port to 8897), and S9 on 2026-11-22
-(highlights are prose; favourites are imported). Everything else is decided.
+**Still open:** hybrid ranking weights and the remaining spike in section G (S4).
+S5, S7, S10 and S11 were verified on 2026-11-18 (S7 changed the port to 8897), S9 on 2026-11-22
+(highlights are prose; favourites are imported), S3 on 2026-12-17, and S8 on 2026-12-18 (transcripts
+via a bundled yt-dlp + quickjs-ng; 8/10 from the potato). Everything else is decided.
 
 Format: ~~question~~ → **decision** → why the alternatives lost.
 
@@ -381,7 +382,8 @@ worker, no offline cache.** The tailnet is assumed up.
 Fetch captions on the potato (not the Worker — residential egress behaves better), store in
 `transcript_text`, feed FTS5 + embeddings. No captions → `transcript_state='unavailable'`, item
 still succeeds. Podcasts use a published transcript if one exists; no audio transcription in v1.
-Transcript source is a spike.
+Transcript source is a spike ([S8](plans/spikes.md#s8--video-transcript-source-from-the-potatos-ip),
+passed 2026-12-18: bundled yt-dlp + quickjs-ng, no login, throttled).
 
 ### K5. ~~Link rot~~ — **settled: scheduled re-archive + checker**
 Daily staggered slice of items older than 30 days (capped ~50/day): refresh archive/screenshot,

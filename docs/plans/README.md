@@ -202,7 +202,7 @@ happened, and `make check` is green on `main`.
 
 | # | Phase | State |
 |---|---|---|
-| — | Spikes | ◐ S1, S2, S5, S6, S7, S9, S10, S11, S12 answered (S7 → 8897); S3, S4, S8 pending |
+| — | Spikes | ◐ S1, S2, S3, S5, S6, S7, S9, S10, S11, S12 answered (S7 → 8897; S3 pass 2026-12-17); S8 pass via yt-dlp + quickjs-ng (2026-12-18); S4 pending |
 | 0 | Foundations | ✅ deployed 2026-11-18, updated to `r56.4c93aa8` and rollback-drilled 2026-11-19 |
 | 1 | Worker intake | ✅ deployed 2026-11-19; exit demo run, and the `/presign` R2 credential is now set |
 | 2 | Core library | ◐ store, Worker ingest, items API, pending window and the library UI are in the tree and green; the potato demo ran in anger on 2026-11-23, leaving two demands unrecorded (kill mid-poll, a second `replay --since`), and the scheduler skeleton waits on phase 9 |
@@ -210,8 +210,8 @@ happened, and `make check` is green on `main`.
 | 4 | Front doors | ◐ built and merged (#112, #113); **iPhone demo 2026-12-16**: Safari → Shortcut → item, and the bot's link + note with its `saved` reply. The quick page, token rotation, the 30 MB file and the second-account checks were not run, and the Android share target is unverified (no Android device) |
 | 5 | Import | ✅ **the real library imported on the potato 2026-11-23, from Settings → Import**: 1,476 items, twice (second pass all merges), the HTML twin, and a cancelled-then-resumed pass. The two criteria that need phases 8 and 10 moved to those plans' demos |
 | 6 | Images + documents | ◐ documents first: PDF text layer read and merged (#74), S6 answered; scans wait on the OCR decision (#99), and the image half is #75, whose S12 gate is now answered |
-| 7 | Transcripts | ☐ |
-| 8 | Reader + highlights | ☐ |
+| 7 | Transcripts | ◐ gate open — S8 passed 2026-12-18 (yt-dlp + quickjs-ng, 8/10 usable from the potato); build starting |
+| 8 | Reader + highlights | ◐ in progress — the anchor, reader renderer, highlight store/API, re-extraction hook, reader route, item-page highlight list and note preview have landed; the accessibility pass and the phone/desktop demo remain |
 | 9 | Tags + Spaces | ◐ built and merged (#121–#124, #135–#138): rules + equivalence property, tag manager, bulk actions, purge + Worker `DELETE /objects`, home chips, Settings → Spaces/Tags, item tag editor + Read later, bulk bar, nightly suggestions. The exit demo on the real library has not been run |
 | 10 | Hybrid search | ◐ built and merged (#131–#134): FTS5 + vector cache + cosine + RRF, `GET /api/search` (filters, cursor, degraded mode), `/api/items/{id}/related`, the bottom glassy search bar, related row, tag/source chips, S3 passed (memory gate revised). The weight-tuning session and the potato demo remain |
 | 11 | Archive + link rot | ☐ |
@@ -219,8 +219,8 @@ happened, and `make check` is green on `main`.
 | 12b | Status page, maintenance, runbook | ☐ |
 | 13 | Browser extension (post-v1) | ☐ planned, [#129](https://github.com/AutumnsGrove/Harbor/issues/129) |
 | 14 | Quiet chrome | ◐ built and deployed 2026-12-18 (`r490.427b826`, #141 + #148): schema 0005 seeded the Spaces group over all 25 Spaces, phone Home at the fold and the Needs attention page (`total` 21) walked on the real library, drawer and top-bar search pill checked on desktop; the mutating edit-mode walk and Space pick on the potato remain; Talk to Harbor stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
-| 15 | Something to look at | ◐ built and deployed 2026-12-18 (`r490.427b826`, #144 + #148): pipeline picks on new saves, seeded fallback and item picker draw on the old library; `harbor feel --dry-run` counted 233 imageless items, mean $0.00004/call (33 recorded), estimated **$0.0089** — the backfill waits on the go-ahead |
-| 16 | Edit an item | ◐ built and deployed 2026-12-18; demo ran on the real library — rename from a card, saved-date fix moved the card, cover swap/restore, retry + refile kept the text edits. One exit criterion is open: a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) |
+| 15 | Something to look at | ◐ built and deployed 2026-12-18 (`r490.427b826`, #144 + #148): pipeline picks on new saves, seeded fallback and item picker draw on the old library; `harbor feel --dry-run` counted 233 imageless items at an estimated **$0.0089** and the backfill ran 2026-12-18 17:59Z — 233 asked, 233 written, $0.00749 total; the fresh-save demo remains |
+| 16 | Edit an item | ◐ built and deployed 2026-12-18; demo ran on the real library — rename from a card, saved-date fix moved the card, cover swap/restore, retry + refile kept the text edits. One criterion failed: a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) — fixed in #158 and deployed `r494.504c18a`; the demo re-run on the potato is outstanding |
 
 ---
 

@@ -615,18 +615,26 @@ The cap and the text-vs-scan threshold are config values, not hard-coded guesses
 
 **Video and podcast jobs** (YouTube and similar, v1):
 
-1. **Fetch the transcript on the potato**, not the Worker — YouTube treats datacenter IPs harshly
-   and the potato's residential egress is the better citizen. Extract the video id and request the
-   caption track in the preferred language.
-2. **Store it** in `transcript_text`, and feed it to FTS5 and the embedding alongside the title and
+1. **Fetch the transcript on the potato**, not the Worker, with **`yt-dlp` and `quickjs-ng`** bundled
+   in the image (spike S8, 2026-12-18: the potato's plain watch-page fetch is walled 10/10 with `/sorry`
+   and the caption endpoint answers 200 with 0 bytes without a browser PO token; `yt-dlp` with
+   `--extractor-args "youtube:player_client=web_embedded"` and `--ignore-no-formats-error` got usable
+   text for 8/10, and `quickjs-ng` solves the `n` challenge without Node). No cookies, no login.
+   Extract the video id; prefer English (`HARBOR_TRANSCRIPT_LANG`), manual then auto, then any track.
+2. **Throttle the fetches.** YouTube rate-limits per IP and the block outlives the burst: one fetch
+   at a time process-wide, a minimum gap between fetches, 429 backoff, and a short cache of
+   successes. A throttled answer that silently omits the caption maps is `error`, not `unavailable`.
+3. **Store it** in `transcript_text` (capped), `transcript_lang`, `transcript_state` and
+   `transcript_fetched_at`, and feed it to FTS5 and the embedding alongside the title and
    description.
-3. **If no captions exist**, mark the item `transcript_state = 'unavailable'` and keep it — a
+4. **If no captions exist**, mark the item `transcript_state = 'unavailable'` and keep it — a
    missing transcript must never fail the save or the enrichment.
-4. **Podcasts** are best-effort the same way: use a published transcript if one exists; otherwise
+5. **Podcasts** are best-effort the same way: use a published transcript if one exists; otherwise
    leave the field empty rather than transcribing audio in v1.
 
-The exact transcript source is a spike (see open-questions G): the caption endpoint is not a
-stable public API, so the implementation needs a fallback and must degrade quietly.
+The source is not a stable public API, so the implementation needs a fallback and must degrade
+quietly: the transcript is a child process and a stored column, never a reason a save fails. See
+[plans/spikes.md](plans/spikes.md) S8 for the numbers.
 
 Failures: retry **3× with backoff over ~an hour** — tracked on the item (`attempts`,
 `next_attempt_at`, `last_error`), not on the Worker job — then park the item as `failed` with the
@@ -1420,6 +1428,26 @@ the first real import. Details, the milestone, and the cut list are in
   `--dry-run` first (count + estimate from `usage_calls`, no network, no write — the run waits for
   Autumn's number). Full plan: [`plans/15-something-to-look-at.md`](plans/15-something-to-look-at.md).
 
+**Settled in the 2026-12-18 transcript pass (spike S8)**
+
+- **The transcript source is a pinned bundled `yt-dlp` with `quickjs-ng` as its JS runtime**, not a
+  hand-rolled request: YouTube's watch page and InnerTube `player` wall the potato, the caption
+  endpoint answers 200 with 0 bytes without a browser PO token (from any IP), and `yt-dlp`'s
+  `web_embedded` client plus `--ignore-no-formats-error` returned 8/10 usable transcripts
+  (spike S8 numbers). quickjs-ng (2.5 MB, static) solves the `n` challenge; node is not needed and
+  still stays out of the image. Both binaries are build-time downloads pinned by version and
+  checksum — yt-dlp's fixes to YouTube's changes ride normal image updates. `yt-dlp` is
+  glibc-linked, so the runtime base is `distroless/cc-debian12` (still no shell).
+- **Invariant 8 keeps its meaning — one Go service, one process, no Node** — with a narrow exception:
+  the image carries those two helper binaries, run as child processes for transcript fetches only.
+- **Fetches are throttled and 429s are respected:** one transcript fetch at a time process-wide, a
+  minimum gap, backoff on 429, a short success cache; the per-IP limit is real and outlives the burst
+  (observed 20+ minutes on the potato). A throttled player answer that omits the caption maps is
+  recorded as `error` (retry later), never as `unavailable`.
+- **No cookies, no login.** A video whose owner disabled embedding or captions, or that is gone,
+  is `unavailable` and stays a usable item. Podcasts use a published transcript when one exists.
+  Full plan: [`plans/07-transcripts.md`](plans/07-transcripts.md).
+
 **Also settled**
 
 - Go for the potato service; SvelteKit embedded (Python loses on deployment and memory).
@@ -1439,10 +1467,10 @@ the first real import. Details, the milestone, and the cut list are in
 ### Still open
 
 - Hybrid ranking weights (keyword vs semantic) — tune once there is real search data.
-- The remaining implementation spikes: **Browser Rendering on the free plan (S4)** and **video
-  transcripts (S8)**. S3 was answered on 2026-12-17 (numbers in §8); S1, S2, S5, S6, S7, S9, S10,
-  S11 and S12 were answered earlier — see [plans/spikes.md](plans/spikes.md). Nova's `embed`
-  prerequisite is no longer a blocker.
+- The remaining implementation spike: **Browser Rendering on the free plan (S4)**. S3 was answered on
+  2026-12-17 (numbers in §8) and S8 on 2026-12-18 (yt-dlp + quickjs-ng, 8/10 from the potato); S1, S2,
+  S5, S6, S7, S9, S10, S11 and S12 were answered earlier — see
+  [plans/spikes.md](plans/spikes.md). Nova's `embed` prerequisite is no longer a blocker.
 
 ### How it is built (settled 2026-11-03)
 

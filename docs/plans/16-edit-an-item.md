@@ -1,6 +1,6 @@
 # Phase 16 — Edit an item: fix the date, the picture, the name and the link
 
-**Status:** ◐ built and deployed 2026-12-18; the exit demo ran on the real library but one criterion did not pass — a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) · **Design refs:**
+**Status:** ◐ built and deployed 2026-12-18; the exit demo ran on the real library. Its one failed criterion — a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) — is fixed in [#158](https://github.com/AutumnsGrove/Harbor/pull/158), deployed 2026-12-18 (`r494.504c18a`); the demo re-run on the potato is outstanding · **Design refs:**
 [§7](../design.md#7-data-model-sketch--open-in-details), [§9](../design.md#9-ui-sveltekit-embedded) ·
 **Depends on:** phase 3 (the item row), phase 9 (tags and bulk actions), phase 15 (the cover feel) ·
 **Gate:** none · **Est:** a weekend
@@ -110,6 +110,12 @@ Deployed `7e8a590` to the potato (`r483.7e8a590`) and ran the demo on the real l
   survive the retry.
 
 `make check` green on main (CI run 50224086413, including fuzz and e2e).
+
+**#154 fixed after the demo** (#158, deployed `r494.504c18a`): `ApplyEnrichment` now keeps the row's
+stored `og_json` picture (`image` or `cover`) when a pass finds none of its own, and a new page image
+still replaces it whole; the pipeline skips the cover-feel call for a row whose stored picture is kept.
+Tests: a store table test (preserve, replace, non-JSON) and a pipeline repro of the gym item. The
+exit criterion is re-run on the potato with the next walk.
 
 ## Risks
 
