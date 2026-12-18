@@ -15,7 +15,7 @@ built, and what "done" means for each step.
 | [README.md](README.md) (this file) | Sequencing, dependencies, invariants, and what "done" means. |
 | [testing.md](testing.md) | The TDD + fuzzing contract every phase is held to. |
 | [spikes.md](spikes.md) | The twelve verifications that gate a phase, with pass conditions. |
-| `00`–`15-*.md` | One plan per phase: goal, deliverables, tests first, tasks, exit demo, risks. |
+| `00`–`16-*.md` | One plan per phase: goal, deliverables, tests first, tasks, exit demo, risks. |
 | [design/mockup/](../../design/mockup/README.md) | The visual reference the UI is ported from. |
 
 Suggested reading order before the first build session: this file → [spikes.md](spikes.md) →
@@ -139,6 +139,7 @@ spikes ──► 00 foundations ──► 01 worker ──► 02 core library �
 | 13 | [13-extension.md](13-extension.md) (post-v1) | 4, 8 | — | Save from Zen, a highlight on the page, and the highlight painted on revisit |
 | 14 | [14-quiet-chrome.md](14-quiet-chrome.md) | 3, 9, 10 | — | The library opens on items: Spaces on a shelf (list screen + floating drawer), a hazard that vanishes at zero, search floating where it belongs |
 | 15 | [15-something-to-look-at.md](15-something-to-look-at.md) | 3 | — | Imageless saves wear one of eight painted covers the model picked; no gradient-with-glyph placeholder anywhere |
+| 16 | [16-edit-an-item.md](16-edit-an-item.md) | 3, 9, 15 | — | Fix an item after it is saved: its date, its picture, its name and its link, and the fix stays |
 
 The table is in **build sequence** order, not number order; the numbers are stable ids that the
 design doc, the mockup notes and the commit history refer to.
@@ -219,6 +220,7 @@ happened, and `make check` is green on `main`.
 | 13 | Browser extension (post-v1) | ☐ planned, [#129](https://github.com/AutumnsGrove/Harbor/issues/129) |
 | 14 | Quiet chrome | ☐ planned — the mockup and the plan are written; the Talk to Harbor button stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
 | 15 | Something to look at | ☐ planned — the mockup draws all eight covers; the backfill waits on its `--dry-run` count and estimate |
+| 16 | Edit an item | ☐ planned, [#149](https://github.com/AutumnsGrove/Harbor/issues/149) |
 
 ---
 
