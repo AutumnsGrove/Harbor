@@ -20,24 +20,21 @@ one gates and the pass condition that has to be met.
 | S5 | Nova `embed` live call | phase 3 smoke / phase 10 exit | 45 min | **pass** |
 | S6 | PDF text extraction in Go | phase 6 exit | 2 h | **pass** — ledongthuc/pdf + our walker; OCR split to #99 |
 | S7 | Port 8895 free | phase 0 start | 5 min | **changed-plan → 8897** |
-| S8 | Video transcript source | phase 7 exit | 90 min | pending |
+| S8 | Video transcript source | phase 7 exit | 90 min | **pass, via yt-dlp + quickjs** — 8/10 usable from the potato (2026-12-18); no login, direct caption endpoints dead, per-IP throttle real |
 | S9 | Real Raindrop export sample | phase 5 start | 30 min | **pass, plan corrected** |
 | S10 | Tailscale serve headers + Docker peer address | phase 0 start | 45 min | **pass** |
 | S11 | Nova as a dependency in CI/Docker | phase 0 exit | 45 min | **pass** |
 | S12 | Image decode memory + EXIF | phase 6 exit | 90 min | **pass** — 50 MP cap; no EXIF dependency |
 
-S7, S9, S10 and S11 are cheap and can be done now (S9 is ten minutes in Raindrop's export screen
-plus sanitising) — S7, S9, S10 and S11 are all answered now. S1/S2 are prerequisites for writing
-the Worker; they were run on 2026-11-19 and both passed, so phase 1 is unblocked.
-S3/S4/S6/S8 are cheap to defer until their phase, but each can invalidate a design assumption, so
-they must be answered *before* the phase's code is finished, not after.
+Every spike is answered except **S4 (Browser Rendering on the free plan)**, which gates phase 11:
+S1 and S2 passed 2026-11-19 (S1 with a design correction about chunked bodies, so phase 1 is
+unblocked), S3 on 2026-12-17, and S8 on 2026-12-18. S5, S7, S10 and S11 were run on 2026-11-18: S7
+changed the port, S5 and S10 passed in full, and S11 passed locally with its GitHub Actions half
+confirmed on 2026-11-19 by the first green `main` run and an anonymous pull on the potato. S6 and
+S12 passed with their phases, S9 on 2026-11-22 against the real export with one plan correction
+(highlights are prose, not structured rows; favourites are imported).
 
-S5, S7, S10 and S11 were run on 2026-11-18. S7 changed the port; S5 and S10 passed in full; S11
-passed locally, and its GitHub Actions half was confirmed on 2026-11-19 by the first green `main`
-run and an anonymous pull on the potato. S1 and S2 were run on 2026-11-19 and both passed (S1 with a
-design correction about chunked bodies). S9 was run on 2026-11-22 against the real export and passed
-with one plan correction (highlights are prose, not structured rows; favourites are imported). The
-remaining spikes are still open.
+The gates are still gates: S4 must be answered before phase 11's code is finished, not after.
 
 ---
 
@@ -374,6 +371,47 @@ potato clearly outperforms the Worker IP; no dependency on a login.
 (+40 MB, adds an update surface), (b) transcript "unavailable" in v1 and the phase 7 scope shrinks to
 podcasts-with-published-transcripts, (c) drop phase 7 to a later version. Record the choice in
 design.md §6/§13 — a flaky transcript path must never be able to fail a save either way.
+
+**Verdict (2026-12-18): pass, via option (a) — a pinned bundled `yt-dlp` with `quickjs-ng` as its
+JS runtime, and a throttle-aware fetch.**
+
+**What happened:** 10 real videos from the potato's library (Ruby on Rails: The Documentary, How We
+Built The ISS, a Minecraft city, a tiny e-reader, VibeOS, "why nepos always win", Medieval Cat Laws,
+two house mixes, and a Japanese snow-camping vlog).
+
+- **The direct path is dead for everyone, not just the potato.** The potato's plain watch-page fetch
+  answered `302 → google.com/sorry` for 10/10; InnerTube `player` answered `LOGIN_REQUIRED` for
+  WEB, MWEB, TVHTML5 and ANDROID_VR; `yt-dlp 2026.12.12` with its default client said "Sign in to
+  confirm you're not a bot". `oEmbed` still answers 200, so phase 3's metadata path is unaffected.
+  From a second residential IP the watch page listed the caption tracks, but every `api/timedtext`
+  URL answered `200` with **0 bytes** and `youtubei/v1/get_transcript` answered `400
+  FAILED_PRECONDITION` — the PO-token gate Polaris hit in 2026-09.
+- **yt-dlp with `--extractor-args "youtube:player_client=web_embedded"` and
+  `--ignore-no-formats-error` returns 8/10 usable transcripts from the potato** (2,507–36,737 chars
+  each): the manual English track where there is one (the Japanese vlog has one), auto-generated
+  English otherwise (the house mixes). The other 2/10 are clean "no captions" signals, not errors:
+  `z3pV6FHvcgM` (VibeOS, playability ERROR) and `jD3b1s-s9bk` (Medieval Cat Laws, captions disabled —
+  zero tracks). No cookies or login anywhere.
+- **The JS runtime:** yt-dlp-ejs needs a JS runtime to solve the `n` challenge; the potato's system
+  node 20.20.2 is refused ("node (unsupported)"), node 24 works, and **`quickjs-ng 0.18.0` (2.5 MB,
+  static) works too** — it produced the same text byte-for-byte on `94TqE7ynYWs` (7,114 chars) and
+  `HDKUEXBF3B4` (36,737 chars). Choosing quickjs keeps Node out of the image.
+- **The throttle is real.** After the 10-video run (~18 yt-dlp calls, 2 s apart) the potato's IP was
+  throttled for 20+ minutes: first an HTTP 429 on the page fetch, then `web_embedded` player answers
+  with the caption maps silently omitted (no error). This matches Polaris's 2026-10 note: a per-IP
+  limit with a cooldown tail, and failed attempts prolong it. One fetch at a time, a gap between
+  fetches, 429 backoff and a short success cache are part of the source, and a player answer that
+  omits the caption maps while throttled is `error`, not `unavailable`.
+- **Cost:** `yt-dlp_linux_aarch64` is 40.8 MB and glibc-linked, so the runtime base becomes
+  `distroless/cc-debian12` (still no shell); quickjs is 2.5 MB. Both are build-time downloads pinned
+  by version and checksum, so yt-dlp's fixes to YouTube's changes ride normal image updates.
+- Not re-measured: the Cloudflare Worker IP comparison. The potato's own plain fetch is already
+  walled, so the verdict does not rest on it.
+
+**Consequence:** design.md §6 records yt-dlp + quickjs as the source and the throttle policy; §13
+records the decision and the narrow exception to invariant 8 (the two helper binaries live in the
+image and run as child processes for transcript fetches only — the service is still one Go process
+and Node is still absent). Phase 7 builds against it.
 
 ---
 
