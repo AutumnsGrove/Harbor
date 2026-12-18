@@ -1,0 +1,334 @@
+package transcripts
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ytDlpInfo is the subset of `yt-dlp -j` this package reads: the two caption
+// maps. Subtitles are the manual tracks; automatic_captions is YouTube's own
+// ASR output plus every auto-translated language — never all of them, only the
+// one pickTrack chooses.
+type ytDlpInfo struct {
+	Title             string                 `json:"title"`
+	Subtitles         map[string][]subFormat `json:"subtitles"`
+	AutomaticCaptions map[string][]subFormat `json:"automatic_captions"`
+}
+
+type subFormat struct {
+	Ext string `json:"ext"`
+}
+
+// pickTrack chooses the one caption track to fetch, in one order: for each
+// preferred language a manual track, then for each an auto-generated one, then
+// any manual track, then any auto track. A regional key (en-US) counts for its
+// base preference (en). The fallback order over the maps is sorted so the
+// choice does not depend on Go's map iteration.
+func pickTrack(info ytDlpInfo, langs []string) (lang string, auto bool, ok bool) {
+	for _, pref := range langs {
+		if key := matchLang(info.Subtitles, pref); key != "" {
+			return key, false, true
+		}
+	}
+	for _, pref := range langs {
+		if key := matchLang(info.AutomaticCaptions, pref); key != "" {
+			return key, true, true
+		}
+	}
+	if key := firstSorted(info.Subtitles); key != "" {
+		return key, false, true
+	}
+	if key := firstSorted(info.AutomaticCaptions); key != "" {
+		return key, true, true
+	}
+	return "", false, false
+}
+
+func matchLang(tracks map[string][]subFormat, pref string) string {
+	pref = strings.ToLower(strings.TrimSpace(pref))
+	if pref == "" || len(tracks) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(tracks))
+	for key := range tracks {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if strings.ToLower(key) == pref {
+			return key
+		}
+	}
+	for _, key := range keys {
+		if strings.HasPrefix(strings.ToLower(key), pref+"-") {
+			return key
+		}
+	}
+	return ""
+}
+
+func firstSorted(tracks map[string][]subFormat) string {
+	if len(tracks) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(tracks))
+	for key := range tracks {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys[0]
+}
+
+// Cue is one timed caption line or block, before paragraphing.
+type Cue struct {
+	Start time.Duration
+	End   time.Duration
+	Text  string
+}
+
+// ParagraphGap is how far apart captions can be before the plain text starts a
+// new paragraph: a real pause, not the space between two cues of one sentence.
+const ParagraphGap = 30 * time.Second
+
+// Plain joins captions into plain text: HTML entities decoded and tags
+// stripped, rolling auto-caption repeats removed, one line per paragraph with
+// the rest joined by spaces.
+func Plain(cues []Cue) string {
+	var paras []string
+	var current []string
+	var prevEnd time.Duration
+	havePrev := false
+	last := ""
+
+	flush := func() {
+		if len(current) > 0 {
+			paras = append(paras, strings.Join(current, " "))
+			current = nil
+		}
+	}
+	for _, cue := range cues {
+		end := cue.End
+		if end < cue.Start {
+			end = cue.Start
+		}
+		if havePrev && cue.Start-prevEnd >= ParagraphGap {
+			flush()
+		}
+		prevEnd = end
+		havePrev = true
+
+		for _, raw := range strings.Split(cue.Text, "\n") {
+			line := collapseSpace(cleanText(raw))
+			if line == "" || line == last {
+				continue
+			}
+			if last != "" && strings.HasPrefix(line, last) {
+				rest := strings.TrimPrefix(line, last)
+				if strings.HasPrefix(rest, " ") {
+					if trimmed := strings.TrimSpace(rest); trimmed != "" {
+						current = append(current, trimmed)
+					}
+					last = line
+					continue
+				}
+			}
+			current = append(current, line)
+			last = line
+		}
+	}
+	flush()
+	return strings.Join(paras, "\n\n")
+}
+
+var tagRE = regexp.MustCompile(`<[^>]*>`)
+
+func cleanText(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	s = tagRE.ReplaceAllString(s, "")
+	return html.UnescapeString(s)
+}
+
+func collapseSpace(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// ParseJSON3 reads YouTube's timedtext json3 document. Events with no segs are
+// cue points, not text; events' segs join into one cue.
+func ParseJSON3(data []byte) ([]Cue, error) {
+	var doc struct {
+		Events []struct {
+			TStartMs int64 `json:"tStartMs"`
+			Duration int64 `json:"dDurationMs"`
+			Segs     []struct {
+				UTF8 string `json:"utf8"`
+			} `json:"segs"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("transcripts: caption payload: %w", err)
+	}
+	cues := make([]Cue, 0, len(doc.Events))
+	for _, ev := range doc.Events {
+		if len(ev.Segs) == 0 {
+			continue
+		}
+		var b strings.Builder
+		for _, seg := range ev.Segs {
+			b.WriteString(seg.UTF8)
+		}
+		text := collapseSpace(cleanText(b.String()))
+		if text == "" {
+			continue
+		}
+		cues = append(cues, Cue{
+			Start: time.Duration(ev.TStartMs) * time.Millisecond,
+			End:   time.Duration(ev.TStartMs+ev.Duration) * time.Millisecond,
+			Text:  text,
+		})
+	}
+	return cues, nil
+}
+
+var cueTimeRE = regexp.MustCompile(`(?m)^\s*((?:\d{1,3}:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d{1,3}:)?\d{1,2}:\d{2}[.,]\d{1,3})`)
+
+// ParseVTT reads a WebVTT caption file: cue ids, STYLE/REGION/NOTE blocks and
+// cue settings are skipped; inline tags are stripped by Plain.
+func ParseVTT(data []byte) ([]Cue, error) {
+	return parseTimedText(strings.ReplaceAll(string(data), "\r\n", "\n"))
+}
+
+// ParseSRT reads a SubRip caption file, including the comma milliseconds and
+// CRLF line endings.
+func ParseSRT(data []byte) ([]Cue, error) {
+	return parseTimedText(strings.ReplaceAll(string(data), "\r\n", "\n"))
+}
+
+// parseTimedText handles the shared block shape of VTT and SRT: blocks
+// separated by blank lines, a timing line, then the cue's text lines.
+func parseTimedText(text string) ([]Cue, error) {
+	text = strings.TrimPrefix(text, "\ufeff")
+	blocks := splitBlocks(text)
+	cues := make([]Cue, 0, len(blocks))
+	for _, block := range blocks {
+		lines := strings.Split(block, "\n")
+		timingAt := -1
+		var start, end time.Duration
+		for i, line := range lines {
+			m := cueTimeRE.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			timingAt = i
+			var err error
+			start, err = parseCueTime(m[1])
+			if err != nil {
+				return nil, err
+			}
+			end, err = parseCueTime(m[2])
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
+		if timingAt < 0 {
+			continue // header, STYLE, REGION, NOTE or stray block
+		}
+		var body []string
+		for _, line := range lines[timingAt+1:] {
+			if t := strings.TrimSpace(line); t != "" {
+				body = append(body, t)
+			}
+		}
+		if len(body) == 0 {
+			continue
+		}
+		cues = append(cues, Cue{Start: start, End: end, Text: strings.Join(body, " ")})
+	}
+	return cues, nil
+}
+
+func splitBlocks(text string) []string {
+	var blocks []string
+	var cur []string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			if len(cur) > 0 {
+				blocks = append(blocks, strings.Join(cur, "\n"))
+				cur = nil
+			}
+			continue
+		}
+		cur = append(cur, line)
+	}
+	if len(cur) > 0 {
+		blocks = append(blocks, strings.Join(cur, "\n"))
+	}
+	return blocks
+}
+
+// parseCueTime reads [HH:]MM:SS[.,]mmm — the comma is SRT's separator.
+func parseCueTime(raw string) (time.Duration, error) {
+	s := strings.ReplaceAll(strings.TrimSpace(raw), ",", ".")
+	parts := strings.Split(s, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0, fmt.Errorf("transcripts: bad cue time %q", raw)
+	}
+	var secs float64
+	if len(parts) == 3 {
+		h, err := strconv.Atoi(parts[0])
+		if err != nil {
+			return 0, fmt.Errorf("transcripts: bad cue time %q", raw)
+		}
+		m, err := strconv.Atoi(parts[1])
+		if err != nil {
+			return 0, fmt.Errorf("transcripts: bad cue time %q", raw)
+		}
+		f, err := strconv.ParseFloat(parts[2], 64)
+		if err != nil {
+			return 0, fmt.Errorf("transcripts: bad cue time %q", raw)
+		}
+		secs = float64(h*3600+m*60) + f
+	} else {
+		m, err := strconv.Atoi(parts[0])
+		if err != nil {
+			return 0, fmt.Errorf("transcripts: bad cue time %q", raw)
+		}
+		f, err := strconv.ParseFloat(parts[1], 64)
+		if err != nil {
+			return 0, fmt.Errorf("transcripts: bad cue time %q", raw)
+		}
+		secs = float64(m*60) + f
+	}
+	return time.Duration(secs * float64(time.Second)), nil
+}
+
+// firstSubtitleFile finds the one .json3 file yt-dlp wrote in its temp dir.
+func firstSubtitleFile(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json3") {
+			return filepath.Join(dir, entry.Name()), nil
+		}
+	}
+	return "", errors.New("no subtitle file")
+}
+
+func fileSize(path string) (int64, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
+}
