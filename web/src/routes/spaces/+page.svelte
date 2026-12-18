@@ -1,10 +1,11 @@
 <script lang="ts">
 	// The Spaces list screen (plans/14-quiet-chrome.md): a second screen on the
-	// phone (reached from the top-left button on Home, with Settings on its gear)
+	// phone (reached from the top-left button on Home; Harbor at its top-left leads back, Settings on its gear)
 	// and the same grouped list as the desktop drawer. Edit mode belongs to this
 	// screen; the drawer is navigation only.
 	import Icon from '../../lib/components/Icon.svelte';
 	import SpaceList from '../../lib/components/SpaceList.svelte';
+	import Wordmark from '../../lib/components/Wordmark.svelte';
 
 	let editing = $state(false);
 </script>
@@ -15,10 +16,14 @@
 
 <div class="spaces-screen">
 	<div class="spaces-phonehead">
+		<a class="brand" href="/" aria-label="Harbor, back to the library">
+			<img class="brand-icon" src="/favicon.svg" alt="" width="28" height="28" />
+			<Wordmark size={22} />
+		</a>
+		<span class="sp"></span>
 		<a class="ibtn" href="/settings" aria-label="Settings" title="Settings">
 			<Icon name="settings" size={18} />
 		</a>
-		<span class="sp"></span>
 		{#if editing}
 			<button class="btn sm pri" type="button" onclick={() => (editing = false)}>Done</button>
 		{:else}

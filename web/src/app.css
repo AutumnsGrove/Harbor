@@ -132,12 +132,16 @@ a {
 .app {
 	position: relative;
 	min-height: 100dvh;
+	/* Installed to the Home Screen the page runs edge to edge, so the status bar and
+	   Dynamic Island sit on top of it. Start below them or the bar's buttons
+	   are under the system chrome and cannot be tapped. */
+	padding-top: env(safe-area-inset-top);
 	container: app / inline-size;
 }
 
 .top {
 	position: sticky;
-	top: 0;
+	top: env(safe-area-inset-top);
 	z-index: 20;
 	display: flex;
 	align-items: center;
@@ -3040,13 +3044,60 @@ button.hl-row:focus-visible {
 	pointer-events: none;
 }
 
-/* the hazard: only rendered while undismissed failures exist */
-.ibtn.hz {
-	position: relative;
-	color: var(--amb);
-	background: var(--amb-soft);
+/* The round icon button of the bars (design/mockup/css/components.css). */
+.ibtn {
+	all: unset;
+	box-sizing: border-box;
+	cursor: pointer;
 	display: grid;
 	place-items: center;
+	flex: none;
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	background: var(--surf);
+	color: var(--mute);
+	transition:
+		background var(--dur),
+		color var(--dur);
+}
+
+.ibtn:hover {
+	background: var(--surf3);
+	color: var(--ink);
+}
+
+.ibtn:focus-visible {
+	outline: 2px solid var(--acc);
+	outline-offset: 2px;
+}
+
+.ibtn[aria-pressed='true'],
+.ibtn[aria-current='page'] {
+	color: var(--ink);
+}
+
+.ibtn.acc {
+	background: var(--acc);
+	color: var(--acc-ink);
+}
+
+.ibtn svg {
+	width: 18px;
+	height: 18px;
+}
+
+/* the hazard: only rendered while undismissed failures exist. A pill, the
+   icon on the left and the count on the right. */
+.ibtn.hz {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	width: auto;
+	padding: 0 14px 0 11px;
+	border-radius: var(--pill);
+	color: var(--amb);
+	background: var(--amb-soft);
 }
 
 .ibtn.hz:hover {
@@ -3055,26 +3106,16 @@ button.hl-row:focus-visible {
 }
 
 .hz-count {
-	position: absolute;
-	right: -3px;
-	top: -3px;
-	min-width: 17px;
-	height: 17px;
-	padding: 0 4px;
-	border-radius: 9px;
-	background: var(--amb);
-	color: var(--amb-ink);
-	font-size: 10.5px;
+	font-size: var(--t-s);
 	font-weight: 600;
-	line-height: 17px;
-	text-align: center;
-	box-shadow: 0 0 0 2px var(--bg);
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
 }
 
 /* the desktop drawer: closed on load, floating over the grid */
 .drawer {
 	position: fixed;
-	top: 76px;
+	top: calc(76px + env(safe-area-inset-top));
 	left: max(18px, calc((100cqi - 1280px) / 2 + 18px));
 	z-index: 40;
 	width: 312px;
@@ -3494,7 +3535,7 @@ button.hl-row:focus-visible {
 /* the search pill leaves the bottom band for the top bar on wide screens */
 @container app (min-width: 721px) {
 	.search-dock {
-		top: 12px;
+		top: calc(12px + env(safe-area-inset-top));
 		bottom: auto;
 		left: 50%;
 		right: auto;

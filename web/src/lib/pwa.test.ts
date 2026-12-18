@@ -136,3 +136,27 @@ describe('service workers', () => {
 		expect(names.filter((name) => /service-worker|sw\.js/.test(name))).toEqual([]);
 	});
 });
+
+// A stylesheet's ?raw import is blanked under vitest unless the config lets it through.
+const appCss = Object.values(
+	import.meta.glob('../app.css', { query: '?raw', import: 'default', eager: true })
+)[0] as string;
+
+describe('the installed app on a phone', () => {
+	it('runs under the status bar and says so', () => {
+		expect(appHtml).toContain('viewport-fit=cover');
+		expect(appHtml).toContain(
+			'name="apple-mobile-web-app-status-bar-style" content="black-translucent"'
+		);
+	});
+
+	it('starts everything below the status bar, so the top bar can be tapped', () => {
+		// the shell, the sticky bar, and the two fixed top-anchored controls
+		expect(appCss).toMatch(/\.app \{[^}]*padding-top: env\(safe-area-inset-top\)/);
+		expect(appCss).toMatch(/\.top \{[^}]*top: env\(safe-area-inset-top\)/);
+		expect(appCss).toMatch(
+			/\.search-dock \{[^}]*top: calc\(12px \+ env\(safe-area-inset-top\)\)/
+		);
+		expect(appCss).toMatch(/\.drawer \{[^}]*top: calc\(76px \+ env\(safe-area-inset-top\)\)/);
+	});
+});

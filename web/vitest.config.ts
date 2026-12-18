@@ -13,6 +13,8 @@ export default defineConfig({
 	resolve: { conditions: ['browser'] },
 	test: {
 		include: ['src/**/*.test.ts'],
-		environment: 'node'
+		environment: 'node',
+		// app.css is read as text by the PWA test; vitest blanks stylesheets otherwise.
+		css: { include: [/app\.css/] }
 	}
 });
