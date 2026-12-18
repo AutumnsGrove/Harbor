@@ -1,6 +1,6 @@
 # Phase 14 — Quiet chrome: a shelf for Spaces, a hazard that waits
 
-**Status:** planned · **Design refs:** [§7](../design.md#7-data-model-sketch--open-in-details),
+**Status:** ◐ built and deployed 2026-12-18 (`r490.427b826`, #141 and #148); the read-only phone and desktop walk ran on the real library — the mutating group-editing walk and the Space pick/filter flow on the potato remain · **Design refs:** [§7](../design.md#7-data-model-sketch--open-in-details),
 [§9](../design.md#9-ui-sveltekit-embedded), [§13](../design.md#13-decisions-log) ·
 **Depends on:** phase 3 (the failure list), phase 9 (Spaces), phase 10 (the search pill) ·
 **Gate:** none · **Est:** a weekend
@@ -317,6 +317,30 @@ Demo (on the real library, on the phone and a desktop browser):
    reload it is still gone. Retry the one dismissed save from its item page and it reappears if it fails
    again.
 6. `GET /api/spaces` returns groups + spaces; `GET /api/attention` reports `total` 0.
+
+## What actually happened (2026-12-18)
+
+Deployed `427b826` to the potato (`r490.427b826`; 1,482 items) and walked the live app read-only, so no
+groups, Spaces or dismissals were changed on the real library:
+
+- **API.** `GET /api/spaces` answers 25 Spaces in one `Spaces` group (position 0), none ungrouped — the
+  0005 migration seeded the default group over every existing Space. `GET /api/attention` answers
+  `{items: 21, total: 21}`.
+- **Phone Home (390×844).** `.homebar` present with title `Everything`, hazard reading 21; no
+  `.space-chips`, no inline `.attention` panel; the first card sits at y=64, inside the fold. The
+  bar's first button opens `/spaces`: 26 rows (Everything + 25 Spaces) under the `Spaces` group, gear
+  left, Edit and New Space right.
+- **Needs attention.** `/needs-attention` lists all 21 rows with `21 saves waiting`, Retry all and
+  Dismiss all; the Settings row is always present and shows the count pill.
+- **Desktop (1440×950).** Heading row `Everything`, drawer closed on load, the toggle opens it (26
+  rows), Escape closes it; the search pill sits at y=12 in the top bar; the save plus stays bottom-right.
+- **Still to do on the box:** the edit-mode group walk (rename / reorder / create / delete), picking a
+  Space from the drawer and the Spaces screen (the Playwright specs cover both against a stub API),
+  and the dismiss/retry lifecycle on real failures. Talk to Harbor remains parked on #127.
+
+Noted in passing (pre-existing, not this phase): the production CSP `style-src 'self'` blocks Svelte's
+inline style attributes (`--cols-mobile`, the wordmark's font-size, a card's `--ratio`), so those
+declarations are logged as violations in the browser console on the live box.
 
 ## Risks
 
