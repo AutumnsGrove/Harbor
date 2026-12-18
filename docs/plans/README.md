@@ -140,6 +140,7 @@ spikes ──► 00 foundations ──► 01 worker ──► 02 core library �
 | 14 | [14-quiet-chrome.md](14-quiet-chrome.md) | 3, 9, 10 | — | The library opens on items: Spaces on a shelf (list screen + floating drawer), a hazard that vanishes at zero, search floating where it belongs |
 | 15 | [15-something-to-look-at.md](15-something-to-look-at.md) | 3 | — | Imageless saves wear one of eight painted covers the model picked; no gradient-with-glyph placeholder anywhere |
 | 16 | [16-edit-an-item.md](16-edit-an-item.md) | 3, 9, 15 | — | Fix an item after it is saved: its date, its picture, its name and its link, and the fix stays |
+| 17 | [17-item-actions-and-images.md](17-item-actions-and-images.md) | 3, 16 (media groundwork from 6) | — | Force a fetch or a new summary on any item, add an image as a new image item or to an existing gallery, and keep an imported cover through a re-read |
 
 The table is in **build sequence** order, not number order; the numbers are stable ids that the
 design doc, the mockup notes and the commit history refer to.
@@ -221,6 +222,7 @@ happened, and `make check` is green on `main`.
 | 14 | Quiet chrome | ☐ planned — the mockup and the plan are written; the Talk to Harbor button stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
 | 15 | Something to look at | ☐ planned — the mockup draws all eight covers; the backfill waits on its `--dry-run` count and estimate |
 | 16 | Edit an item | ☐ planned, [#149](https://github.com/AutumnsGrove/Harbor/issues/149) |
+| 17 | Item actions + images | ◐ built and tested locally 2026-12-18; the potato deploy and exit demo are pending — Fetch again / Summarize again, imported covers kept through a re-read (#154), composer image items, item galleries and `/api/media/` |
 
 ---
 

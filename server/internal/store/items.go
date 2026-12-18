@@ -24,6 +24,10 @@ var ErrNotFound = errors.New("store: not found")
 // path calls MergeItem and never sees this.
 var ErrDuplicateURL = errors.New("store: an item with that canonical URL already exists")
 
+// ErrDeletedItem is returned by an explicit item action on a row in Recently
+// deleted: restoring it first makes the intent unambiguous.
+var ErrDeletedItem = errors.New("store: item is in Recently deleted")
+
 // ItemInput is one save, whatever door it came through. URL is the *canonical*
 // URL (canon.CanonicalURL has already run); nil means a pure note.
 type ItemInput struct {
@@ -45,8 +49,12 @@ type ItemInput struct {
 
 	ImportRef string
 	Priority  int
-	Tags      []string
-	ReadLater bool
+	State     model.State // empty: queued
+	// PromptVersion is only set for a row that is filed without a model call
+	// (a local image item, phase 17); ordinary saves leave it empty.
+	PromptVersion string
+	Tags          []string
+	ReadLater     bool
 
 	// Imports preserve history: CreatedAt and SavedAt are honoured when set.
 	// A normal save leaves them zero and gets the same "now".
@@ -138,7 +146,7 @@ const itemColumns = `seq, id, url, url_original, title, note, kind, kind_source,
 	extract_version, extract_error, enriched_at, transcript_text, transcript_state,
 	transcript_lang, transcript_fetched_at, link_status, last_checked_at, deleted_at,
 	created_at, saved_at, updated_at, attention_dismissed_at, cover_feel,
-	edited_fields, cover_source, cover_key`
+	edited_fields, cover_source, cover_key, queue_mode`
 
 // CreateItem writes a new item and its FTS row in one transaction. A duplicate
 // canonical URL is ErrDuplicateURL — the merge rule lives in MergeItem, so a
@@ -232,6 +240,10 @@ func writeItemTx(ctx context.Context, tx *sql.Tx, in ItemInput, merge bool) (mod
 		}
 
 		if !found {
+			state := in.State
+			if state == "" {
+				state = model.StateQueued
+			}
 			item := model.Item{
 				ID:              in.ID,
 				URL:             in.URL,
@@ -247,8 +259,9 @@ func writeItemTx(ctx context.Context, tx *sql.Tx, in ItemInput, merge bool) (mod
 				OGJSON:          jsonOr(in.OGJSON, "{}"),
 				Source:          sourceOrDefault(in.Source),
 				ImportRef:       in.ImportRef,
-				State:           model.StateQueued,
+				State:           state,
 				Priority:        in.Priority,
+				PromptVersion:   in.PromptVersion,
 				LinkStatus:      "ok",
 				CreatedAt:       created,
 				SavedAt:         saved,
@@ -695,7 +708,7 @@ func updateItemRow(ctx context.Context, tx *sql.Tx, m model.Item) error {
 		extract_version = ?, extract_error = ?, enriched_at = ?, transcript_text = ?, transcript_state = ?,
 		transcript_lang = ?, transcript_fetched_at = ?, link_status = ?, last_checked_at = ?, deleted_at = ?,
 		created_at = ?, saved_at = ?, updated_at = ?, attention_dismissed_at = ?, cover_feel = ?,
-		edited_fields = ?, cover_source = ?, cover_key = ?
+		edited_fields = ?, cover_source = ?, cover_key = ?, queue_mode = ?
 		WHERE id = ?`,
 		m.URL, m.URLOriginal, m.Title, m.Note, string(m.Kind), string(m.KindSource), m.Summary,
 		m.ContentText, m.ContentMD, m.DetailsJSON, m.OGJSON, string(m.Source), m.ImportRef,
@@ -703,7 +716,7 @@ func updateItemRow(ctx context.Context, tx *sql.Tx, m model.Item) error {
 		m.ExtractVersion, m.ExtractError, nullableStamp(m.EnrichedAt), m.TranscriptText, m.TranscriptState,
 		m.TranscriptLang, nullableStamp(m.TranscriptFetchedAt), m.LinkStatus, nullableStamp(m.LastCheckedAt), nullableStamp(m.DeletedAt),
 		Stamp(m.CreatedAt), Stamp(m.SavedAt), Stamp(m.UpdatedAt), nullableStamp(m.AttentionDismissedAt), string(m.CoverFeel),
-		m.EditedFields, m.CoverSource, m.CoverKey, m.ID)
+		m.EditedFields, m.CoverSource, m.CoverKey, m.QueueMode, m.ID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrDuplicateURL
@@ -762,7 +775,7 @@ func scanItem(row rowScanner) (model.Item, error) {
 		&m.ExtractVersion, &m.ExtractError, &enriched, &m.TranscriptText, &m.TranscriptState,
 		&m.TranscriptLang, &tFetch, &m.LinkStatus, &checked, &deleted,
 		&created, &saved, &updated, &attn, &feel,
-		&m.EditedFields, &m.CoverSource, &m.CoverKey)
+		&m.EditedFields, &m.CoverSource, &m.CoverKey, &m.QueueMode)
 	if err != nil {
 		return model.Item{}, err
 	}

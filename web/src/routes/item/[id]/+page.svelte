@@ -15,6 +15,7 @@
 	import FeelPicker from '../../../lib/components/FeelPicker.svelte';
 	import Icon from '../../../lib/components/Icon.svelte';
 	import KindPanel from '../../../lib/components/KindPanel.svelte';
+	import MediaGallery from '../../../lib/components/MediaGallery.svelte';
 	import PictureControls from '../../../lib/components/PictureControls.svelte';
 	import SummaryBlock from '../../../lib/components/SummaryBlock.svelte';
 
@@ -55,6 +56,7 @@
 	// The pencil opens the title for editing; Save stays on screen for as long as
 	// it is open, not only once a letter has changed.
 	let editingTitle = $state(false);
+	let forceKind = $state<'' | 'fetch' | 'summarize'>('');
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 	// The art column: the page's own cover when it has one, otherwise the painted
@@ -267,6 +269,51 @@
 		}
 	}
 
+	// Fetch again and Summarize again force an item the queue called ready back
+	// through the pipeline. Poll until it leaves the queue, then adopt the row;
+	// refresh keeps any unsaved title/note typing the person has in the form.
+	async function force(kind: 'fetch' | 'summarize') {
+		if (!item || saving || forceKind) return;
+		const target = item.id;
+		const seq = loadSeq;
+		forceKind = kind;
+		problem = null;
+		try {
+			const answer =
+				kind === 'fetch' ? await api.items.fetch(target) : await api.items.summarize(target);
+			if (seq !== loadSeq || item?.id !== target) return;
+			item = answer.item;
+			say(kind === 'fetch' ? 'Reading the page again…' : 'Writing a new summary…');
+			for (let i = 0; i < 40; i++) {
+				await new Promise((resolve) => setTimeout(resolve, 1500));
+				if (seq !== loadSeq || item?.id !== target) return;
+				const next = await api.items.get(target);
+				if (seq !== loadSeq || item?.id !== target) return;
+				if (next.item.state !== 'queued' && next.item.state !== 'enriching') {
+					saving = true;
+					try {
+						refresh(
+							next.item,
+							next.item.state === 'failed'
+								? 'Harbor still could not read this page.'
+								: kind === 'fetch'
+									? 'Read again.'
+									: 'Summary updated.'
+						);
+					} finally {
+						saving = false;
+					}
+					return;
+				}
+			}
+			say('Still working in the background; it will finish on its own.');
+		} catch (error) {
+			if (seq === loadSeq && item?.id === target) problem = message(error);
+		} finally {
+			forceKind = '';
+		}
+	}
+
 	async function remove() {
 		if (!item || saving) return;
 		const target = item.id;
@@ -454,7 +501,7 @@
 		{/if}
 
 		<div class="hero" class:solo>
-		{#if !solo}
+		{#if !solo && !(entry.kind === 'image' && (entry.media?.length ?? 0) > 0)}
 		<div class="hero-art" style:--ratio={ratio}>
 			{#if entry.cover && !coverFailed}
 				<!-- The same stored cover the card uses (#49), cropped to the
@@ -605,6 +652,8 @@
 		</div>
 
 		<SummaryBlock summary={entry.summary} />
+
+		<MediaGallery item={entry} onchange={refresh} onproblem={(text) => (problem = text)} />
 
 		<KindPanel kind={entry.kind} details={entry.details} />
 
@@ -780,7 +829,35 @@
 					onproblem={(text) => (problem = text)}
 				/>
 			{/if}
-		</section>
+
+			<div class="item-actions" role="group" aria-label="Read again">
+				<div class="eyebrow">Read again</div>
+				<p class="hint">
+					Use when the page failed or a field is missing. Your own edits are kept.
+				</p>
+				<div class="row wrap">
+					{#if entry.url}
+						<button
+							class="btn sm"
+							type="button"
+							onclick={() => force('fetch')}
+							disabled={Boolean(forceKind) || saving || entry.state === 'queued' || entry.state === 'enriching'}
+						>
+							<Icon name="refresh" size={14} />
+							{forceKind === 'fetch' ? 'Fetching…' : 'Fetch page again'}
+						</button>
+					{/if}
+					<button
+						class="btn sm"
+						type="button"
+						onclick={() => force('summarize')}
+						disabled={Boolean(forceKind) || saving || entry.state === 'queued' || entry.state === 'enriching'}
+					>
+						<Icon name="sparkles" size={14} />
+						{forceKind === 'summarize' ? 'Summarizing…' : 'Summarize again'}
+					</button>
+				</div>
+			</div>		</section>
 		</div>
 		</div>
 	{/if}

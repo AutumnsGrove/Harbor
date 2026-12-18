@@ -355,7 +355,14 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	ctx = WithUsageItem(ctx, item.ID)
 
 	var extracted *extract.Result
-	if hasURL(item) {
+	skipFetch := false
+	if hasURL(item) && item.QueueMode == model.QueueModeSummarize {
+		if stored := storedResult(item); stored != nil {
+			extracted = stored
+			skipFetch = true
+		}
+	}
+	if hasURL(item) && !skipFetch {
 		page, err := e.Fetcher.Fetch(ctx, *item.URL)
 		if err != nil {
 			// A body over its cap is deterministic: no retry makes a 52 MB file
@@ -786,6 +793,32 @@ func (e *Enricher) contentInput(item model.Item, extracted *extract.Result, kind
 	input.IsNote = !hasURL(item)
 	input.Vocabulary = vocabulary
 	return input
+}
+
+// storedResult rebuilds the extraction from what the row already holds, so an
+// explicit Summarize again can re-run the model without fetching a page whose
+// text is already stored (plans/17). No stored text means the caller fetches.
+func storedResult(item model.Item) *extract.Result {
+	if strings.TrimSpace(item.ContentText) == "" && strings.TrimSpace(item.ContentMD) == "" {
+		return nil
+	}
+	var og extract.OpenGraph
+	if raw := strings.TrimSpace(item.OGJSON); raw != "" && raw != "{}" {
+		_ = json.Unmarshal([]byte(raw), &og)
+	}
+	var details map[string]any
+	if raw := strings.TrimSpace(item.DetailsJSON); raw != "" && raw != "{}" {
+		_ = json.Unmarshal([]byte(raw), &details)
+	}
+	return &extract.Result{
+		Title:    og.Title,
+		SiteName: og.SiteName,
+		Excerpt:  og.Description,
+		Text:     item.ContentText,
+		Markdown: item.ContentMD,
+		Details:  details,
+		OG:       og,
+	}
 }
 
 // pageText is the extracted page, or the note's text when there is no page.

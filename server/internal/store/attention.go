@@ -163,6 +163,46 @@ func (s *Store) RetryFailed(ctx context.Context, limit int) (retried, remaining 
 	return retried, remaining, nil
 }
 
+// ForceItem re-queues any live item for an explicit item-page fetch or
+// summarize (plans/17). A queued or enriching row is left alone (changed is
+// false) so a double tap does not reset work already in flight.
+func (s *Store) ForceItem(ctx context.Context, id, mode string) (model.Item, bool, error) {
+	if mode != model.QueueModeFetch && mode != model.QueueModeSummarize {
+		return model.Item{}, false, fmt.Errorf("store: %q is not a queue mode", mode)
+	}
+	var out model.Item
+	changed := false
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		item, err := getItemTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if item.DeletedAt != nil {
+			return ErrDeletedItem
+		}
+		if item.State == model.StateQueued || item.State == model.StateEnriching {
+			out = item
+			return nil
+		}
+		now := time.Now().UTC()
+		if _, err := tx.ExecContext(ctx, `UPDATE items
+			SET state = 'queued', priority = 0, attempts = 0, next_attempt_at = NULL,
+			    last_error = '', prompt_version = '', extract_error = '',
+			    link_status = 'ok', last_checked_at = NULL, attention_dismissed_at = NULL,
+			    queue_mode = ?, updated_at = ?
+			WHERE id = ?`, mode, Stamp(now), id); err != nil {
+			return fmt.Errorf("forcing %s: %w", id, err)
+		}
+		out, err = getItemTx(ctx, tx, id)
+		changed = err == nil
+		return err
+	})
+	if err != nil {
+		return model.Item{}, false, err
+	}
+	return out, changed, nil
+}
+
 // RetryItem puts an item back in the queue immediately: attempts reset, no
 // backoff, and the old reason cleared so a successful pass leaves no stale
 // trace. It takes a *failed* item, and also a row filed without its page — the
@@ -177,7 +217,7 @@ func (s *Store) RetryFailed(ctx context.Context, limit int) (retried, remaining 
 // exists. A soft-deleted or missing item is ErrNotFound.
 func (s *Store) RetryItem(ctx context.Context, id string) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE items
-		SET state = 'queued', attempts = 0, next_attempt_at = NULL, last_error = '',
+		SET state = 'queued', attempts = 0, next_attempt_at = NULL, last_error = '', queue_mode = '',
 		    attention_dismissed_at = NULL,
 		    prompt_version = CASE WHEN state = 'failed' THEN prompt_version ELSE '' END,
 		    extract_error = CASE WHEN state = 'failed' THEN extract_error ELSE '' END,

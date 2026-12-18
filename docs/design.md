@@ -706,6 +706,8 @@ CREATE TABLE items (
   -- them), cover_source TEXT NOT NULL DEFAULT '' ('' or page = the page's og:image, custom =
   -- cover_key, none = the painted cover), cover_key TEXT NOT NULL DEFAULT '' (the cover-store ref
   -- of an uploaded image or pasted address)
+  -- phase 17 (migration 0008), after the columns above: queue_mode TEXT NOT NULL DEFAULT ''
+  -- (''|fetch|summarize; an explicit item-page force carries its mode to the enrichment loop)
 );
 -- Includes soft-deleted rows on purpose: re-saving a deleted URL restores + merges (§5).
 CREATE UNIQUE INDEX items_by_url ON items(url) WHERE url IS NOT NULL AND url <> '';
@@ -899,13 +901,15 @@ Five surfaces, no folders and no settings maze:
 - **Multi-select** — long-press or the select button enters a bulk bar: Delete, Tag, Add to Space,
   Refresh. Built for cleaning up an import.
 - **Save composer** — URL, Markdown note, up to 10 images, and a Read later switch; it warns when the link is already saved and will merge. Reachable from Home and from the quick-save page on
-  the phone. Same endpoint shape as the remote doors, written locally.
+  the phone. Same endpoint shape as the remote doors, written locally. A save with only images is a
+  ready `image` item; a save with a URL and images merges the link and attaches the pictures.
 - **Item** — media, AI + manual tags, Markdown note (rendered with a preview toggle), summary,
   source, archive link, and a quiet **related items** row (3–6 similar items from the embedding
   index). Every field editable: a pencil on the title, **Edit details** for the link, summary and
   both dates, and **Change picture**, **Use the page's picture** and **Remove** for the cover; a
-  card's menu has **Rename**. **Delete** moves it to Recently deleted. **Refresh** re-runs
-  metadata/archive.
+  card's menu has **Rename**; **Add images** attaches pictures to the item's **Pictures** gallery.
+  **Fetch page again** and **Summarize again** force an explicit re-read or model rewrite while
+  keeping hand edits (phase 17); **Delete** moves it to Recently deleted.
 - **Reader** — extracted article view with select-to-highlight and an annotation field. Highlights
   are also listed on the item. **Articles only in v1**; PDFs and archived pages are view-only.
 - **Archive viewer** — the HTML archive opens in a **sandboxed viewer with scripts disabled**
@@ -1126,6 +1130,7 @@ is the summary; it does not drift, because the plans reference it and design.md 
 | 14 | Quiet chrome: Spaces as a shelf (list screen + floating drawer), user-named groups and per-Space icons, the Needs attention page with a hazard that vanishes at zero, desktop search pill in the top bar | The library opens on items, and the chrome only appears when it has something to say | a weekend |
 | 15 | Something to look at: eight abstract painted covers, the Jev `feel` question that picks one, an item-page picker, and `harbor feel` for the existing rows | No save looks unfinished for want of an image | a day + a backfill sitting |
 | 16 | Edit an item: date, picture, title, link and summary editable after saving, edits that survive a retry | A saved item can be corrected | a weekend |
+| 17 | Actions and pictures: force fetch/summarize, add images to items or as new image items, keep imported covers on re-read | An incomplete row can be fixed in place and a picture can be added | a weekend |
 
 Deliberately absent: extension, native apps, sharing (a much later, separate share Worker — §10),
 collaboration, and the Polaris MCP tool (deferred; Polaris has no MCP support today).
@@ -1403,6 +1408,21 @@ the first real import. Details, the milestone, and the cut list are in
   between them, and on the desktop the search pill leaves the bottom band for a centred glass pill in
   the top bar. Raindrop's structure is the reference; its look is not — the three colour jobs and
   quiet stroke icons stay Harbor's. Full plan: [`plans/14-quiet-chrome.md`](plans/14-quiet-chrome.md).
+
+**Settled in the 2026-12-18 item-actions pass**
+
+- An item page has two explicit force actions: **Fetch page again** (`POST /api/items/{id}/fetch`)
+  always re-fetches the page, and **Summarize again** (`POST /api/items/{id}/summarize`) reuses
+  stored text and fetches only when none is stored. Both run through `items.queue_mode` (migration
+  0008), clear wall/dead/no-text markers and keep the phase 16 `edited_fields` protection.
+- A re-read with no `og:image` keeps the item's existing `og_json` image/cover (`preserveCoverJSON`,
+  issue #154), so an imported Raindrop cover survives a retry.
+- Uploaded images (PNG/JPEG/GIF/WebP, ≤25 MB each, ≤50 MP, up to 10 at once) live in the local
+  content-addressed media store with derived JPEG thumbnails; `/api/media/<sha>` serves originals
+  (Range, immutable caching) and `/api/media/<sha>/thumb` the thumbnail. A picture added to an item
+  with no cover becomes a `custom` cover with ref `media:<sha>`; otherwise it joins the item's
+  gallery. Local image items are ready `kind=image` rows marked `prompt_version='image.v1'` until
+  phase 6's vision pass exists. Media mirroring to R2 remains phase 6.
 
 **Settled in the 2026-12-17 covers pass**
 

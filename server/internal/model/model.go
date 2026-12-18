@@ -50,6 +50,9 @@ type Item struct {
 	ExtractVersion string     `db:"extract_version"`
 	ExtractError   string     `db:"extract_error"`
 	EnrichedAt     *time.Time `db:"enriched_at"`
+	// QueueMode is '' for the normal read, or fetch/summarize for an explicit
+	// item-page force (phase 17).
+	QueueMode string `db:"queue_mode"`
 
 	TranscriptText      string     `db:"transcript_text"`
 	TranscriptState     string     `db:"transcript_state"`
@@ -72,6 +75,15 @@ type Item struct {
 // The markers written to prompt_version by a row that was filed without its
 // page. They are not prompts — no model ran — which is the point: the API badges
 // a row by them and a manual retry clears them (design §6, issues #76, #79).
+const (
+	// Queue modes for an explicit fetch or summarize (plans/17).
+	QueueModeFetch     = "fetch"
+	QueueModeSummarize = "summarize"
+	// ImageVersion marks a local image item: no model call happened, and the
+	// background backlog must not treat it as a note (phase 17).
+	ImageVersion = "image.v1"
+)
+
 const (
 	WallVersion     = "wall.v1"      // the site refused this client (401/403/451)
 	DeadVersion     = "dead.v1"      // the page is gone (404/410, or the host no longer resolves)

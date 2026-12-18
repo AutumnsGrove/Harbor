@@ -65,6 +65,8 @@ type itemDTO struct {
 
 	// Filled for one item, left empty in a list so the grid is one query.
 	Tags []string `json:"tags,omitempty"`
+	// Uploaded pictures attached to this item; one item only, like Tags.
+	Media []mediaDTO `json:"media,omitempty"`
 	// TagSources says who attached each tag (ai|manual) so the editor knows
 	// which ones it may remove. One item only, like Tags.
 	TagSources map[string]string `json:"tagSources,omitempty"`
@@ -384,6 +386,13 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.reader(w, r, id)
+	case "media":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.attachMedia(w, r, id)
 	case "related":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -413,6 +422,17 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.retryItem(w, r, id)
+	case "fetch", "summarize":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if action == "fetch" {
+			s.forceFetch(w, r, id)
+			return
+		}
+		s.forceSummarize(w, r, id)
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}
@@ -593,6 +613,14 @@ func (s *Server) detail(r *http.Request, item model.Item) itemDTO {
 		s.log.Warn("details for an item are unreadable", "error", err, "id", item.ID)
 	} else {
 		dto.Details = details
+	}
+	if rows, err := s.library.MediaByItem(r.Context(), item.ID); err != nil {
+		s.log.Warn("media for an item are unavailable", "error", err, "id", item.ID)
+	} else if len(rows) > 0 {
+		dto.Media = make([]mediaDTO, 0, len(rows))
+		for _, row := range rows {
+			dto.Media = append(dto.Media, toMediaDTO(row))
+		}
 	}
 	return dto
 }
@@ -861,7 +889,7 @@ func coverVersion(item model.Item) string {
 // cover is missing, blocked, not an image or too large answers 404 and keeps
 // its placeholder: one debug line, no retry loop (issue #49).
 func (s *Server) coverImage(w http.ResponseWriter, r *http.Request, id string) {
-	if s.covers == nil {
+	if s.covers == nil && s.mediaStore == nil {
 		writeError(w, http.StatusNotFound, "no cover")
 		return
 	}
@@ -879,6 +907,14 @@ func (s *Server) coverImage(w http.ResponseWriter, r *http.Request, id string) {
 
 	saved := coverRef(item)
 	if saved == "" {
+		writeError(w, http.StatusNotFound, "no cover")
+		return
+	}
+	if sha, ok := mediaRefSHA(saved); ok {
+		s.serveMediaBlob(w, r, sha, true)
+		return
+	}
+	if s.covers == nil {
 		writeError(w, http.StatusNotFound, "no cover")
 		return
 	}
