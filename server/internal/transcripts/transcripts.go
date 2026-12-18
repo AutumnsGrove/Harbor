@@ -210,7 +210,11 @@ func (f *Fetcher) once(ctx context.Context, videoID string) (Result, bool) {
 	if err := json.Unmarshal([]byte(infoOut), &info); err != nil {
 		return Result{State: Error, Reason: "yt-dlp's video info is not JSON: " + err.Error()}, false
 	}
-	lang, auto, ok := pickTrack(info, f.cfg.Langs)
+	subtitles, automatic, present := info.tracks()
+	if !present {
+		return Result{State: Error, Reason: "yt-dlp's player answer omitted the caption maps (throttled?)"}, false
+	}
+	lang, auto, ok := pickTrack(subtitles, automatic, f.cfg.Langs)
 	if !ok {
 		return Result{State: Unavailable, Reason: "the video has no caption tracks (captions disabled or embedding disabled)"}, false
 	}

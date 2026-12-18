@@ -2,5 +2,5 @@
 {"tStartMs":0,"dDurationMs":1500,"segs":[{"utf8":"the first thing we did"}]},
 {"tStartMs":1500,"dDurationMs":1500,"segs":[{"utf8":"the first thing we did"},{"utf8":" was build a parser"}]},
 {"tStartMs":3000,"dDurationMs":1500,"segs":[{"utf8":" was build a parser"},{"utf8":" and then a store"}]},
-{"tStartMs":34000,"dDurationMs":2000,"segs":[{"utf8":"a long pause later, a new paragraph"}]}
+{"tStartMs":35000,"dDurationMs":2000,"segs":[{"utf8":"a long pause later, a new paragraph"}]}
 ]}

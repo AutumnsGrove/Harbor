@@ -19,9 +19,27 @@ import (
 // ASR output plus every auto-translated language — never all of them, only the
 // one pickTrack chooses.
 type ytDlpInfo struct {
-	Title             string                 `json:"title"`
-	Subtitles         map[string][]subFormat `json:"subtitles"`
-	AutomaticCaptions map[string][]subFormat `json:"automatic_captions"`
+	Title string `json:"title"`
+	// Pointers so absent keys (a throttled player answer silently omits the
+	// maps — design §6) are distinguishable from explicit empty maps, which
+	// really do mean "no caption tracks".
+	Subtitles         *map[string][]subFormat `json:"subtitles"`
+	AutomaticCaptions *map[string][]subFormat `json:"automatic_captions"`
+}
+
+// tracks reports the two caption maps and whether the answer carried them at
+// all. A payload with neither key was not a real player answer.
+func (i ytDlpInfo) tracks() (subtitles, auto map[string][]subFormat, present bool) {
+	if i.Subtitles == nil && i.AutomaticCaptions == nil {
+		return nil, nil, false
+	}
+	if i.Subtitles != nil {
+		subtitles = *i.Subtitles
+	}
+	if i.AutomaticCaptions != nil {
+		auto = *i.AutomaticCaptions
+	}
+	return subtitles, auto, true
 }
 
 type subFormat struct {
@@ -33,21 +51,21 @@ type subFormat struct {
 // any manual track, then any auto track. A regional key (en-US) counts for its
 // base preference (en). The fallback order over the maps is sorted so the
 // choice does not depend on Go's map iteration.
-func pickTrack(info ytDlpInfo, langs []string) (lang string, auto bool, ok bool) {
+func pickTrack(subtitles, automatic map[string][]subFormat, langs []string) (lang string, auto bool, ok bool) {
 	for _, pref := range langs {
-		if key := matchLang(info.Subtitles, pref); key != "" {
+		if key := matchLang(subtitles, pref); key != "" {
 			return key, false, true
 		}
 	}
 	for _, pref := range langs {
-		if key := matchLang(info.AutomaticCaptions, pref); key != "" {
+		if key := matchLang(automatic, pref); key != "" {
 			return key, true, true
 		}
 	}
-	if key := firstSorted(info.Subtitles); key != "" {
+	if key := firstSorted(subtitles); key != "" {
 		return key, false, true
 	}
-	if key := firstSorted(info.AutomaticCaptions); key != "" {
+	if key := firstSorted(automatic); key != "" {
 		return key, true, true
 	}
 	return "", false, false
@@ -101,19 +119,22 @@ const ParagraphGap = 30 * time.Second
 
 // Plain joins captions into plain text: HTML entities decoded and tags
 // stripped, rolling auto-caption repeats removed, one line per paragraph with
-// the rest joined by spaces.
+// the rest joined by spaces. A gap of ParagraphGap starts a new paragraph and
+// forgets the previous line, so a short cue like "[Music]" repeated after a
+// pause still shows.
 func Plain(cues []Cue) string {
 	var paras []string
 	var current []string
 	var prevEnd time.Duration
 	havePrev := false
-	last := ""
+	var last []string // words of the previous line, for rolling-caption dedupe
 
 	flush := func() {
 		if len(current) > 0 {
 			paras = append(paras, strings.Join(current, " "))
 			current = nil
 		}
+		last = nil
 	}
 	for _, cue := range cues {
 		end := cue.End
@@ -128,25 +149,64 @@ func Plain(cues []Cue) string {
 
 		for _, raw := range strings.Split(cue.Text, "\n") {
 			line := collapseSpace(cleanText(raw))
-			if line == "" || line == last {
+			if line == "" {
 				continue
 			}
-			if last != "" && strings.HasPrefix(line, last) {
-				rest := strings.TrimPrefix(line, last)
-				if strings.HasPrefix(rest, " ") {
-					if trimmed := strings.TrimSpace(rest); trimmed != "" {
-						current = append(current, trimmed)
-					}
-					last = line
-					continue
-				}
+			words := strings.Fields(line)
+			if overlap := rollingOverlap(last, words); overlap > 0 {
+				words = words[overlap:]
+				line = strings.Join(words, " ")
+			}
+			if line == "" {
+				last = strings.Fields(collapseSpace(cleanText(raw)))
+				continue
 			}
 			current = append(current, line)
-			last = line
+			last = strings.Fields(collapseSpace(cleanText(raw)))
 		}
 	}
 	flush()
 	return strings.Join(paras, "\n\n")
+}
+
+// rollingOverlap is how many leading words of line repeat the tail of prev:
+// the whole of prev when the previous line is repeated in full, or a suffix
+// of at least two words that is at least half the shorter line (the two-line
+// rolling window of auto captions). Anything else is real repeated wording.
+func rollingOverlap(prev, line []string) int {
+	if len(prev) == 0 || len(line) == 0 {
+		return 0
+	}
+	max := len(prev)
+	if len(line) < max {
+		max = len(line)
+	}
+	for k := max; k >= 1; k-- {
+		if !wordsEqual(prev[len(prev)-k:], line[:k]) {
+			continue
+		}
+		if k == len(prev) {
+			return k
+		}
+		shorter := len(prev)
+		if len(line) < shorter {
+			shorter = len(line)
+		}
+		if k >= 2 && k*2 >= shorter {
+			return k
+		}
+		return 0
+	}
+	return 0
+}
+
+func wordsEqual(a, b []string) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 var tagRE = regexp.MustCompile(`<[^>]*>`)

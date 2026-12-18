@@ -212,6 +212,16 @@ func TestFetchYouTubeStates(t *testing.T) {
 			t.Errorf("a subtitle was fetched for a video with no tracks")
 		}
 	})
+	t.Run("caption maps omitted by a throttled answer is error", func(t *testing.T) {
+		f := &fakeExec{t: t, info: `{"title":"some video"}`}
+		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
+		if got.State != Error || !strings.Contains(got.Reason, "caption maps") {
+			t.Errorf("result = %+v, want error for an answer with the maps omitted", got)
+		}
+		if f.subCalls != 0 {
+			t.Errorf("a subtitle was fetched for an answer with no caption maps")
+		}
+	})
 	t.Run("a removed video is unavailable", func(t *testing.T) {
 		f := &fakeExec{t: t, infoErr: "ERROR: [youtube] z3pV6FHvcgM: Video unavailable", infoCode: 1}
 		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "z3pV6FHvcgM")
@@ -259,7 +269,7 @@ func TestFetchYouTubeStates(t *testing.T) {
 	t.Run("a long transcript is capped, still ok", func(t *testing.T) {
 		events := make([]map[string]any, 0, 2000)
 		for i := 0; i < 2000; i++ {
-			events = append(events, map[string]any{"tStartMs": i * 1000, "segs": []map[string]string{{"utf8": strings.Repeat("word ", 200) + fmt.Sprintf("%04d end", i)}}})
+			events = append(events, map[string]any{"tStartMs": i * 1000, "segs": []map[string]string{{"utf8": fmt.Sprintf("event%d ", i) + strings.Repeat("word ", 200)}}})
 		}
 		body, _ := json.Marshal(map[string]any{"events": events})
 		f := &fakeExec{t: t, info: manualInfo, payload: string(body)}

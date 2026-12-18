@@ -1,6 +1,7 @@
 package transcripts
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +66,65 @@ func TestPlainDedupesRollingCaptionsAndBreaksParagraphs(t *testing.T) {
 	want := "so the first thing we did was build a thing\n\nand then a new paragraph starts"
 	if got != want {
 		t.Errorf("Plain = %q, want %q", got, want)
+	}
+}
+
+// A repeated short caption after a pause is a real repeated line, not a
+// rolling duplicate: the gap starts a paragraph and forgets the last line.
+func TestPlainResetsTheRollingLineAtAParagraph(t *testing.T) {
+	got := Plain([]Cue{
+		{Start: 0, End: time.Second, Text: "Hello"},
+		{Start: 40 * time.Second, End: 41 * time.Second, Text: "Hello"},
+	})
+	if got != "Hello\n\nHello" {
+		t.Errorf("Plain = %q, want Hello\\n\\nHello", got)
+	}
+}
+
+// The committed fixtures are the parser's real shapes, not only fuzz seeds:
+// the rolling auto-caption fixture must come out without duplicates and with
+// the pause as a paragraph break.
+func TestPlainOnTheFixtureFiles(t *testing.T) {
+	cases := []struct {
+		file  string
+		parse func([]byte) ([]Cue, error)
+		want  string
+	}{
+		{
+			file:  "testdata/auto-rolling.json3",
+			parse: ParseJSON3,
+			want:  "the first thing we did was build a parser and then a store\n\na long pause later, a new paragraph",
+		},
+		{
+			file:  "testdata/manual-en.json3",
+			parse: ParseJSON3,
+			want:  "[Music] Back in 1999 or 2000 I had this web design company called 37signals",
+		},
+		{
+			file:  "testdata/manual-en.vtt",
+			parse: ParseVTT,
+			want:  "Hello there, general Kenobi & friends",
+		},
+		{
+			file:  "testdata/manual-en.srt",
+			parse: ParseSRT,
+			want:  "Hello there, general Kenobi & friends",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.file, func(t *testing.T) {
+			data, err := os.ReadFile(tc.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cues, err := tc.parse(data)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			if got := Plain(cues); got != tc.want {
+				t.Errorf("Plain = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
