@@ -292,6 +292,8 @@ test('mobile text controls are at least 16px so iOS does not zoom on focus', asy
 	await page.locator('.fab').click();
 	await expect(page.getByRole('dialog')).toBeVisible();
 	await checkControls('composer');
+	const linkSize = await page.locator('#composer-url').evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+	expect.soft(linkSize, `composer link field is ${linkSize}px, want 19px`).toBe(19);
 	await page.keyboard.press('Escape');
 
 	await page.goto('/item/a1');
@@ -303,4 +305,17 @@ test('mobile text controls are at least 16px so iOS does not zoom on focus', asy
 	await page.goto('/spaces');
 	await expect(page.locator('.spaces-screen')).toBeVisible();
 	await checkControls('spaces');
+});
+
+test('the first-run Save something button still opens the composer', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.route('**/api/**', (route) => route.fulfill({ json: { items: [], next: null } }));
+	await page.route('**/api/items', (route) => route.fulfill({ json: { items: [], next: null } }));
+	await page.route('**/api/status', (route) => route.fulfill({ json: { items_total: 0, failed: 0 } }));
+	await page.route('**/api/pending', (route) => route.fulfill({ json: { jobs: [] } }));
+	await page.route('**/api/spaces', (route) => route.fulfill({ json: { spaces: [], groups: [] } }));
+	await page.route('**/api/attention', (route) => route.fulfill({ json: { items: [], total: 0 } }));
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Save something' }).click();
+	await expect(page.getByRole('dialog')).toBeVisible();
 });

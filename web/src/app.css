@@ -3824,9 +3824,12 @@ button.hl-row:focus-visible {
    under 16px. Keep mobile/touch controls at 16px or larger instead of disabling
    pinch zoom. */
 @media (max-width: 900px), (pointer: coarse) {
-	input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']),
-	textarea,
-	select {
+	/* :where keeps this at zero specificity so the 19px link field below wins. */
+	:where(
+		input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']),
+		textarea,
+		select
+	) {
 		font-size: 16px !important;
 	}
 

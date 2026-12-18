@@ -13,6 +13,7 @@
 	import AttentionButton from '../lib/components/AttentionButton.svelte';
 	import Card from '../lib/components/Card.svelte';
 	import CardMenu from '../lib/components/CardMenu.svelte';
+	import Composer from '../lib/components/Composer.svelte';
 	import CoverArt from '../lib/components/CoverArt.svelte';
 	import Icon from '../lib/components/Icon.svelte';
 	import LibraryBand from '../lib/components/LibraryBand.svelte';
@@ -372,6 +373,10 @@
 			</button>
 		</section>
 	</div>
+
+	{#if band.composing}
+		<Composer onclose={() => (band.composing = false)} onsaved={saved} />
+	{/if}
 {:else}
 	<!-- Phone bar (plans/14-quiet-chrome.md): Spaces, the active Space's name, the
 	     hazard when it exists, and Select. The desktop heading row below carries
