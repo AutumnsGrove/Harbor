@@ -141,7 +141,7 @@ func (s *Store) RetryFailed(ctx context.Context, limit int) (retried, remaining 
 		}
 		for _, id := range ids {
 			result, err := tx.ExecContext(ctx, `UPDATE items
-				SET state = 'queued', attempts = 0, next_attempt_at = NULL, last_error = '',
+				SET state = 'queued', attempts = 0, next_attempt_at = NULL, last_error = '', queue_mode = '',
 				    attention_dismissed_at = NULL
 				WHERE id = ? AND state = 'failed' AND deleted_at IS NULL`, id)
 			if err != nil {
@@ -179,6 +179,9 @@ func (s *Store) ForceItem(ctx context.Context, id, mode string) (model.Item, boo
 		}
 		if item.DeletedAt != nil {
 			return ErrDeletedItem
+		}
+		if item.Kind == model.KindImage && item.PromptVersion == model.ImageVersion {
+			return ErrImageText
 		}
 		if item.State == model.StateQueued || item.State == model.StateEnriching {
 			out = item

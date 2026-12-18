@@ -118,3 +118,26 @@ func TestRereadKeepsAnImportedCoverWhenThePageHasNone(t *testing.T) {
 		t.Errorf("og_json = %s, want the imported cover kept after the re-read", got.OGJSON)
 	}
 }
+
+func TestImageItemMarkerSurvivesTheTextPipeline(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	item := createItem(t, s, store.ItemInput{
+		ID: "pic", Title: "shot", Kind: model.KindImage, KindSource: model.KindSourceManual,
+		State: model.StateQueued, PromptVersion: model.ImageVersion,
+	})
+	f, d, w, em := happyFakes()
+	if err := newTestEnricher(t, s, f, d, w, em).Process(ctx, item); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	if f.calls != 0 || d.calls != 0 || w.calls != 0 || em.calls != 0 {
+		t.Errorf("model calls = fetch %d decide %d write %d embed %d, want 0 for a local image", f.calls, d.calls, w.calls, em.calls)
+	}
+	got, _ := s.GetItem(ctx, "pic")
+	if got.State != model.StateReady || got.Kind != model.KindImage || got.PromptVersion != model.ImageVersion || got.Summary != "" {
+		t.Errorf("image after pass = state %q kind %q prompt %q summary %q", got.State, got.Kind, got.PromptVersion, got.Summary)
+	}
+	if got.QueueMode != "" {
+		t.Errorf("image queue_mode left %q", got.QueueMode)
+	}
+}

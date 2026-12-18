@@ -160,3 +160,125 @@ func TestQueueModeIsClearedWhenWorkEnds(t *testing.T) {
 		t.Errorf("unreadable left queue_mode = %q", got.QueueMode)
 	}
 }
+
+func TestForceItemRefusesLocalImageItems(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	img := mustCreate(t, s, ItemInput{
+		ID: "pic", Title: "shot", Kind: model.KindImage, KindSource: model.KindSourceManual,
+		State: model.StateReady, PromptVersion: model.ImageVersion,
+	})
+	for _, mode := range []string{model.QueueModeFetch, model.QueueModeSummarize} {
+		if _, _, err := s.ForceItem(ctx, img.ID, mode); !errors.Is(err, ErrImageText) {
+			t.Errorf("ForceItem(%s) on local image = %v, want ErrImageText", mode, err)
+		}
+	}
+	got, _ := s.GetItem(ctx, img.ID)
+	if got.State != model.StateReady || got.PromptVersion != model.ImageVersion || got.Kind != model.KindImage || got.QueueMode != "" {
+		t.Errorf("refused force changed the image: state %q prompt %q kind %q mode %q", got.State, got.PromptVersion, got.Kind, got.QueueMode)
+	}
+}
+
+func TestChangingTheLinkClearsAStaleQueueMode(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	item := readyFixture(t, s, "move")
+	if _, _, err := s.ForceItem(ctx, item.ID, model.QueueModeSummarize); err != nil {
+		t.Fatal(err)
+	}
+	next := "https://example.test/a-new-page"
+	got, err := s.UpdateItem(ctx, item.ID, ItemPatch{URL: &next, URLOriginal: next})
+	if err != nil {
+		t.Fatalf("UpdateItem(URL): %v", err)
+	}
+	if got.State != model.StateQueued || got.QueueMode != "" {
+		t.Errorf("link edit left state/mode = %q/%q, want queued/''", got.State, got.QueueMode)
+	}
+}
+
+func TestOrdinaryRequeuePathsClearAStaleQueueMode(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	setStale := func(t *testing.T, id string) {
+		t.Helper()
+		if _, err := s.db.ExecContext(ctx, `UPDATE items SET queue_mode = 'summarize' WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mode := func(id string) string {
+		got, err := s.GetItem(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.QueueMode
+	}
+
+	failedURL := "https://example.test/retry-me"
+	failed := mustCreate(t, s, ItemInput{ID: "retry", URL: &failedURL, Title: "retry"})
+	if _, err := s.RecordEnrichmentFailure(ctx, failed.ID, "parked", nil); err != nil {
+		t.Fatal(err)
+	}
+	setStale(t, failed.ID)
+	if err := s.RetryItem(ctx, failed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := mode(failed.ID); got != "" {
+		t.Errorf("RetryItem left queue_mode %q", got)
+	}
+
+	ready := readyFixture(t, s, "bulk")
+	setStale(t, ready.ID)
+	if _, err := s.BulkRefresh(ctx, []string{ready.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mode(ready.ID); got != "" {
+		t.Errorf("BulkRefresh left queue_mode %q", got)
+	}
+
+	relativeURL := "https://example.test/relative"
+	relative := mustCreate(t, s, ItemInput{
+		ID: "relative", URL: &relativeURL, Title: "relative",
+		OGJSON: `{"cover":"/pic.png"}`,
+	})
+	if _, _, err := s.ApplyEnrichment(ctx, relative.ID, Enrichment{
+		Kind: model.KindArticle, KindSource: model.KindSourceAI, Summary: "s",
+		OGJSON: `{"cover":"/pic.png"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	setStale(t, relative.ID)
+	if _, _, err := s.QueueRelativeCovers(ctx, -1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := mode(relative.ID); got != "" {
+		t.Errorf("QueueRelativeCovers left queue_mode %q", got)
+	}
+
+	unread := mustCreate(t, s, ItemInput{ID: "unread", Note: "note"})
+	if _, _, err := s.ApplyEnrichment(ctx, unread.ID, Enrichment{Kind: model.KindNote, KindSource: model.KindSourceAI, Summary: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE items SET prompt_version = '' WHERE id = ?`, unread.ID); err != nil {
+		t.Fatal(err)
+	}
+	setStale(t, unread.ID)
+	if _, _, err := s.QueueUnenriched(ctx, -1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := mode(unread.ID); got != "" {
+		t.Errorf("QueueUnenriched left queue_mode %q", got)
+	}
+
+	queueFailedURL := "https://example.test/parked"
+	parked := mustCreate(t, s, ItemInput{ID: "parked", URL: &queueFailedURL, Title: "parked"})
+	if _, err := s.RecordEnrichmentFailure(ctx, parked.ID, "parked", nil); err != nil {
+		t.Fatal(err)
+	}
+	setStale(t, parked.ID)
+	if _, _, err := s.QueueFailed(ctx, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := mode(parked.ID); got != "" {
+		t.Errorf("QueueFailed left queue_mode %q", got)
+	}
+}

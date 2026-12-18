@@ -28,6 +28,10 @@ var ErrDuplicateURL = errors.New("store: an item with that canonical URL already
 // deleted: restoring it first makes the intent unambiguous.
 var ErrDeletedItem = errors.New("store: item is in Recently deleted")
 
+// ErrImageText is returned by an item action that wants a page or text from a
+// local image item filed ready by upload before phase 6 can describe it.
+var ErrImageText = errors.New("store: this picture has no page or text to read yet")
+
 // ItemInput is one save, whatever door it came through. URL is the *canonical*
 // URL (canon.CanonicalURL has already run); nil means a pure note.
 type ItemInput struct {
@@ -1109,6 +1113,7 @@ func applyURLEdit(item *model.Item, canonical, original string) error {
 		item.Title = canonical
 	}
 	item.State = model.StateQueued
+	item.QueueMode = ""
 	item.Attempts = 0
 	item.NextAttemptAt = nil
 	item.LastError = ""

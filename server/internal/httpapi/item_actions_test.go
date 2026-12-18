@@ -67,3 +67,20 @@ func TestForceFetchAndSummarizeRequeueTheItem(t *testing.T) {
 		t.Errorf("summarize of deleted = %d, want 409", rec.Code)
 	}
 }
+
+func TestForceRefusesLocalImageItems(t *testing.T) {
+	h, library := itemsHandler(t)
+	ctx := context.Background()
+	if _, err := library.CreateItem(ctx, store.ItemInput{
+		ID: "pic", Title: "shot", Kind: model.KindImage, KindSource: model.KindSourceManual,
+		State: model.StateReady, PromptVersion: model.ImageVersion,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"fetch", "summarize"} {
+		rec := itemsRequest(h, http.MethodPost, "/api/items/pic/"+action, nil)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("POST %s on a local image = %d (%s), want 422", action, rec.Code, rec.Body.String())
+		}
+	}
+}

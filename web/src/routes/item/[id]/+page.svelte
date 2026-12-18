@@ -830,34 +830,39 @@
 				/>
 			{/if}
 
-			<div class="item-actions" role="group" aria-label="Read again">
-				<div class="eyebrow">Read again</div>
-				<p class="hint">
-					Use when the page failed or a field is missing. Your own edits are kept.
-				</p>
-				<div class="row wrap">
-					{#if entry.url}
-						<button
-							class="btn sm"
-							type="button"
-							onclick={() => force('fetch')}
-							disabled={Boolean(forceKind) || saving || entry.state === 'queued' || entry.state === 'enriching'}
-						>
-							<Icon name="refresh" size={14} />
-							{forceKind === 'fetch' ? 'Fetching…' : 'Fetch page again'}
-						</button>
-					{/if}
-					<button
-						class="btn sm"
-						type="button"
-						onclick={() => force('summarize')}
-						disabled={Boolean(forceKind) || saving || entry.state === 'queued' || entry.state === 'enriching'}
-					>
-						<Icon name="sparkles" size={14} />
-						{forceKind === 'summarize' ? 'Summarizing…' : 'Summarize again'}
-					</button>
+			{#if entry.url || entry.kind !== 'image'}
+				<div class="item-actions" role="group" aria-label="Read again">
+					<div class="eyebrow">Read again</div>
+					<p class="hint">
+						Use when the page failed or a field is missing. Your own edits are kept.
+					</p>
+					<div class="row wrap">
+						{#if entry.url}
+							<button
+								class="btn sm"
+								type="button"
+								onclick={() => force('fetch')}
+								disabled={Boolean(forceKind) || saving || entry.state === 'queued' || entry.state === 'enriching'}
+							>
+								<Icon name="refresh" size={14} />
+								{forceKind === 'fetch' ? 'Fetching…' : 'Fetch page again'}
+							</button>
+						{/if}
+						{#if entry.kind !== 'image'}
+							<button
+								class="btn sm"
+								type="button"
+								onclick={() => force('summarize')}
+								disabled={Boolean(forceKind) || saving || entry.state === 'queued' || entry.state === 'enriching'}
+							>
+								<Icon name="sparkles" size={14} />
+								{forceKind === 'summarize' ? 'Summarizing…' : 'Summarize again'}
+							</button>
+						{/if}
+					</div>
 				</div>
-			</div>		</section>
+			{/if}
+		</section>
 		</div>
 		</div>
 	{/if}

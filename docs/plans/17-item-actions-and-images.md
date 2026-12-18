@@ -22,7 +22,8 @@ In:
 1. **Fetch again.** `POST /api/items/{id}/fetch` queues any live item (ready, failed, walled or dead)
    for a full re-read: fetch, extract, model and embedding. It clears the wall/dead/no-text markers
    and the failure budget, and leaves queued/enriching work alone. Hand-edited fields keep their
-   `edited_fields` protection.
+   `edited_fields` protection. Local image items (`image.v1`, no page yet) refuse both force
+   actions with 422, and the pipeline itself never overwrites their marker.
 2. **Summarize again.** `POST /api/items/{id}/summarize` re-runs the model over the text already
    stored on the row when there is any (no network fetch); with no stored text it fetches first. It
    also clears the markers so a failed row can be fixed in place.
@@ -50,7 +51,8 @@ already copies.
 
 - **One queue, one column.** Migration `0008_item_actions` adds `items.queue_mode TEXT NOT NULL DEFAULT ''`
   (`fetch` or `summarize`). It is set by `ForceItem`, read by the enrichment loop, and cleared when the
-  pass ends (success, failure, unreadable, retry, refresh).
+  pass ends (success, failure, unreadable) and by every ordinary requeue path (link edit, retry,
+  bulk refresh, relative-cover/unenriched/failed queues) so a stale mode can never outlive a new link.
 - **Fetch vs summarize.** Fetch always calls the network. Summarize rebuilds an `extract.Result` from
   `content_text`/`content_md`/`og_json`/`details_json`; if there is no stored text it falls back to
   the normal fetch. Both then run classify, write and embed through the same pipeline.

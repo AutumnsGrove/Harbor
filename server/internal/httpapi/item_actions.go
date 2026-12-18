@@ -29,6 +29,8 @@ func (s *Server) forceItem(w http.ResponseWriter, r *http.Request, id, mode stri
 		writeError(w, http.StatusNotFound, "no such item")
 	case errors.Is(err, store.ErrDeletedItem):
 		writeError(w, http.StatusConflict, "restore this item before reading it again")
+	case errors.Is(err, store.ErrImageText):
+		writeError(w, http.StatusUnprocessableEntity, "this picture has no page or text to read yet")
 	case err != nil:
 		s.log.Error("forcing an item", "error", err, "id", id, "mode", mode)
 		writeError(w, http.StatusInternalServerError, "could not queue the item")

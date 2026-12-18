@@ -252,6 +252,7 @@ type Store interface {
 	ApplyVideoMetadata(ctx context.Context, id string, m store.VideoMetadata) (model.Item, error)
 	ApplyUnreadable(ctx context.Context, id string, u store.Unreadable) (model.Item, error)
 	RecordEnrichmentFailure(ctx context.Context, id, message string, next *time.Time) (model.Item, error)
+	MarkReady(ctx context.Context, id string) error
 	TagVocabulary(ctx context.Context, limit int) ([]string, error)
 }
 
@@ -330,6 +331,12 @@ func retriesRateLimited(err error) bool {
 // failed item is written here, by the layer that knows whether the row was
 // parked or scheduled (issue #80).
 func (e *Enricher) Process(ctx context.Context, item model.Item) error {
+	// A local image item carries image.v1 and no page text; only phase 6's
+	// vision pass can describe it. Never let the text pipeline overwrite the
+	// marker with a fabricated summary from the title (plans/17).
+	if item.Kind == model.KindImage && item.PromptVersion == model.ImageVersion {
+		return e.Store.MarkReady(ctx, item.ID)
+	}
 	if e.PromptVersion == "" || e.EmbeddingModel == "" {
 		cause := permanent(errors.New("enrich: prompt version and embedding model must be configured"))
 		return e.fail(ctx, item, cause)

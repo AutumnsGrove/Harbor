@@ -319,7 +319,7 @@ func (s *Store) QueueUnenriched(ctx context.Context, priority, limit int) (queue
 		limit = -1
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE items SET
-		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = ''
+		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = '', queue_mode = ''
 		WHERE seq IN (
 			SELECT seq FROM items
 			WHERE state = 'ready' AND prompt_version = '' AND deleted_at IS NULL
@@ -512,7 +512,7 @@ func (s *Store) QueueRelativeCovers(ctx context.Context, priority, limit int) (q
 		limit = -1
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE items SET
-		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = ''
+		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = '', queue_mode = ''
 		WHERE seq IN (
 			SELECT seq FROM items
 			WHERE state = 'ready' AND deleted_at IS NULL AND `+relativeCoverWhere+`
@@ -654,7 +654,7 @@ func (s *Store) QueueFailed(ctx context.Context, priority, limit int) (queued, r
 		limit = -1
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE items SET
-		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = ''
+		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = '', queue_mode = ''
 		WHERE seq IN (
 			SELECT seq FROM items
 			WHERE state = 'failed' AND deleted_at IS NULL
