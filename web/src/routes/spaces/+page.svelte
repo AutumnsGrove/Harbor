@@ -4,6 +4,7 @@
 	// and the same grouped list as the desktop drawer. Edit mode belongs to this
 	// screen; the drawer is navigation only.
 	import Icon from '../../lib/components/Icon.svelte';
+	import LibraryBand from '../../lib/components/LibraryBand.svelte';
 	import SpaceList from '../../lib/components/SpaceList.svelte';
 	import Wordmark from '../../lib/components/Wordmark.svelte';
 
@@ -70,4 +71,5 @@
 	{/if}
 
 	<SpaceList edit={editing} />
+	<LibraryBand />
 </div>

@@ -936,7 +936,9 @@ in the person's words (title, summary, tags), never a stage or a Go error.
 
 **The floating band** holds Talk to Harbor at the left (issue #127 owns its flow; the slot ships
 without a dead button) and the save plus at the right on both widths; on the phone the search pill
-sits between them, and on the desktop the search pill floats centred in the top bar instead.
+sits between them, and on the desktop the search pill floats centred in the top bar instead. The
+same band is rendered on the Spaces overview screen as well, so search and saving work from there
+(2026-12-18).
 
 ### Visual direction (settled 2026-11-03; mockup in `design/mockup/`)
 

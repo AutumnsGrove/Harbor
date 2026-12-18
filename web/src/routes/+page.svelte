@@ -6,24 +6,22 @@
 
 	import { api, isApiError, type Item, type PendingJob, type Space } from '#lib/api';
 	import { refreshAttention } from '#lib/attention.svelte';
+	import { band } from '#lib/band.svelte';
 	import { splitColumns } from '#lib/feed';
 	import { shelf } from '#lib/shelf.svelte';
 
 	import AttentionButton from '../lib/components/AttentionButton.svelte';
 	import Card from '../lib/components/Card.svelte';
 	import CardMenu from '../lib/components/CardMenu.svelte';
-	import Composer from '../lib/components/Composer.svelte';
 	import CoverArt from '../lib/components/CoverArt.svelte';
-	import SearchBar from '../lib/components/SearchBar.svelte';
 	import Icon from '../lib/components/Icon.svelte';
+	import LibraryBand from '../lib/components/LibraryBand.svelte';
 
 	let items = $state<Item[]>([]);
 	let next = $state<string | null>(null);
 	let loading = $state(true);
 	let loadingMore = $state(false);
 	let problem = $state<string | null>(null);
-	let composing = $state(false);
-	let toast = $state<string | null>(null);
 	let pending = $state<PendingJob[]>([]);
 	let lastPending = new Set<string>();
 	// The whole library's count from /api/status, not just the loaded page.
@@ -72,14 +70,6 @@
 		...items.map((item) => ({ key: item.id, kind: 'item' as const, item }))
 	]);
 	let columns = $derived(splitColumns(entries, cols));
-
-	let toastTimer: ReturnType<typeof setTimeout> | undefined;
-
-	function say(message: string) {
-		toast = message;
-		clearTimeout(toastTimer);
-		toastTimer = setTimeout(() => (toast = null), 4000);
-	}
 
 	function message(error: unknown): string {
 		if (isApiError(error)) {
@@ -248,9 +238,7 @@
 		await refreshAttention();
 	}
 
-	function saved(item: Item, merged: boolean) {
-		composing = false;
-		say(merged ? `Merged into “${item.title || item.url}”` : 'Saved.');
+	function saved() {
 		void load();
 		void loadPending();
 	}
@@ -304,7 +292,7 @@
 			const typing =
 				target &&
 				(target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-			if (event.key === 'x' && !typing && !composing && !selecting) {
+			if (event.key === 'x' && !typing && !band.composing && !selecting) {
 				event.preventDefault();
 				selecting = true;
 			} else if (event.key === 'Escape' && selecting) {
@@ -379,7 +367,7 @@
 		<section class="path">
 			<h2 class="h3">Paste a first link</h2>
 			<p>Saved in one motion. A note is enough, too — the composer takes either.</p>
-			<button class="btn" onclick={() => (composing = true)}>
+			<button class="btn" onclick={() => (band.composing = true)}>
 				<Icon name="plus" /> Save something
 			</button>
 		</section>
@@ -560,17 +548,5 @@
 		</div>
 	{/if}
 
-	<SearchBar />
-
-	<button class="fab" type="button" aria-label="Save" onclick={() => (composing = true)}>
-		<Icon name="plus" size={26} />
-	</button>
-{/if}
-
-{#if composing}
-	<Composer onclose={() => (composing = false)} onsaved={saved} />
-{/if}
-
-{#if toast}
-	<div class="toast" role="status">{toast}</div>
+	<LibraryBand onsaved={saved} />
 {/if}
