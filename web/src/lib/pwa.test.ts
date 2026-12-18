@@ -136,3 +136,10 @@ describe('service workers', () => {
 		expect(names.filter((name) => /service-worker|sw\.js/.test(name))).toEqual([]);
 	});
 });
+
+describe('the installed app on a phone', () => {
+	it('says how the status bar sits, so the top bar can start below it', () => {
+		expect(appHtml).toContain('apple-mobile-web-app-status-bar-style');
+		expect(appHtml).toContain('viewport-fit=cover');
+	});
+});

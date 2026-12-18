@@ -132,12 +132,16 @@ a {
 .app {
 	position: relative;
 	min-height: 100dvh;
+	/* Installed to the Home Screen the page runs edge to edge, so the status bar and
+	   Dynamic Island sit on top of it. Start below them or the bar's buttons
+	   are under the system chrome and cannot be tapped. */
+	padding-top: env(safe-area-inset-top);
 	container: app / inline-size;
 }
 
 .top {
 	position: sticky;
-	top: 0;
+	top: env(safe-area-inset-top);
 	z-index: 20;
 	display: flex;
 	align-items: center;
