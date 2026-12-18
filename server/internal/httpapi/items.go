@@ -520,6 +520,9 @@ func (s *Server) updateItem(w http.ResponseWriter, r *http.Request, id string) {
 		s.log.Error("editing an item", "error", err, "id", id)
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
+		if patch.CoverSource != nil {
+			s.dropReplacedCover(r.Context(), before, item.CoverKey)
+		}
 		writeJSON(w, http.StatusOK, itemResponse{Item: s.detail(r, item), Adjusted: adjustedDates(before, item, patch)})
 	}
 }

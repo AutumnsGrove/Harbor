@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -258,5 +260,39 @@ func TestPrivateAddressesNeverReachTheNetwork(t *testing.T) {
 	rec := putCover(h, "a", "application/json", []byte(`{"url":"http://127.0.0.1:1/x.png"}`))
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("private address = %d, want 422", rec.Code)
+	}
+}
+
+func TestRestoringThePagePictureByPatchDeletesTheUpload(t *testing.T) {
+	cfg := testConfig(t)
+	library, err := store.Open(cfg.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = library.Close() })
+	dir := t.TempDir()
+	covers, err := cover.Open(dir, &stubFetcher{body: coverPNG, kind: "image/png"}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(cfg, slog.New(slog.DiscardHandler), testAssets(), WithStore(library), WithCovers(covers)).Handler()
+	seedCovered(t, library, "a", `{}`)
+
+	if rec := putCover(h, "a", "image/png", pngBody(20)); rec.Code != http.StatusOK {
+		t.Fatalf("PUT = %d", rec.Code)
+	}
+	if left, _ := os.ReadDir(dir); len(left) == 0 {
+		t.Fatal("the upload should be on disk")
+	}
+	for _, source := range []string{"page", "none"} {
+		if rec := putCover(h, "a", "image/png", pngBody(20)); rec.Code != http.StatusOK {
+			t.Fatalf("PUT = %d", rec.Code)
+		}
+		if rec := itemsRequest(h, http.MethodPatch, "/api/items/a", map[string]any{"coverSource": source}); rec.Code != http.StatusOK {
+			t.Fatalf("PATCH %s = %d", source, rec.Code)
+		}
+		if left, _ := os.ReadDir(dir); len(left) != 0 {
+			t.Errorf("after PATCH %s the cover store still holds %v", source, left)
+		}
 	}
 }

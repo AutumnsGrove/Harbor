@@ -1090,6 +1090,11 @@ func applyURLEdit(item *model.Item, canonical, original string) error {
 	item.URL = &canonical
 	item.URLOriginal = original
 	item.EditedFields = MarkEdited(item.EditedFields, FieldURL)
+	// The old title described the old page. Unless the person wrote this one,
+	// fall back to the placeholder so the next read can name the new page.
+	if Allows(item.EditedFields, FieldTitle, ByEnrichment) {
+		item.Title = canonical
+	}
 	item.State = model.StateQueued
 	item.Attempts = 0
 	item.NextAttemptAt = nil

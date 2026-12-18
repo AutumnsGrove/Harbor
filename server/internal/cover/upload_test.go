@@ -76,3 +76,16 @@ func TestRemoveDeletesTheFilesAndAMissingUploadIsNotFetched(t *testing.T) {
 	}
 	store.Remove("") // nothing to do, nothing to panic about
 }
+
+func TestPutAcceptsAVIF(t *testing.T) {
+	store := newStore(t, &fakeFetcher{})
+	avif := append([]byte("\x00\x00\x00\x1cftypavif\x00\x00\x00\x00"), make([]byte, 16)...)
+	ref, err := store.Put(avif)
+	if err != nil {
+		t.Fatalf("Put(avif): %v", err)
+	}
+	stored, err := store.Get(context.Background(), ref)
+	if err != nil || stored.ContentType != "image/avif" {
+		t.Errorf("Get = %+v, %v", stored, err)
+	}
+}

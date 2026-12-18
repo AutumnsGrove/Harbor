@@ -286,6 +286,9 @@ func (s *Store) Put(body []byte) (string, error) {
 		return "", fmt.Errorf("%w: %d bytes", ErrTooLarge, len(body))
 	}
 	contentType := http.DetectContentType(body)
+	if isAVIF(body) {
+		contentType = "image/avif"
+	}
 	if !isImage(contentType) {
 		return "", fmt.Errorf("%w: %q", ErrNoImage, contentType)
 	}
@@ -313,4 +316,14 @@ func (s *Store) Remove(ref string) {
 	defer release()
 	_ = os.Remove(filepath.Join(s.dir, name+".bin"))
 	_ = os.Remove(filepath.Join(s.dir, name+".type"))
+}
+
+// isAVIF recognises the ISO-BMFF "ftyp" box with an AVIF brand, which
+// http.DetectContentType does not know.
+func isAVIF(body []byte) bool {
+	if len(body) < 12 || string(body[4:8]) != "ftyp" {
+		return false
+	}
+	brand := string(body[8:12])
+	return brand == "avif" || brand == "avis"
 }

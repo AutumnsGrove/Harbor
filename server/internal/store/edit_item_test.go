@@ -124,6 +124,19 @@ func TestChangingTheLinkRequeuesAndRefusesADuplicate(t *testing.T) {
 	if got.State != model.StateQueued {
 		t.Errorf("state = %q, want queued so the new page is read", got.State)
 	}
+	if got.Title != "https://example.test/a2" {
+		t.Errorf("title = %q, want the placeholder so the new page can name itself", got.Title)
+	}
+	got, _, err = s.ApplyEnrichment(ctx, a.ID, Enrichment{Title: "Page A2", Kind: model.KindArticle})
+	if err != nil || got.Title != "Page A2" {
+		t.Errorf("after a read title = %q, %v; want Page A2", got.Title, err)
+	}
+	if _, err := s.UpdateItem(ctx, a.ID, ItemPatch{Title: ptr("Mine")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.UpdateItem(ctx, a.ID, ItemPatch{URL: ptr("https://example.test/a3")}); err != nil || got.Title != "Mine" {
+		t.Errorf("a hand-written title must survive a link change: %q, %v", got.Title, err)
+	}
 	if _, err := s.UpdateItem(ctx, a.ID, ItemPatch{URL: ptr("https://example.test/b")}); !errors.Is(err, ErrDuplicateURL) {
 		t.Errorf("duplicate link: err = %v, want ErrDuplicateURL", err)
 	}
