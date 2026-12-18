@@ -203,6 +203,23 @@ export type ItemDetails = {
 	director?: string[];
 };
 
+/** One uploaded picture attached to an item (plans/17). */
+export type MediaItem = {
+	id: string;
+	kind: 'image' | 'pdf' | 'file';
+	filename: string;
+	contentType: string;
+	bytes: number;
+	sha256: string;
+	width?: number;
+	height?: number;
+	/** The original bytes. */
+	url: string;
+	/** A bounded JPEG preview; falls back to the original if none exists. */
+	thumbUrl: string;
+	createdAt: string;
+};
+
 export type Item = {
 	id: string;
 	url: string | null;
@@ -238,6 +255,8 @@ export type Item = {
 	tagSources?: Record<string, string>;
 	/** details_json, filled for one item; the per-kind layout is built on it. */
 	details?: ItemDetails;
+	/** Uploaded pictures attached to this item; one item only, like Tags. */
+	media?: MediaItem[];
 	/** An article whose extraction wrote text: the item page offers Read. */
 	readable?: boolean;
 	readLater?: boolean;
@@ -528,6 +547,31 @@ export const api = {
 		get: (id: string) => request<{ item: Item }>(`/api/items/${encodeURIComponent(id)}`),
 		create: (input: CreateItemInput) =>
 			request<SaveItemResponse>('/api/items', jsonRequest('POST', input)),
+		/** A new image item, or a link with pictures attached (multipart). */
+		upload: (input: {
+			files: File[];
+			url?: string;
+			note?: string;
+			title?: string;
+			readLater?: boolean;
+		}) => {
+			const form = new FormData();
+			if (input.url?.trim()) form.append('url', input.url.trim());
+			if (input.note?.trim()) form.append('note', input.note.trim());
+			if (input.title?.trim()) form.append('title', input.title.trim());
+			if (input.readLater) form.append('readLater', 'true');
+			for (const file of input.files) form.append('image', file, file.name);
+			return request<SaveItemResponse>('/api/items/upload', { method: 'POST', body: form });
+		},
+		/** Adds more pictures to an existing item's gallery. */
+		addMedia: (id: string, files: File[]) => {
+			const form = new FormData();
+			for (const file of files) form.append('image', file, file.name);
+			return request<{ item: Item }>(`/api/items/${encodeURIComponent(id)}/media`, {
+				method: 'POST',
+				body: form
+			});
+		},
 		update: (id: string, input: UpdateItemInput) =>
 			request<UpdateItemResponse>(`/api/items/${encodeURIComponent(id)}`, jsonRequest('PATCH', input)),
 		/** Replaces the picture with an uploaded image or a pasted image address. */
@@ -550,6 +594,12 @@ export const api = {
 		/** Puts a failed item back in the enrichment queue. */
 		retry: (id: string) =>
 			request<{ item: Item }>(`/api/items/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+		/** Forces the page to be fetched and read again; hand edits stay. */
+		fetch: (id: string) =>
+			request<UpdateItemResponse>(`/api/items/${encodeURIComponent(id)}/fetch`, { method: 'POST' }),
+		/** Forces the model to rewrite the summary and tags; may fetch if no text is stored. */
+		summarize: (id: string) =>
+			request<UpdateItemResponse>(`/api/items/${encodeURIComponent(id)}/summarize`, { method: 'POST' }),
 		/** The merge question lives on the server; the UI never re-implements it. */
 		lookup: (url: string) =>
 			request<LookupResponse>(`/api/items/lookup?url=${encodeURIComponent(url)}`),

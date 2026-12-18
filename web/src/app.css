@@ -3820,6 +3820,53 @@ button.hl-row:focus-visible {
 	min-width: 0;
 }
 
+/* Item-page force actions (plans/17): visible even on a healthy page, so a
+   thin row can be fixed without hunting through Settings. */
+.item-actions {
+	margin-top: 14px;
+	display: grid;
+	gap: 8px;
+}
+.item-actions .row {
+	margin-top: 2px;
+}
+
+/* Uploaded pictures on the item page and in the composer (plans/17). */
+.media-section {
+	margin-top: 4px;
+}
+.media-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+	gap: 10px;
+	margin-top: 8px;
+}
+.media-item {
+	display: block;
+	overflow: hidden;
+	border-radius: var(--r-m);
+	background: var(--surf2);
+}
+.media-item img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	aspect-ratio: 4 / 3;
+	object-fit: cover;
+}
+.media-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 10px;
+}
+.composer-media {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
 /* Safari zooms the page when a focused text control has a computed font-size
    under 16px. Keep mobile/touch controls at 16px or larger instead of disabling
    pinch zoom. */

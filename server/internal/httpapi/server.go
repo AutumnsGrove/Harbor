@@ -21,6 +21,7 @@ import (
 
 	"github.com/AutumnsGrove/Harbor/server/internal/build"
 	"github.com/AutumnsGrove/Harbor/server/internal/cover"
+	"github.com/AutumnsGrove/Harbor/server/internal/media"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/search"
 	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
@@ -94,6 +95,9 @@ type Server struct {
 	// which is the same thing a failed fetch does (issue #49).
 	covers *cover.Store
 
+	// mediaStore holds uploaded/gallery images (phase 17). Nil answers 404.
+	mediaStore *media.Store
+
 	// similarity resolves similar_to_item; nil falls back to a scan over the
 	// library's embeddings with the default threshold.
 	similarity spaces.Similarity
@@ -128,6 +132,12 @@ func WithStore(library *store.Store) Option {
 // card keeps its placeholder.
 func WithCovers(covers *cover.Store) Option {
 	return func(s *Server) { s.covers = covers }
+}
+
+// WithMedia lets uploads and item galleries use the content-addressed media
+// store. Without it the media routes answer 404/503.
+func WithMedia(store *media.Store) Option {
+	return func(s *Server) { s.mediaStore = store }
 }
 
 // WithPending lets /api/pending show the saves that are still at the Worker.
@@ -190,7 +200,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/usage", s.only(http.MethodGet, s.usage))
 	mux.HandleFunc("/api/items", s.items)
 	mux.HandleFunc("/api/items/lookup", s.only(http.MethodGet, s.lookupItem))
+	mux.HandleFunc("/api/items/upload", s.only(http.MethodPost, s.uploadItem))
 	mux.HandleFunc("/api/items/", s.itemByPath)
+	mux.HandleFunc("/api/media/", s.mediaByPath)
 	mux.HandleFunc("/api/spaces", s.spacesCollection)
 	mux.HandleFunc("/api/spaces/preview", s.only(http.MethodPost, s.spacePreview))
 	mux.HandleFunc("/api/spaces/", s.spaceByPath)
