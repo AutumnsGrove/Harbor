@@ -252,6 +252,13 @@ export type Item = {
 	 * seeded fallback draws; the item page's picker changes it.
 	 */
 	coverFeel?: string;
+	/**
+	 * Whose picture the card wears: the page's own (absent or `page`), the
+	 * person's (`custom`), or none, so the painted cover shows (plans/16).
+	 */
+	coverSource?: 'page' | 'custom' | 'none';
+	/** Fields the person has changed by hand; a later read of the page leaves them be. */
+	edited?: string[];
 	createdAt: string;
 	savedAt: string;
 	updatedAt: string;
@@ -419,6 +426,21 @@ export type UpdateItemInput = {
 	tags?: string[];
 	/** The eight-feel cover pick; an empty string clears it (plans/15). */
 	coverFeel?: string;
+	/** A new link. The page is read again. */
+	url?: string;
+	/** The original date and the saved date, as RFC 3339 (plans/16). */
+	createdAt?: string;
+	savedAt?: string;
+	/** `page` puts the page's own picture back; `none` shows the painted cover. */
+	coverSource?: 'page' | 'none';
+	/** Fields to hand back to the reader of the page: `title`, `summary`, … */
+	reset?: string[];
+};
+
+/** An edit's answer. `adjusted` names a date that moved with the one that was set. */
+export type UpdateItemResponse = {
+	item: Item;
+	adjusted?: Array<'createdAt' | 'savedAt'>;
 };
 
 /** One public door as Settings shows it. The token itself is never in a listing. */
@@ -507,7 +529,20 @@ export const api = {
 		create: (input: CreateItemInput) =>
 			request<SaveItemResponse>('/api/items', jsonRequest('POST', input)),
 		update: (id: string, input: UpdateItemInput) =>
-			request<{ item: Item }>(`/api/items/${encodeURIComponent(id)}`, jsonRequest('PATCH', input)),
+			request<UpdateItemResponse>(`/api/items/${encodeURIComponent(id)}`, jsonRequest('PATCH', input)),
+		/** Replaces the picture with an uploaded image or a pasted image address. */
+		setCover: (id: string, source: Blob | { url: string }) =>
+			request<UpdateItemResponse>(
+				`/api/items/${encodeURIComponent(id)}/cover`,
+				source instanceof Blob
+					? { method: 'PUT', headers: { 'content-type': source.type }, body: source }
+					: jsonRequest('PUT', source)
+			),
+		/** Takes the page's image off, so the painted cover shows. */
+		removeCover: (id: string) =>
+			request<UpdateItemResponse>(`/api/items/${encodeURIComponent(id)}/cover`, {
+				method: 'DELETE'
+			}),
 		remove: (id: string) =>
 			request<void>(`/api/items/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 		restore: (id: string) =>

@@ -3695,3 +3695,126 @@ button.hl-row:focus-visible {
 	border-left: 2px solid var(--line);
 	color: var(--mute);
 }
+
+/* edit an item (plans/16) */
+.cardmenu {
+	position: absolute;
+	left: 8px;
+	top: 8px;
+	z-index: 6;
+	opacity: 0;
+	transition: opacity var(--dur) var(--ease);
+}
+.cardwrap:hover .cardmenu,
+.cardwrap:focus-within .cardmenu,
+.cardmenu:has([aria-expanded='true']) {
+	opacity: 1;
+}
+@media (hover: none) {
+	.cardmenu {
+		opacity: 1;
+	}
+}
+.cardmenu-btn {
+	all: unset;
+	box-sizing: border-box;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	cursor: pointer;
+	background: rgba(6, 12, 14, 0.7);
+	backdrop-filter: blur(8px);
+	color: var(--ink);
+}
+.cardmenu-btn:focus-visible {
+	outline: 2px solid var(--acc);
+}
+.cardmenu-list {
+	position: absolute;
+	top: 34px;
+	left: 0;
+	min-width: 120px;
+	padding: 4px;
+	border-radius: var(--r-m);
+	background: var(--surf);
+	box-shadow: var(--lift);
+}
+.cardmenu-item {
+	all: unset;
+	box-sizing: border-box;
+	display: block;
+	width: 100%;
+	padding: 8px 10px;
+	border-radius: 8px;
+	cursor: pointer;
+}
+.cardmenu-item:hover,
+.cardmenu-item:focus-visible {
+	background: color-mix(in srgb, var(--acc) 14%, transparent);
+}
+.cardrename {
+	position: absolute;
+	left: 6px;
+	right: 6px;
+	top: 6px;
+	z-index: 7;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 8px;
+	border-radius: var(--r-m);
+}
+.cardrename .input {
+	flex: 1 1 100%;
+}
+.picture-controls {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 10px;
+}
+.picture-address {
+	display: flex;
+	gap: 6px;
+	flex: 1 1 100%;
+}
+.picture-address .input {
+	flex: 1;
+}
+.details-form {
+	display: grid;
+	gap: 12px;
+	max-width: 520px;
+}
+.details-form .field {
+	display: grid;
+	gap: 4px;
+}
+.titleedit {
+	all: unset;
+	cursor: pointer;
+	color: var(--dim);
+	padding: 4px;
+	border-radius: 8px;
+}
+.titleedit:hover,
+.titleedit:focus-visible {
+	color: var(--ink);
+}
+.linkbtn {
+	all: unset;
+	cursor: pointer;
+	color: var(--acc);
+	text-decoration: underline;
+}
+.titlerow {
+	display: flex;
+	align-items: flex-start;
+	gap: 4px;
+}
+.titlerow .item-title {
+	flex: 1;
+	min-width: 0;
+}

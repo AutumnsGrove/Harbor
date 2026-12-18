@@ -111,14 +111,17 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 		}
 		before := item
 
-		if item.KindSource != model.KindSourceManual {
+		if item.KindSource != model.KindSourceManual && Allows(item.EditedFields, FieldKind, ByEnrichment) {
 			item.Kind = e.Kind
 			item.KindSource = e.KindSource
 		}
-		if e.Title != "" && (item.Title == "" || (item.URL != nil && item.Title == *item.URL)) {
+		if e.Title != "" && (item.Title == "" || (item.URL != nil && item.Title == *item.URL)) &&
+			Allows(item.EditedFields, FieldTitle, ByEnrichment) {
 			item.Title = e.Title
 		}
-		item.Summary = e.Summary
+		if Allows(item.EditedFields, FieldSummary, ByEnrichment) {
+			item.Summary = e.Summary
+		}
 		item.ContentText = e.ContentText
 		item.ContentMD = e.ContentMD
 		item.DetailsJSON = jsonOr(e.DetailsJSON, "{}")
@@ -395,12 +398,13 @@ func (s *Store) ApplyVideoMetadata(ctx context.Context, id string, m VideoMetada
 		}
 		before := item
 
-		if item.KindSource != model.KindSourceManual {
+		if item.KindSource != model.KindSourceManual && Allows(item.EditedFields, FieldKind, ByEnrichment) {
 			// The host decided this, not a model: the channel is a video page.
 			item.Kind = model.KindVideo
 			item.KindSource = model.KindSourceDefault
 		}
-		if item.Title == "" || (item.URL != nil && item.Title == *item.URL) {
+		if (item.Title == "" || (item.URL != nil && item.Title == *item.URL)) &&
+			Allows(item.EditedFields, FieldTitle, ByEnrichment) {
 			item.Title = strings.TrimSpace(m.Title)
 		}
 		item.DetailsJSON = videoDetails(item.DetailsJSON, m)
@@ -569,7 +573,8 @@ func (s *Store) ApplyUnreadable(ctx context.Context, id string, u Unreadable) (m
 		before := item
 
 		if title := strings.TrimSpace(u.Title); title != "" {
-			if item.Title == "" || (item.URL != nil && item.Title == *item.URL) {
+			if (item.Title == "" || (item.URL != nil && item.Title == *item.URL)) &&
+				Allows(item.EditedFields, FieldTitle, ByEnrichment) {
 				item.Title = title
 			}
 		}
