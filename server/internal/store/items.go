@@ -67,7 +67,44 @@ type ItemPatch struct {
 	CoverFeel *model.Feel
 	// Tags replaces the manual tag set (phase 9); AI tags are left alone.
 	Tags *[]string
+
+	// URL is the new canonical link and URLOriginal what the person typed
+	// (phase 16). Changing it re-queues the page for reading.
+	URL         *string
+	URLOriginal string
+	// CreatedAt and SavedAt are the person's own dates. Setting one past the
+	// other moves the other with it, so created_at <= saved_at always holds.
+	CreatedAt *time.Time
+	SavedAt   *time.Time
+	// CoverSource is "page" (use the page's own image), "none" (the painted
+	// fallback) or "custom" (CoverKey, already written to the cover store).
+	CoverSource *string
+	CoverKey    string
+	// Reset clears the edit mark on these fields, so the next enrichment pass
+	// may write them again ("Reset to the model's version").
+	Reset []string
 }
+
+// Empty reports whether the patch changes nothing.
+func (p ItemPatch) Empty() bool {
+	return p.Title == nil && p.Note == nil && p.Summary == nil && p.Kind == nil && p.ReadLater == nil &&
+		p.CoverFeel == nil && p.Tags == nil && p.URL == nil && p.CreatedAt == nil && p.SavedAt == nil &&
+		p.CoverSource == nil && len(p.Reset) == 0
+}
+
+// ErrInvalidEdit is an edit the person asked for that cannot be made: a date in
+// the future, an unknown field. The message is safe to show.
+var ErrInvalidEdit = errors.New("store: invalid edit")
+
+// Cover sources.
+const (
+	CoverPage   = "page"
+	CoverCustom = "custom"
+	CoverNone   = "none"
+)
+
+// futureSlack lets a client whose clock runs a little fast save "now".
+const futureSlack = 5 * time.Minute
 
 // ListOptions is one page of the home grid: newest saved first, soft-deleted
 // rows hidden unless asked for.
@@ -100,7 +137,8 @@ const itemColumns = `seq, id, url, url_original, title, note, kind, kind_source,
 	state, priority, attempts, next_attempt_at, last_error, prompt_version,
 	extract_version, extract_error, enriched_at, transcript_text, transcript_state,
 	transcript_lang, transcript_fetched_at, link_status, last_checked_at, deleted_at,
-	created_at, saved_at, updated_at, attention_dismissed_at, cover_feel`
+	created_at, saved_at, updated_at, attention_dismissed_at, cover_feel,
+	edited_fields, cover_source, cover_key`
 
 // CreateItem writes a new item and its FTS row in one transaction. A duplicate
 // canonical URL is ErrDuplicateURL — the merge rule lives in MergeItem, so a
@@ -256,13 +294,13 @@ func writeItemTx(ctx context.Context, tx *sql.Tx, in ItemInput, merge bool) (mod
 		// so it is deliberately untouched here.
 		merged := existing
 		merged.Note = appendNote(existing.Note, in.Note, saved)
-		if in.Title != "" {
+		if in.Title != "" && Allows(existing.EditedFields, FieldTitle, ByResave) {
 			merged.Title = in.Title
 		}
 		if in.URLOriginal != "" {
 			merged.URLOriginal = in.URLOriginal
 		}
-		if in.Summary != "" {
+		if in.Summary != "" && Allows(existing.EditedFields, FieldSummary, ByResave) {
 			merged.Summary = in.Summary
 		}
 		if in.ContentText != "" {
@@ -283,7 +321,11 @@ func writeItemTx(ctx context.Context, tx *sql.Tx, in ItemInput, merge bool) (mod
 		if in.ImportRef != "" {
 			merged.ImportRef = in.ImportRef
 		}
-		merged.SavedAt = saved
+		// A hand-edited date stays: re-saving bumps saved_at only while the
+		// person has not set it themselves. created_at never moves here.
+		if Allows(existing.EditedFields, FieldSavedAt, ByResave) {
+			merged.SavedAt = saved
+		}
 		// Re-saving a deleted URL restores it (design.md §5); the unique index
 		// deliberately counts deleted rows, which is why we get here at all.
 		merged.DeletedAt = nil
@@ -398,14 +440,17 @@ func (s *Store) UpdateItem(ctx context.Context, id string, p ItemPatch) (model.I
 			return err
 		}
 		before := item // the FTS row still holds these values
+		now := time.Now().UTC()
 		if p.Title != nil {
 			item.Title = *p.Title
+			item.EditedFields = MarkEdited(item.EditedFields, FieldTitle)
 		}
 		if p.Note != nil {
 			item.Note = *p.Note
 		}
 		if p.Summary != nil {
 			item.Summary = *p.Summary
+			item.EditedFields = MarkEdited(item.EditedFields, FieldSummary)
 		}
 		if p.Kind != nil {
 			if !p.Kind.Valid() {
@@ -413,6 +458,43 @@ func (s *Store) UpdateItem(ctx context.Context, id string, p ItemPatch) (model.I
 			}
 			item.Kind = *p.Kind
 			item.KindSource = model.KindSourceManual // manual is never overwritten
+			item.EditedFields = MarkEdited(item.EditedFields, FieldKind)
+		}
+		if p.URL != nil {
+			if err := applyURLEdit(&item, *p.URL, p.URLOriginal); err != nil {
+				return err
+			}
+		}
+		if err := applyDateEdit(&item, p.CreatedAt, p.SavedAt, now); err != nil {
+			return err
+		}
+		if p.CoverSource != nil {
+			switch *p.CoverSource {
+			case CoverPage:
+				item.CoverSource, item.CoverKey = CoverPage, ""
+			case CoverNone:
+				item.CoverSource, item.CoverKey = CoverNone, ""
+			case CoverCustom:
+				if strings.TrimSpace(p.CoverKey) == "" {
+					return fmt.Errorf("%w: a custom picture needs an image", ErrInvalidEdit)
+				}
+				item.CoverSource, item.CoverKey = CoverCustom, p.CoverKey
+			default:
+				return fmt.Errorf("%w: %q is not a picture choice", ErrInvalidEdit, *p.CoverSource)
+			}
+			// Using the page's own picture hands the cover back to the page;
+			// anything else is the person's decision and sticks.
+			if *p.CoverSource == CoverPage {
+				item.EditedFields = ClearEdited(item.EditedFields, FieldCover)
+			} else {
+				item.EditedFields = MarkEdited(item.EditedFields, FieldCover)
+			}
+		}
+		for _, field := range p.Reset {
+			if !IsEditable(field) {
+				return fmt.Errorf("%w: %q cannot be reset", ErrInvalidEdit, field)
+			}
+			item.EditedFields = ClearEdited(item.EditedFields, field)
 		}
 		if p.CoverFeel != nil {
 			if *p.CoverFeel != "" && !p.CoverFeel.Valid() {
@@ -431,7 +513,7 @@ func (s *Store) UpdateItem(ctx context.Context, id string, p ItemPatch) (model.I
 				return fmt.Errorf("removing %s from Read later: %w", item.ID, err)
 			}
 		}
-		item.UpdatedAt = time.Now().UTC()
+		item.UpdatedAt = now
 
 		// A soft-deleted row is not in the index: retracting it again fails, and
 		// re-inserting it would make a deleted item searchable. Edit the row
@@ -612,14 +694,16 @@ func updateItemRow(ctx context.Context, tx *sql.Tx, m model.Item) error {
 		state = ?, priority = ?, attempts = ?, next_attempt_at = ?, last_error = ?, prompt_version = ?,
 		extract_version = ?, extract_error = ?, enriched_at = ?, transcript_text = ?, transcript_state = ?,
 		transcript_lang = ?, transcript_fetched_at = ?, link_status = ?, last_checked_at = ?, deleted_at = ?,
-		created_at = ?, saved_at = ?, updated_at = ?, attention_dismissed_at = ?, cover_feel = ?
+		created_at = ?, saved_at = ?, updated_at = ?, attention_dismissed_at = ?, cover_feel = ?,
+		edited_fields = ?, cover_source = ?, cover_key = ?
 		WHERE id = ?`,
 		m.URL, m.URLOriginal, m.Title, m.Note, string(m.Kind), string(m.KindSource), m.Summary,
 		m.ContentText, m.ContentMD, m.DetailsJSON, m.OGJSON, string(m.Source), m.ImportRef,
 		string(m.State), m.Priority, m.Attempts, nullableStamp(m.NextAttemptAt), m.LastError, m.PromptVersion,
 		m.ExtractVersion, m.ExtractError, nullableStamp(m.EnrichedAt), m.TranscriptText, m.TranscriptState,
 		m.TranscriptLang, nullableStamp(m.TranscriptFetchedAt), m.LinkStatus, nullableStamp(m.LastCheckedAt), nullableStamp(m.DeletedAt),
-		Stamp(m.CreatedAt), Stamp(m.SavedAt), Stamp(m.UpdatedAt), nullableStamp(m.AttentionDismissedAt), string(m.CoverFeel), m.ID)
+		Stamp(m.CreatedAt), Stamp(m.SavedAt), Stamp(m.UpdatedAt), nullableStamp(m.AttentionDismissedAt), string(m.CoverFeel),
+		m.EditedFields, m.CoverSource, m.CoverKey, m.ID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrDuplicateURL
@@ -677,7 +761,8 @@ func scanItem(row rowScanner) (model.Item, error) {
 		&state, &m.Priority, &m.Attempts, &next, &m.LastError, &m.PromptVersion,
 		&m.ExtractVersion, &m.ExtractError, &enriched, &m.TranscriptText, &m.TranscriptState,
 		&m.TranscriptLang, &tFetch, &m.LinkStatus, &checked, &deleted,
-		&created, &saved, &updated, &attn, &feel)
+		&created, &saved, &updated, &attn, &feel,
+		&m.EditedFields, &m.CoverSource, &m.CoverKey)
 	if err != nil {
 		return model.Item{}, err
 	}
@@ -989,4 +1074,82 @@ func (s *Store) withTx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
+}
+
+// applyURLEdit moves an item to a new canonical link. The page it pointed at is
+// no longer the page it describes, so the row goes back to the queue and the
+// reader looks again; hand edits survive that pass (edited.go).
+func applyURLEdit(item *model.Item, canonical, original string) error {
+	canonical = strings.TrimSpace(canonical)
+	if canonical == "" {
+		return fmt.Errorf("%w: a link cannot be empty", ErrInvalidEdit)
+	}
+	if item.URL != nil && *item.URL == canonical {
+		return nil
+	}
+	item.URL = &canonical
+	item.URLOriginal = original
+	item.EditedFields = MarkEdited(item.EditedFields, FieldURL)
+	// The old title described the old page. Unless the person wrote this one,
+	// fall back to the placeholder so the next read can name the new page.
+	if Allows(item.EditedFields, FieldTitle, ByEnrichment) {
+		item.Title = canonical
+	}
+	item.State = model.StateQueued
+	item.Attempts = 0
+	item.NextAttemptAt = nil
+	item.LastError = ""
+	item.LinkStatus = model.LinkOK
+	item.AttentionDismissedAt = nil
+	return nil
+}
+
+// applyDateEdit sets the person's own created_at and saved_at. A date in the
+// future is refused; setting one past the other drags the other along, so the
+// original is never newer than the save.
+func applyDateEdit(item *model.Item, created, saved *time.Time, now time.Time) error {
+	for _, t := range []*time.Time{created, saved} {
+		if t == nil {
+			continue
+		}
+		if t.IsZero() || t.Year() < 1970 {
+			return fmt.Errorf("%w: that date is not a real one", ErrInvalidEdit)
+		}
+		if t.After(now.Add(futureSlack)) {
+			return fmt.Errorf("%w: a date cannot be in the future", ErrInvalidEdit)
+		}
+	}
+	if created != nil {
+		item.CreatedAt = created.UTC()
+		item.EditedFields = MarkEdited(item.EditedFields, FieldCreatedAt)
+		if item.SavedAt.Before(item.CreatedAt) {
+			item.SavedAt = item.CreatedAt
+			item.EditedFields = MarkEdited(item.EditedFields, FieldSavedAt)
+		}
+	}
+	if saved != nil {
+		item.SavedAt = saved.UTC()
+		item.EditedFields = MarkEdited(item.EditedFields, FieldSavedAt)
+		if item.SavedAt.Before(item.CreatedAt) {
+			if created != nil {
+				return fmt.Errorf("%w: the original date cannot be after the saved date", ErrInvalidEdit)
+			}
+			item.CreatedAt = item.SavedAt
+			item.EditedFields = MarkEdited(item.EditedFields, FieldCreatedAt)
+		}
+	}
+	return nil
+}
+
+// CoverKeyInUse reports whether any item other than exceptID keeps ref as its own
+// picture, so replacing one item's cover does not delete bytes another still wears.
+func (s *Store) CoverKeyInUse(ctx context.Context, ref, exceptID string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM items WHERE cover_source = 'custom' AND cover_key = ? AND id != ?`,
+		ref, exceptID).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("checking who uses a picture: %w", err)
+	}
+	return n > 0, nil
 }

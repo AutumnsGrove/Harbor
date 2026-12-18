@@ -31,7 +31,7 @@ public profiles. (See §11 for why each is deferred.)
 - **Import:** Raindrop CSV and Netscape HTML, so the switch from the paid service is real.
 - **Read later:** an optional hand-curated collection, not a read/unread state. The library stays
   a library; a queue product is a later version if it's ever wanted.
-- **Editing:** Markdown notes. Title, note, tags, kind and Read later are editable today; the date, the picture, the link and the summary join them in phase 16 (#149).
+- **Editing:** Markdown notes. Every field is editable after saving: title, note, summary, tags, kind, link, the original and saved dates, the picture and Read later (phase 16, #149). A field edited by hand is never overwritten by a later read of the page or a re-save.
 - **Delete:** Recently deleted for 30 days, then purge.
 - **Not:** browser extension, native app, public sharing, collaboration, multi-user. Sharing is a
   deliberately separate, much later project (§10); nothing in v1 is shaped around it.
@@ -411,8 +411,10 @@ One canonical item per canonical URL. Saving an existing URL:
 
 - appends the new note (separated, timestamped), unions tags, keeps Read later state,
 - refreshes metadata, archive, and screenshot,
-- bumps `saved_at` (the last-saved time, which the home grid sorts on) so the item resurfaces;
-  `created_at` keeps the original date and `updated_at` tracks edits.
+- bumps `saved_at` (the last-saved time, which the home grid sorts on) so the item resurfaces,
+  unless the person set `saved_at` by hand, in which case their date stays; `created_at` keeps the
+  original date and `updated_at` tracks edits;
+- leaves a hand-edited title or summary alone (`items.edited_fields`, §7).
 
 Canonicalisation lowercases the host, strips the fragment and common tracking parameters
 (`utm_*`, `fbclid`), and keeps the rest of the query. A manual **Refresh** action on an item runs
@@ -699,6 +701,11 @@ CREATE TABLE items (
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- original date (import preserves it)
   saved_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- last save; re-save bumps; home sorts on this
   updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP  -- last edit
+  -- phase 16 (migration 0007), after the columns above: edited_fields TEXT NOT NULL DEFAULT '' (the
+  -- sorted, comma-separated set of fields a person changed by hand; enrichment and re-save skip
+  -- them), cover_source TEXT NOT NULL DEFAULT '' ('' or page = the page's og:image, custom =
+  -- cover_key, none = the painted cover), cover_key TEXT NOT NULL DEFAULT '' (the cover-store ref
+  -- of an uploaded image or pasted address)
 );
 -- Includes soft-deleted rows on purpose: re-saving a deleted URL restores + merges (§5).
 CREATE UNIQUE INDEX items_by_url ON items(url) WHERE url IS NOT NULL AND url <> '';
@@ -895,7 +902,9 @@ Five surfaces, no folders and no settings maze:
   the phone. Same endpoint shape as the remote doors, written locally.
 - **Item** — media, AI + manual tags, Markdown note (rendered with a preview toggle), summary,
   source, archive link, and a quiet **related items** row (3–6 similar items from the embedding
-  index). Every field editable; **Delete** moves it to Recently deleted. **Refresh** re-runs
+  index). Every field editable: a pencil on the title, **Edit details** for the link, summary and
+  both dates, and **Change picture**, **Use the page's picture** and **Remove** for the cover; a
+  card's menu has **Rename**. **Delete** moves it to Recently deleted. **Refresh** re-runs
   metadata/archive.
 - **Reader** — extracted article view with select-to-highlight and an annotation field. Highlights
   are also listed on the item. **Articles only in v1**; PDFs and archived pages are view-only.
@@ -1267,7 +1276,7 @@ the first real import. Details, the milestone, and the cut list are in
 - v1 imports **Raindrop CSV + Netscape HTML**; collections/folders become manual Spaces.
 - Read later is an optional **manual collection**, not a read/unread state or queue.
 - Deleting is soft for **30 days** (Recently deleted), then DB + media + R2 are purged together.
-- Notes are **Markdown**; title, note, tags, kind, and Read later are all editable.
+- Notes are **Markdown**; every field is editable (title, note, summary, tags, kind, link, dates, picture, Read later). A hand edit is recorded in `items.edited_fields` and is never overwritten by enrichment, a retry or a re-save; **Reset to the model's version** clears the mark.
 - Kinds are the 12: article, product, book, recipe, video, tweet, note, image, paper, podcast,
   place, movie. `article` is the catch-all for written pages and unknown links.
 - Search is instant and hybrid (FTS5 + cosine, RRF) with kind/tag/source/date filter chips.
@@ -1338,7 +1347,9 @@ the first real import. Details, the milestone, and the cut list are in
 - Presigned reads are S3-style, signed by the Worker with a read-only R2 credential; the Worker
   never proxies archive bytes.
 - `items` has three clocks: `created_at` (original), `saved_at` (last save; home sorts on it),
-  `updated_at` (last edit). Imported items get `saved_at = created_at`.
+  `updated_at` (last edit). Imported items get `saved_at = created_at`. Re-saving bumps `saved_at`
+  unless the person edited it; a person's edit of either date moves only that clock (and drags the
+  other along if it would leave `created_at` after `saved_at`), and dates in the future are refused.
 - Re-saving a soft-deleted URL restores and merges. `url_original` keeps the pre-canonical URL.
 - Every child table cascades from `items`; `tags_text` puts tags in FTS5; `content_md` backs the
   reader; `details_json` (JSON-LD first) backs the per-kind pages. Price-history trends are deferred.

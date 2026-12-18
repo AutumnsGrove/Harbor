@@ -11,9 +11,11 @@
 	import { kindIcons, kinds } from '#lib/kinds';
 
 	import CoverArt from '../../../lib/components/CoverArt.svelte';
+	import DetailsEditor from '../../../lib/components/DetailsEditor.svelte';
 	import FeelPicker from '../../../lib/components/FeelPicker.svelte';
 	import Icon from '../../../lib/components/Icon.svelte';
 	import KindPanel from '../../../lib/components/KindPanel.svelte';
+	import PictureControls from '../../../lib/components/PictureControls.svelte';
 	import SummaryBlock from '../../../lib/components/SummaryBlock.svelte';
 
 	const id = $derived(page.params.id ?? '');
@@ -50,6 +52,9 @@
 	// (related cards navigate within this same route) is dropped.
 	let loadSeq = 0;
 	let titleEl = $state<HTMLTextAreaElement | null>(null);
+	// The pencil opens the title for editing; Save stays on screen for as long as
+	// it is open, not only once a letter has changed.
+	let editingTitle = $state(false);
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 	// The art column: the page's own cover when it has one, otherwise the painted
@@ -89,7 +94,38 @@
 		return error instanceof Error ? error.message : 'Something went wrong.';
 	}
 
+	// An edit made elsewhere on the page (a picture, the details form) brings back
+	// a fresh row. Keep what is typed in the title, note and kind when it is unsaved.
+	function refresh(next: Item, message: string) {
+		const keep = dirty;
+		item = next;
+		coverFailed = false;
+		if (!keep) {
+			title = next.title;
+			note = next.note;
+			kind = next.kind;
+		}
+		problem = null;
+		say(message);
+	}
+
+	function startTitleEdit() {
+		editingTitle = true;
+		titleEl?.focus();
+		titleEl?.select();
+	}
+
+	function cancelEdits() {
+		if (!item) return;
+		title = item.title;
+		note = item.note;
+		kind = item.kind;
+		editingTitle = false;
+		problem = null;
+	}
+
 	function adopt(next: Item) {
+		editingTitle = false;
 		item = next;
 		title = next.title;
 		note = next.note;
@@ -109,6 +145,7 @@
 		previewProblem = null;
 		previewBusy = false;
 		coverFailed = false;
+		editingTitle = false;
 		confirmingDelete = false;
 		notice = null;
 		tagDraft = '';
@@ -205,7 +242,11 @@
 	}
 
 	async function save() {
-		if (!item || saving || !dirty) return;
+		if (!item || saving || !(dirty || editingTitle)) return;
+		if (!dirty) {
+			editingTitle = false;
+			return;
+		}
 		const target = item.id;
 		const seq = loadSeq;
 		saving = true;
@@ -444,14 +485,25 @@
 		{/if}
 
 		<div class="hero-main">
-		<textarea
-			class="in item-title"
-			bind:value={title}
-			bind:this={titleEl}
-			rows={1}
-			aria-label="Title"
-			placeholder={solo ? 'Add a title (optional)' : 'Untitled'}
-		></textarea>
+		<div class="titlerow">
+			<textarea
+				class="in item-title"
+				bind:value={title}
+				bind:this={titleEl}
+				rows={1}
+				aria-label="Title"
+				placeholder={solo ? 'Add a title (optional)' : 'Untitled'}
+				onfocus={() => (editingTitle = true)}
+			></textarea>
+			<button
+				class="titleedit"
+				type="button"
+				aria-label="Edit the title"
+				onclick={startTitleEdit}
+			>
+				<Icon name="pencil" size={16} />
+			</button>
+		</div>
 
 		<div class="metaline">
 			<label class="kindpick">
@@ -515,10 +567,11 @@
 		{/if}
 
 		<div class="actions">
-			{#if dirty}
+			{#if dirty || editingTitle}
 				<button class="btn pri" onclick={save} disabled={saving}>
 					{saving ? 'Saving…' : 'Save changes'}
 				</button>
+				<button class="btn ghost" onclick={cancelEdits} disabled={saving}>Cancel</button>
 			{/if}
 			{#if entry.readable}
 				<!-- Reading happens here: an article with extracted text opens in
@@ -711,7 +764,7 @@
 				<dt>Saved</dt>
 				<dd>{when(entry.savedAt)}, via {entry.source}</dd>
 				{#if entry.createdAt !== entry.savedAt}
-					<dt>First saved</dt>
+					<dt>Original</dt>
 					<dd>{when(entry.createdAt)}</dd>
 				{/if}
 				{#if entry.deletedAt}
@@ -719,6 +772,14 @@
 					<dd>In Recently deleted</dd>
 				{/if}
 			</dl>
+			<DetailsEditor item={entry} onsaved={refresh} />
+			{#if !solo}
+				<PictureControls
+					item={entry}
+					onchange={refresh}
+					onproblem={(text) => (problem = text)}
+				/>
+			{/if}
 		</section>
 		</div>
 		</div>

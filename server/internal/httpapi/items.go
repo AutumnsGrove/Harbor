@@ -57,6 +57,11 @@ type itemDTO struct {
 	// pick for a save with no picture (phase 15); absent = the seeded fallback.
 	Cover     string `json:"cover,omitempty"`
 	CoverFeel string `json:"coverFeel,omitempty"`
+	// CoverSource says whose picture the card wears: page, custom or none. Empty
+	// means the page's own (the default). Edited lists the fields the person has
+	// changed by hand, which enrichment and a re-save leave alone.
+	CoverSource string   `json:"coverSource,omitempty"`
+	Edited      []string `json:"edited,omitempty"`
 
 	// Filled for one item, left empty in a list so the grid is one query.
 	Tags []string `json:"tags,omitempty"`
@@ -101,6 +106,9 @@ type itemListResponse struct {
 
 type itemResponse struct {
 	Item itemDTO `json:"item"`
+	// Adjusted names the dates that moved along with an edit the person made to
+	// the other one (the original date cannot be after the saved date).
+	Adjusted []string `json:"adjusted,omitempty"`
 }
 
 type saveResponse struct {
@@ -129,6 +137,8 @@ func toDTO(item model.Item) itemDTO {
 		LastError:   item.LastError,
 		Cover:       coverVersion(item),
 		CoverFeel:   string(item.CoverFeel),
+		CoverSource: item.CoverSource,
+		Edited:      store.EditedList(item.EditedFields),
 		Walled:      item.Walled(),
 		LinkStatus:  linkStatusOf(item),
 		NoText:      item.NoText(),
@@ -354,12 +364,17 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
 	case "cover":
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", "GET")
+		switch r.Method {
+		case http.MethodGet:
+			s.coverImage(w, r, id)
+		case http.MethodPut:
+			s.replaceCover(w, r, id)
+		case http.MethodDelete:
+			s.removeCover(w, r, id)
+		default:
+			w.Header().Set("Allow", "GET, PUT, DELETE")
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-			return
 		}
-		s.coverImage(w, r, id)
 	case "highlights":
 		s.itemHighlights(w, r, id)
 	case "reader":
@@ -419,18 +434,23 @@ func (s *Server) getItem(w http.ResponseWriter, r *http.Request, id string) {
 
 func (s *Server) updateItem(w http.ResponseWriter, r *http.Request, id string) {
 	var req struct {
-		Title     *string     `json:"title"`
-		Note      *string     `json:"note"`
-		Summary   *string     `json:"summary"`
-		Kind      *model.Kind `json:"kind"`
-		ReadLater *bool       `json:"readLater"`
-		Tags      *[]string   `json:"tags"`
-		CoverFeel *string     `json:"coverFeel"`
+		Title       *string     `json:"title"`
+		Note        *string     `json:"note"`
+		Summary     *string     `json:"summary"`
+		Kind        *model.Kind `json:"kind"`
+		ReadLater   *bool       `json:"readLater"`
+		Tags        *[]string   `json:"tags"`
+		CoverFeel   *string     `json:"coverFeel"`
+		URL         *string     `json:"url"`
+		CreatedAt   *string     `json:"createdAt"`
+		SavedAt     *string     `json:"savedAt"`
+		CoverSource *string     `json:"coverSource"`
+		Reset       []string    `json:"reset"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	patch := store.ItemPatch{Title: req.Title, Note: req.Note, Summary: req.Summary, Kind: req.Kind, ReadLater: req.ReadLater, Tags: req.Tags}
+	patch := store.ItemPatch{Title: req.Title, Note: req.Note, Summary: req.Summary, Kind: req.Kind, ReadLater: req.ReadLater, Tags: req.Tags, Reset: req.Reset}
 	if req.CoverFeel != nil {
 		feel := model.Feel(*req.CoverFeel)
 		if feel != "" && !feel.Valid() {
@@ -439,8 +459,52 @@ func (s *Server) updateItem(w http.ResponseWriter, r *http.Request, id string) {
 		}
 		patch.CoverFeel = &feel
 	}
-	if patch == (store.ItemPatch{}) {
+	if req.CoverSource != nil {
+		switch *req.CoverSource {
+		case store.CoverPage, store.CoverNone:
+			patch.CoverSource = req.CoverSource
+		default:
+			writeError(w, http.StatusBadRequest, "coverSource must be page or none here; upload a picture to use your own")
+			return
+		}
+	}
+	for _, d := range []struct {
+		name string
+		raw  *string
+		dst  **time.Time
+	}{{"createdAt", req.CreatedAt, &patch.CreatedAt}, {"savedAt", req.SavedAt, &patch.SavedAt}} {
+		if d.raw == nil {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(*d.raw))
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, d.name+" must be a date and time like 2025-03-01T09:30:00Z")
+			return
+		}
+		*d.dst = &t
+	}
+	if req.URL != nil {
+		raw := strings.TrimSpace(*req.URL)
+		canonical, err := canon.CanonicalURL(raw)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		patch.URL, patch.URLOriginal = &canonical, raw
+	}
+	if patch.Empty() {
 		writeError(w, http.StatusBadRequest, "nothing to change")
+		return
+	}
+
+	before, err := s.library.GetItem(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no such item")
+		return
+	}
+	if err != nil {
+		s.log.Error("reading an item to edit", "error", err, "id", id)
+		writeError(w, http.StatusInternalServerError, "could not read the item")
 		return
 	}
 
@@ -448,12 +512,31 @@ func (s *Server) updateItem(w http.ResponseWriter, r *http.Request, id string) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such item")
+	case errors.Is(err, store.ErrDuplicateURL):
+		writeError(w, http.StatusConflict, "another item already has that link")
+	case errors.Is(err, store.ErrInvalidEdit):
+		writeError(w, http.StatusUnprocessableEntity, strings.TrimPrefix(err.Error(), store.ErrInvalidEdit.Error()+": "))
 	case err != nil:
 		s.log.Error("editing an item", "error", err, "id", id)
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
-		writeJSON(w, http.StatusOK, itemResponse{Item: s.detail(r, item)})
+		if patch.CoverSource != nil {
+			s.dropReplacedCover(r.Context(), before, item.CoverKey)
+		}
+		writeJSON(w, http.StatusOK, itemResponse{Item: s.detail(r, item), Adjusted: adjustedDates(before, item, patch)})
 	}
+}
+
+// adjustedDates names the clock that moved although the person did not set it.
+func adjustedDates(before, after model.Item, patch store.ItemPatch) []string {
+	var out []string
+	if patch.CreatedAt == nil && !after.CreatedAt.Equal(before.CreatedAt) {
+		out = append(out, "createdAt")
+	}
+	if patch.SavedAt == nil && !after.SavedAt.Equal(before.SavedAt) {
+		out = append(out, "savedAt")
+	}
+	return out
 }
 
 func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request, id string) {
@@ -748,14 +831,26 @@ func imageURL(ogJSON, pageURL string) string {
 	return base.ResolveReference(parsed).String()
 }
 
-// coverVersion is the short content-address the card asks for, or "" when the
-// item has no page image to fetch.
-func coverVersion(item model.Item) string {
+// coverRef is the cover-store ref the card wears: the person's own picture, the
+// page's image, or "" when they removed it and the painted cover shows.
+func coverRef(item model.Item) string {
+	switch item.CoverSource {
+	case store.CoverNone:
+		return ""
+	case store.CoverCustom:
+		return item.CoverKey
+	}
 	page := ""
 	if item.URL != nil {
 		page = *item.URL
 	}
-	saved := imageURL(item.OGJSON, page)
+	return imageURL(item.OGJSON, page)
+}
+
+// coverVersion is the short content-address the card asks for, or "" when the
+// item has no page image to fetch.
+func coverVersion(item model.Item) string {
+	saved := coverRef(item)
 	if saved == "" {
 		return ""
 	}
@@ -782,11 +877,7 @@ func (s *Server) coverImage(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	page := ""
-	if item.URL != nil {
-		page = *item.URL
-	}
-	saved := imageURL(item.OGJSON, page)
+	saved := coverRef(item)
 	if saved == "" {
 		writeError(w, http.StatusNotFound, "no cover")
 		return

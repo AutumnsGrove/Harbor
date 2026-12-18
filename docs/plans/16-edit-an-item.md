@@ -1,6 +1,6 @@
 # Phase 16 — Edit an item: fix the date, the picture, the name and the link
 
-**Status:** planned ([#149](https://github.com/AutumnsGrove/Harbor/issues/149)) · **Design refs:**
+**Status:** built ([#149](https://github.com/AutumnsGrove/Harbor/issues/149)) · **Design refs:**
 [§7](../design.md#7-data-model-sketch--open-in-details), [§9](../design.md#9-ui-sveltekit-embedded) ·
 **Depends on:** phase 3 (the item row), phase 9 (tags and bulk actions), phase 15 (the cover feel) ·
 **Gate:** none · **Est:** a weekend

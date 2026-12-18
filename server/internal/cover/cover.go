@@ -20,6 +20,7 @@ import (
 	"io"
 	"log/slog"
 	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,6 +131,10 @@ func (s *Store) Get(ctx context.Context, imageURL string) (Stored, error) {
 
 	if stored, ok := s.read(path); ok {
 		return stored, nil
+	}
+	if IsUpload(imageURL) {
+		// An upload has no address to fetch: if its bytes are gone it is gone.
+		return Stored{}, ErrNoImage
 	}
 
 	body, contentType, err := s.fetcher.Fetch(ctx, imageURL)
@@ -260,4 +265,65 @@ func isImage(contentType string) bool {
 		return true
 	}
 	return false
+}
+
+// uploadPrefix marks a ref that names bytes a person uploaded rather than a URL
+// to fetch. Its key is the hash of the content, so the same picture twice is one
+// file.
+const uploadPrefix = "upload:"
+
+// IsUpload reports whether ref names an uploaded image.
+func IsUpload(ref string) bool { return strings.HasPrefix(ref, uploadPrefix) }
+
+// Put keeps an uploaded image and returns the ref that Get serves it by. The
+// type is sniffed from the bytes, never taken from the request, and the same
+// allowlist and size cap as a fetched cover apply.
+func (s *Store) Put(body []byte) (string, error) {
+	if len(body) == 0 {
+		return "", ErrNoImage
+	}
+	if int64(len(body)) > MaxBytes {
+		return "", fmt.Errorf("%w: %d bytes", ErrTooLarge, len(body))
+	}
+	contentType := http.DetectContentType(body)
+	if isAVIF(body) {
+		contentType = "image/avif"
+	}
+	if !isImage(contentType) {
+		return "", fmt.Errorf("%w: %q", ErrNoImage, contentType)
+	}
+	sum := sha256.Sum256(body)
+	ref := uploadPrefix + hex.EncodeToString(sum[:])
+	name := Key(ref)
+
+	release := s.lock(name)
+	defer release()
+	if err := s.write(filepath.Join(s.dir, name+".bin"), name, body, contentType); err != nil {
+		return "", err
+	}
+	return ref, nil
+}
+
+// Remove deletes the stored bytes for ref. Missing files are not an error: the
+// goal is that nothing is left behind.
+func (s *Store) Remove(ref string) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return
+	}
+	name := Key(ref)
+	release := s.lock(name)
+	defer release()
+	_ = os.Remove(filepath.Join(s.dir, name+".bin"))
+	_ = os.Remove(filepath.Join(s.dir, name+".type"))
+}
+
+// isAVIF recognises the ISO-BMFF "ftyp" box with an AVIF brand, which
+// http.DetectContentType does not know.
+func isAVIF(body []byte) bool {
+	if len(body) < 12 || string(body[4:8]) != "ftyp" {
+		return false
+	}
+	brand := string(body[8:12])
+	return brand == "avif" || brand == "avis"
 }

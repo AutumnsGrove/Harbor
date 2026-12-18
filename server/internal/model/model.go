@@ -29,6 +29,14 @@ type Item struct {
 	CoverFeel   Feel   `db:"cover_feel"` // '' = the seeded fallback draws (phase 15)
 	TagsText    string `db:"tags_text"`  // denormalised tag names, for FTS5 only
 
+	// EditedFields is the comma-separated set of fields a person changed by
+	// hand; enrichment and re-save leave them alone (phase 16).
+	EditedFields string `db:"edited_fields"`
+	// CoverSource is ""|"page"|"custom"|"none". CoverKey is the cover-store ref
+	// of the person's own picture when CoverSource is "custom".
+	CoverSource string `db:"cover_source"`
+	CoverKey    string `db:"cover_key"`
+
 	Source    Source `db:"source"`
 	ImportRef string `db:"import_ref"`
 
