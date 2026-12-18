@@ -542,7 +542,7 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	// item with no picture, and not a text card or a photo. Its own decide call;
 	// a failure is a warning, because the seeded fallback draws, and a colour
 	// must never cost a save its enrichment.
-	if e.Feeler != nil && hasURL(item) && drawsFeel(kind, extracted) {
+	if e.Feeler != nil && hasURL(item) && drawsFeel(kind, extracted, item.OGJSON) {
 		if feel, err := e.Feeler.Feel(ctx, e.classifyInput(item, extracted)); err != nil {
 			e.Log.Warn("feel question failed; the seeded cover draws", "item", item.ID, "error", err)
 		} else if feel.Valid() {
@@ -565,15 +565,26 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	return nil
 }
 
-// drawsFeel reports whether an item will actually draw a painted cover: no
-// page image, and not a text card (note, tweet) or an item whose own picture is
-// the cover (image). Covered items never pay for a feel they would not show.
-func drawsFeel(kind model.Kind, extracted *extract.Result) bool {
+// drawsFeel reports whether an item will actually draw a painted cover: not a
+// text card (note, tweet), not an item whose own picture is the cover (image),
+// no page image, and no picture already stored on the row — a re-read that
+// finds no image keeps the existing cover (issue #154), so that row still
+// wears a picture. Covered items never pay for a feel they would not show.
+func drawsFeel(kind model.Kind, extracted *extract.Result, storedOG string) bool {
 	switch kind {
 	case model.KindNote, model.KindTweet, model.KindImage:
 		return false
 	}
-	return extracted == nil || extracted.CoverURL == ""
+	if extracted != nil && extracted.CoverURL != "" {
+		return false
+	}
+	var og map[string]string
+	if err := json.Unmarshal([]byte(storedOG), &og); err == nil {
+		if strings.TrimSpace(og["image"]) != "" || strings.TrimSpace(og["cover"]) != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // tryVideoMetadata files a video the page would not give up: its public

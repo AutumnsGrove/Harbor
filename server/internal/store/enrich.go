@@ -125,7 +125,7 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 		item.ContentText = e.ContentText
 		item.ContentMD = e.ContentMD
 		item.DetailsJSON = jsonOr(e.DetailsJSON, "{}")
-		item.OGJSON = jsonOr(e.OGJSON, "{}")
+		item.OGJSON = keepPicture(item.OGJSON, jsonOr(e.OGJSON, "{}"))
 		if item.CoverFeel == "" && e.CoverFeel.Valid() {
 			item.CoverFeel = e.CoverFeel
 		}
@@ -178,6 +178,48 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 		s.notifyEmbedding(id, e.EmbeddingModel, e.Embedding)
 	}
 	return out, counts, nil
+}
+
+// keepPicture keeps the row's existing cover when the new pass wrote an
+// og_json with no picture in it (issue #154). An imported save's picture is
+// Raindrop's `cover` in og_json, which no page read produces: re-reading a
+// page that carries no og:image used to rewrite og_json as {} and turn a
+// working cover into a 404. A pass that did find a picture replaces the old
+// one whole, so a page's new image is never shadowed by a stale cover.
+func keepPicture(previous, next string) string {
+	var fresh map[string]string
+	if err := json.Unmarshal([]byte(next), &fresh); err != nil || fresh == nil {
+		return next
+	}
+	if ogHasPicture(fresh) {
+		return next
+	}
+	var old map[string]string
+	if err := json.Unmarshal([]byte(previous), &old); err != nil {
+		return next
+	}
+	kept := false
+	for _, key := range []string{"image", "cover"} {
+		if value := strings.TrimSpace(old[key]); value != "" {
+			fresh[key] = value
+			kept = true
+		}
+	}
+	if !kept {
+		return next
+	}
+	encoded, err := json.Marshal(fresh)
+	if err != nil {
+		return next
+	}
+	return string(encoded)
+}
+
+// ogHasPicture reports whether an og_json object names an image to draw — the
+// same keys the item page reads (httpapi.imageURL) and the cover-feel backfill
+// skips (feel.go).
+func ogHasPicture(og map[string]string) bool {
+	return strings.TrimSpace(og["image"]) != "" || strings.TrimSpace(og["cover"]) != ""
 }
 
 // SaveEmbedding stores one vector, replacing any previous one for the item.

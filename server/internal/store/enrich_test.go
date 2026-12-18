@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -258,6 +259,83 @@ func TestApplyEnrichmentRejectsAnInventedKind(t *testing.T) {
 	item := mustCreate(t, s, ItemInput{ID: "a", Note: "x"})
 	if _, _, err := s.ApplyEnrichment(context.Background(), item.ID, Enrichment{Kind: model.Kind("nonsense")}); err == nil {
 		t.Fatal("an invalid kind was accepted")
+	}
+}
+
+// A pass that finds no picture keeps the row's existing one (issue #154). An
+// imported save's picture is Raindrop's `cover` in og_json, which no page read
+// produces: re-reading a page with no og:image used to rewrite og_json as {}
+// and turn a working cover into a 404.
+func TestApplyEnrichmentKeepsTheExistingPictureWhenThePassHasNone(t *testing.T) {
+	cases := []struct {
+		name     string
+		previous string
+		next     string
+		want     map[string]string
+	}{
+		{
+			name:     "imported cover kept when the page has no image",
+			previous: `{"cover":"https://cdn.example/imported.png"}`,
+			next:     `{}`,
+			want:     map[string]string{"cover": "https://cdn.example/imported.png"},
+		},
+		{
+			name:     "stored page image kept when the page has no image",
+			previous: `{"image":"https://cdn.example/old.jpg"}`,
+			next:     `{}`,
+			want:     map[string]string{"image": "https://cdn.example/old.jpg"},
+		},
+		{
+			name:     "the rest of the new metadata is still written",
+			previous: `{"cover":"https://cdn.example/imported.png"}`,
+			next:     `{"title":"Bread","description":"A use for the discard."}`,
+			want: map[string]string{
+				"cover":       "https://cdn.example/imported.png",
+				"title":       "Bread",
+				"description": "A use for the discard.",
+			},
+		},
+		{
+			name:     "a picture the page does carry replaces the old one",
+			previous: `{"cover":"https://cdn.example/imported.png"}`,
+			next:     `{"image":"https://cdn.example/new.jpg"}`,
+			want:     map[string]string{"image": "https://cdn.example/new.jpg"},
+		},
+		{
+			name:     "nothing to keep stays empty",
+			previous: `{}`,
+			next:     `{}`,
+			want:     map[string]string{},
+		},
+		{
+			name:     "an old og_json that is not JSON is replaced, not fatal",
+			previous: `not json`,
+			next:     `{"title":"Bread"}`,
+			want:     map[string]string{"title": "Bread"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := openTestStore(t)
+			ctx := context.Background()
+			item := mustCreate(t, s, ItemInput{ID: "a", Note: "x", OGJSON: tc.previous})
+			got, _, err := s.ApplyEnrichment(ctx, item.ID, Enrichment{Kind: model.KindArticle, OGJSON: tc.next})
+			if err != nil {
+				t.Fatalf("ApplyEnrichment: %v", err)
+			}
+			var og map[string]string
+			if err := json.Unmarshal([]byte(got.OGJSON), &og); err != nil {
+				t.Fatalf("og_json = %q, not a JSON object: %v", got.OGJSON, err)
+			}
+			if len(og) != len(tc.want) {
+				t.Fatalf("og_json = %v, want %v", og, tc.want)
+			}
+			for key, want := range tc.want {
+				if og[key] != want {
+					t.Errorf("og_json[%q] = %q, want %q", key, og[key], want)
+				}
+			}
+		})
 	}
 }
 
