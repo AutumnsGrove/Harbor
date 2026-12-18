@@ -227,6 +227,42 @@ func TestProcessEnrichesALink(t *testing.T) {
 	}
 }
 
+// Issue #154: an imported save's picture is Raindrop's `cover` in og_json, not
+// an og:image on the page. A re-read of a page that carries no image keeps that
+// cover — and because the row still wears a picture, it buys no painted feel
+// and asks the model nothing for one.
+func TestProcessKeepsTheImportedPictureWhenThePageHasNone(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	const imported = "https://cdn.example/imported.png"
+	item := createItem(t, s, store.ItemInput{
+		ID: "a", URL: ptr("https://kitchen.example/gym"), Title: "Making friends at the gym",
+		OGJSON: `{"cover":"` + imported + `"}`,
+	})
+
+	f, d, w, em := happyFakes()
+	en := newTestEnricher(t, s, f, d, w, em)
+	feeler := &fakeFeeler{feel: model.FeelTide}
+	en.Feeler = feeler
+	if err := en.Process(ctx, item); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+
+	enriched, err := s.GetItem(ctx, item.ID)
+	if err != nil {
+		t.Fatalf("GetItem: %v", err)
+	}
+	if !strings.Contains(enriched.OGJSON, imported) {
+		t.Errorf("og_json = %q, want the imported cover kept", enriched.OGJSON)
+	}
+	if feeler.calls != 0 {
+		t.Errorf("feel calls = %d, want 0: the row still wears a picture", feeler.calls)
+	}
+	if enriched.CoverFeel != "" {
+		t.Errorf("cover_feel = %q, want empty", enriched.CoverFeel)
+	}
+}
+
 // plans/03 test 18: a typed note makes no fetch and no decide call.
 func TestProcessANoteSkipsFetchAndClassify(t *testing.T) {
 	s := openStore(t)
