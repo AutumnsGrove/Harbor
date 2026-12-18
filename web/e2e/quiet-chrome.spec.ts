@@ -307,15 +307,62 @@ test('mobile text controls are at least 16px so iOS does not zoom on focus', asy
 	await checkControls('spaces');
 });
 
-test('the first-run Save something button still opens the composer', async ({ page }) => {
+test('the first-run Save something button opens the composer and a save closes it', async ({
+	page
+}) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.route('**/api/**', (route) => route.fulfill({ json: { items: [], next: null } }));
-	await page.route('**/api/items', (route) => route.fulfill({ json: { items: [], next: null } }));
-	await page.route('**/api/status', (route) => route.fulfill({ json: { items_total: 0, failed: 0 } }));
-	await page.route('**/api/pending', (route) => route.fulfill({ json: { jobs: [] } }));
-	await page.route('**/api/spaces', (route) => route.fulfill({ json: { spaces: [], groups: [] } }));
-	await page.route('**/api/attention', (route) => route.fulfill({ json: { items: [], total: 0 } }));
+	const created = new Date().toISOString();
+	let items: unknown[] = [];
+	await page.route('**/api/**', async (route) => {
+		const req = route.request();
+		const path = new URL(req.url()).pathname;
+		if (path === '/api/items' && req.method() === 'POST') {
+			const item = {
+				id: 'new1',
+				url: null,
+				urlOriginal: '',
+				title: 'a first thought',
+				note: 'a first thought',
+				summary: '',
+				kind: 'note',
+				kindSource: 'rule',
+				source: 'app',
+				state: 'queued',
+				createdAt: created,
+				savedAt: created,
+				updatedAt: created
+			};
+			items = [item];
+			await route.fulfill({ status: 201, json: { item, merged: false } });
+			return;
+		}
+		if (path === '/api/items') {
+			await route.fulfill({ json: { items, next: null } });
+			return;
+		}
+		if (path === '/api/status') {
+			await route.fulfill({ json: { items_total: items.length, failed: 0 } });
+			return;
+		}
+		if (path === '/api/pending') {
+			await route.fulfill({ json: { jobs: [] } });
+			return;
+		}
+		if (path === '/api/spaces') {
+			await route.fulfill({ json: { spaces: [], groups: [] } });
+			return;
+		}
+		if (path === '/api/attention') {
+			await route.fulfill({ json: { items: [], total: 0 } });
+			return;
+		}
+		await route.fulfill({ json: {} });
+	});
 	await page.goto('/');
 	await page.getByRole('button', { name: 'Save something' }).click();
 	await expect(page.getByRole('dialog')).toBeVisible();
+	await page.locator('#composer-note').fill('a first thought');
+	await page.locator('.composer').getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('dialog')).toBeHidden();
+	await expect(page.locator('.feed .card')).toHaveCount(1);
 });

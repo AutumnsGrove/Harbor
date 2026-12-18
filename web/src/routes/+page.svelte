@@ -240,6 +240,7 @@
 	}
 
 	function saved() {
+		band.composing = false;
 		void load();
 		void loadPending();
 	}
