@@ -103,6 +103,9 @@ async function mockApi(page: Page, { failures = 0 }: Options = {}) {
 		await route.fulfill({ json: { items, next: null } });
 	});
 	await page.route('**/api/pending', (route) => route.fulfill({ json: { jobs: [] } }));
+	await page.route('**/api/search**', (route) =>
+		route.fulfill({ json: { items: [], next: null, hasMore: false } })
+	);
 	await page.route('**/api/spaces**', (route) => {
 		const url = new URL(route.request().url());
 		if (/\/api\/spaces\/[^/]+\/items/.test(url.pathname)) {
@@ -231,4 +234,135 @@ test('a cover-less card wears a painted feel; the item page picker changes it', 
 	await expect(page.locator('.feelopt')).toHaveCount(8);
 	await page.locator('.feelopt', { hasText: '' }).nth(4).click();
 	await expect(page.locator('.feelopt[aria-pressed="true"]')).toHaveCount(1);
+});
+
+test('phone Spaces screen keeps the floating band: search and save both work there', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await mockApi(page, { failures: 0 });
+	await page.goto('/spaces');
+
+	await expect(page.locator('.spaces-screen')).toBeVisible();
+	await expect(page.locator('.search-dock')).toBeVisible();
+	await expect(page.locator('.fab')).toBeVisible();
+
+	// The search pill opens its panel in place on the Spaces screen.
+	await page.locator('.search-pill input').fill('logging');
+	await expect(page.locator('.search-panel')).toBeVisible();
+
+	// The plus opens the composer without leaving the Spaces screen.
+	await page.locator('.fab').click();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	// Search keeps its ?q= in the URL and the composer stays over the screen.
+	await expect(page).toHaveURL(/\/spaces(\?|$)/);
+});
+
+test('mobile text controls are at least 16px so iOS does not zoom on focus', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await mockApi(page, { failures: 0 });
+
+	async function checkControls(where: string) {
+		const sizes = await page
+			.locator(
+				'input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]), textarea, select'
+			)
+			.evaluateAll((elements) =>
+				elements
+					.filter((element) => (element as HTMLElement).offsetParent !== null)
+					.map((element) => {
+						const el = element as HTMLElement;
+						return {
+							tag: el.tagName,
+							kind: el.getAttribute('type') ?? '',
+							label: el.getAttribute('aria-label') ?? el.className,
+							size: Number.parseFloat(getComputedStyle(el).fontSize)
+						};
+					})
+			);
+		for (const control of sizes) {
+			expect.soft(
+				control.size,
+				`${where}: ${control.tag} ${control.kind} ${control.label} is ${control.size}px`
+			).toBeGreaterThanOrEqual(16);
+		}
+	}
+
+	await page.goto('/');
+	await page.locator('.fab').click();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await checkControls('composer');
+	const linkSize = await page.locator('#composer-url').evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+	expect.soft(linkSize, `composer link field is ${linkSize}px, want 19px`).toBe(19);
+	await page.keyboard.press('Escape');
+
+	await page.goto('/item/a1');
+	await expect(page.locator('.item-page')).toBeVisible();
+	await checkControls('item page');
+	await page.getByRole('button', { name: 'Edit details' }).click();
+	await checkControls('item details');
+
+	await page.goto('/spaces');
+	await expect(page.locator('.spaces-screen')).toBeVisible();
+	await checkControls('spaces');
+});
+
+test('the first-run Save something button opens the composer and a save closes it', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	const created = new Date().toISOString();
+	let items: unknown[] = [];
+	await page.route('**/api/**', async (route) => {
+		const req = route.request();
+		const path = new URL(req.url()).pathname;
+		if (path === '/api/items' && req.method() === 'POST') {
+			const item = {
+				id: 'new1',
+				url: null,
+				urlOriginal: '',
+				title: 'a first thought',
+				note: 'a first thought',
+				summary: '',
+				kind: 'note',
+				kindSource: 'rule',
+				source: 'app',
+				state: 'queued',
+				createdAt: created,
+				savedAt: created,
+				updatedAt: created
+			};
+			items = [item];
+			await route.fulfill({ status: 201, json: { item, merged: false } });
+			return;
+		}
+		if (path === '/api/items') {
+			await route.fulfill({ json: { items, next: null } });
+			return;
+		}
+		if (path === '/api/status') {
+			await route.fulfill({ json: { items_total: items.length, failed: 0 } });
+			return;
+		}
+		if (path === '/api/pending') {
+			await route.fulfill({ json: { jobs: [] } });
+			return;
+		}
+		if (path === '/api/spaces') {
+			await route.fulfill({ json: { spaces: [], groups: [] } });
+			return;
+		}
+		if (path === '/api/attention') {
+			await route.fulfill({ json: { items: [], total: 0 } });
+			return;
+		}
+		await route.fulfill({ json: {} });
+	});
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Save something' }).click();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await page.locator('#composer-note').fill('a first thought');
+	await page.locator('.composer').getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('dialog')).toBeHidden();
+	await expect(page.locator('.feed .card')).toHaveCount(1);
 });

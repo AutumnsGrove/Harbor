@@ -221,7 +221,7 @@ happened, and `make check` is green on `main`.
 | 13 | Browser extension (post-v1) | ☐ planned, [#129](https://github.com/AutumnsGrove/Harbor/issues/129) |
 | 14 | Quiet chrome | ☐ planned — the mockup and the plan are written; the Talk to Harbor button stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
 | 15 | Something to look at | ☐ planned — the mockup draws all eight covers; the backfill waits on its `--dry-run` count and estimate |
-| 16 | Edit an item | ☐ planned, [#149](https://github.com/AutumnsGrove/Harbor/issues/149) |
+| 16 | Edit an item | ◐ built and deployed 2026-12-18; demo ran on the real library — rename from a card, saved-date fix moved the card, cover swap/restore, retry + refile kept the text edits. One exit criterion is open: a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) |
 | 17 | Item actions + images | ◐ built and tested locally 2026-12-18; the potato deploy and exit demo are pending — Fetch again / Summarize again, imported covers kept through a re-read (#154), composer image items, item galleries and `/api/media/` |
 
 ---

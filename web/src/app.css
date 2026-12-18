@@ -3416,6 +3416,7 @@ button.hl-row:focus-visible {
 	display: grid;
 	gap: 16px;
 	max-width: 1040px;
+	padding-bottom: calc(96px + env(safe-area-inset-bottom));
 	margin: 0 auto;
 }
 
@@ -3864,4 +3865,22 @@ button.hl-row:focus-visible {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
+}
+
+/* Safari zooms the page when a focused text control has a computed font-size
+   under 16px. Keep mobile/touch controls at 16px or larger instead of disabling
+   pinch zoom. */
+@media (max-width: 900px), (pointer: coarse) {
+	/* :where keeps this at zero specificity so the 19px link field below wins. */
+	:where(
+		input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']),
+		textarea,
+		select
+	) {
+		font-size: 16px !important;
+	}
+
+	.bigfield input {
+		font-size: 19px !important;
+	}
 }
