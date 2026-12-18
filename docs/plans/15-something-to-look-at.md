@@ -268,13 +268,14 @@ Deployed `427b826` to the potato (`r490.427b826`) and checked the live library r
   the model's pick.
 
 - **The backfill ran (2026-12-18 17:59Z, with Autumn's go-ahead):** 233 asked, 233 written;
-  `harbor feel --dry-run` then reported nothing waiting. `usage_calls` records **266 `feel` calls for
-  $0.00749** — 33 from the pipeline (each with an item id) and 233 from the backfill (no item id) —
-  and the failed row `4f0e5825` (pipeline pick `moss` at 04:38:13) kept its pick with no usage row,
-  so a live count on 2026-12-18 19:30Z shows **268 rows carrying a `coverFeel`**; of the 281 imageless
-  non-text items 267 carry one (the 14 without are not `ready` — failed rows in Needs attention, they
-  get a feel on retry and read). Spread: tide 84, dusk 38, paper 37, lamp 34, storm 24, ember 24,
-  moss 21, clay 6.
+  `harbor feel --dry-run` then reported nothing waiting. `usage_calls` records 266 `feel` calls for
+  $0.00749 — 33 from the pipeline (33 distinct items) and 233 from the backfill (no item id). A live
+  count on 2026-12-18 19:30Z shows **268 live rows carrying a `coverFeel`**, so two stored picks have
+  no usage row: the failed `4f0e5825` (pipeline pick `moss` at 04:38:13, no usage row) and one ready
+  item enriched in the same 04:38–05:09 window (usage writing is best-effort — a sink error is a
+  warning, not a failed enrichment). Of the 281 imageless non-text items 267 carry a pick; the 14
+  without are not `ready` (failed rows in Needs attention, they get a feel on retry and read).
+  Spread: tide 84, dusk 38, paper 37, lamp 34, storm 24, ember 24, moss 21, clay 6.
 
 ## Risks
 

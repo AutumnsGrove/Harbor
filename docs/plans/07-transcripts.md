@@ -113,10 +113,12 @@ Demo:
 
 - **The caption endpoint is not a stable API.** It will break. yt-dlp is the bundled source, so the
   fix for a YouTube change is a yt-dlp version bump in the Dockerfile (a normal image update). The
-  ladder: no tracks → `unavailable`; a parse failure → `unavailable`; a missing binary, non-zero
-  yt-dlp exit, a throttle (429) or an empty answer when tracks were advertised → `error`, retried
-  later. The feature must degrade to "no transcript" without a code change overnight, and never fail
-  the item.
+  ladder: a clean terminal answer — no caption tracks, captions disabled, the video removed or
+  embedding disabled (S8's `z3pV6FHvcgM` and `jD3b1s-s9bk` cases) — is `unavailable`; a parse
+  failure is `unavailable`; a missing binary, a throttle (429) or an empty answer when tracks were
+  advertised is `error`, retried later; only an unexpected non-zero yt-dlp exit that is not one of
+  the terminal signals stays `error`. The feature must degrade to "no transcript" without a code
+  change overnight, and never fail the item.
 - **Auto-captions have no punctuation and rolling duplicates.** Parsing must dedupe overlaps or the
   transcript is unreadable and the embedding is noisy; the fixture set covers it.
 - **Billing by transcript length.** A 4-hour video is a lot of embedding tokens; the cap is the guard.
