@@ -36,14 +36,16 @@ func FuzzTranscriptPayload(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var outputs []string
-		if cues, err := ParseJSON3(data); err == nil {
-			outputs = append(outputs, Plain(cues))
-		}
-		if cues, err := ParseVTT(data); err == nil {
-			outputs = append(outputs, Plain(cues))
-		}
-		if cues, err := ParseSRT(data); err == nil {
-			outputs = append(outputs, Plain(cues))
+		for _, plain := range []func([]Cue) string{Plain, PlainAuto} {
+			if cues, err := ParseJSON3(data); err == nil {
+				outputs = append(outputs, plain(cues))
+			}
+			if cues, err := ParseVTT(data); err == nil {
+				outputs = append(outputs, plain(cues))
+			}
+			if cues, err := ParseSRT(data); err == nil {
+				outputs = append(outputs, plain(cues))
+			}
 		}
 		for _, out := range outputs {
 			if !utf8.ValidString(out) {

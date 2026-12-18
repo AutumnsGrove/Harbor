@@ -263,6 +263,9 @@ func (f *Fetcher) once(ctx context.Context, videoID string) (Result, bool) {
 		return Result{State: Unavailable, Reason: "the caption payload could not be read: " + err.Error()}, false
 	}
 	text := Plain(cues)
+	if auto {
+		text = PlainAuto(cues)
+	}
 	if text == "" {
 		return Result{State: Unavailable, Reason: "the caption track was empty"}, false
 	}

@@ -118,11 +118,22 @@ type Cue struct {
 const ParagraphGap = 30 * time.Second
 
 // Plain joins captions into plain text: HTML entities decoded and tags
-// stripped, rolling auto-caption repeats removed, one line per paragraph with
+// stripped, adjacent repeated cue lines removed, one line per paragraph with
 // the rest joined by spaces. A gap of ParagraphGap starts a new paragraph and
 // forgets the previous line, so a short cue like "[Music]" repeated after a
 // pause still shows.
-func Plain(cues []Cue) string {
+//
+// Plain is for manual caption tracks: a phrase repeated across a cue boundary
+// ("the park" / "the park was closed") is real speech and is kept. Auto is for
+// YouTube's automatic captions, where each cue re-displays the rolling window
+// of the previous cue; it strips that overlap (see rollingOverlap).
+func Plain(cues []Cue) string { return plain(cues, false) }
+
+// PlainAuto is Plain for automatic captions: the rolling overlap of each cue
+// with the previous line is stripped so the text is not repeated.
+func PlainAuto(cues []Cue) string { return plain(cues, true) }
+
+func plain(cues []Cue, auto bool) string {
 	var paras []string
 	var current []string
 	var prevEnd time.Duration
@@ -153,9 +164,14 @@ func Plain(cues []Cue) string {
 				continue
 			}
 			words := strings.Fields(line)
-			if overlap := rollingOverlap(last, words); overlap > 0 {
-				words = words[overlap:]
-				line = strings.Join(words, " ")
+			if equalWords(last, words) {
+				continue
+			}
+			if auto {
+				if overlap := rollingOverlap(last, words); overlap > 0 {
+					words = words[overlap:]
+					line = strings.Join(words, " ")
+				}
 			}
 			if line == "" {
 				last = strings.Fields(collapseSpace(cleanText(raw)))
@@ -170,37 +186,71 @@ func Plain(cues []Cue) string {
 }
 
 // rollingOverlap is how many leading words of line repeat the tail of prev:
-// the whole of prev when the previous line is repeated in full, or a suffix
-// of at least two words that is at least half the shorter line (the two-line
-// rolling window of auto captions). Anything else is real repeated wording.
+// the whole of prev when the previous line is repeated in full (the common
+// two-line rolling window), or a suffix of at least two words that is at
+// least half the shorter line. Linear in the two lines: a KMP prefix table
+// over line + sentinel + prev gives every border, and only candidates that
+// meet the rule are returned.
 func rollingOverlap(prev, line []string) int {
 	if len(prev) == 0 || len(line) == 0 {
 		return 0
 	}
-	max := len(prev)
-	if len(line) < max {
-		max = len(line)
+	shorter := len(prev)
+	if len(line) < shorter {
+		shorter = len(line)
 	}
-	for k := max; k >= 1; k-- {
-		if !wordsEqual(prev[len(prev)-k:], line[:k]) {
+	// Map words to small ints once so the prefix table compares integers and
+	// the sentinel cannot alias a real word.
+	ids := make(map[string]int, len(line)+len(prev))
+	seq := make([]int, 0, len(line)+1+len(prev))
+	for _, w := range line {
+		id, ok := ids[w]
+		if !ok {
+			id = len(ids)
+			ids[w] = id
+		}
+		seq = append(seq, id)
+	}
+	const sentinel = -1
+	seq = append(seq, sentinel)
+	for _, w := range prev {
+		id, ok := ids[w]
+		if !ok {
+			id = len(ids)
+			ids[w] = id
+		}
+		seq = append(seq, id)
+	}
+
+	pi := make([]int, len(seq))
+	for i := 1; i < len(seq); i++ {
+		j := pi[i-1]
+		for j > 0 && seq[i] != seq[j] {
+			j = pi[j-1]
+		}
+		if seq[i] == seq[j] {
+			j++
+		}
+		pi[i] = j
+	}
+	for k := pi[len(seq)-1]; k > 0; k = pi[k-1] {
+		if k > len(prev) || k > len(line) {
 			continue
 		}
 		if k == len(prev) {
 			return k
 		}
-		shorter := len(prev)
-		if len(line) < shorter {
-			shorter = len(line)
-		}
 		if k >= 2 && k*2 >= shorter {
 			return k
 		}
-		return 0
 	}
 	return 0
 }
 
-func wordsEqual(a, b []string) bool {
+func equalWords(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
 	for i := range a {
 		if a[i] != b[i] {
 			return false

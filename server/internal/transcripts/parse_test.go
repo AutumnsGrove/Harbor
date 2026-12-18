@@ -62,7 +62,7 @@ func TestPlainDedupesRollingCaptionsAndBreaksParagraphs(t *testing.T) {
 		{Start: 3 * time.Second, Text: "was build a thing"},
 		{Start: 40 * time.Second, Text: "and then a new paragraph starts"},
 	}
-	got := Plain(cues)
+	got := PlainAuto(cues)
 	want := "so the first thing we did was build a thing\n\nand then a new paragraph starts"
 	if got != want {
 		t.Errorf("Plain = %q, want %q", got, want)
@@ -72,12 +72,14 @@ func TestPlainDedupesRollingCaptionsAndBreaksParagraphs(t *testing.T) {
 // A repeated short caption after a pause is a real repeated line, not a
 // rolling duplicate: the gap starts a paragraph and forgets the last line.
 func TestPlainResetsTheRollingLineAtAParagraph(t *testing.T) {
-	got := Plain([]Cue{
-		{Start: 0, End: time.Second, Text: "Hello"},
-		{Start: 40 * time.Second, End: 41 * time.Second, Text: "Hello"},
-	})
-	if got != "Hello\n\nHello" {
-		t.Errorf("Plain = %q, want Hello\\n\\nHello", got)
+	for name, plain := range map[string]func([]Cue) string{"Plain": Plain, "PlainAuto": PlainAuto} {
+		got := plain([]Cue{
+			{Start: 0, End: time.Second, Text: "Hello"},
+			{Start: 40 * time.Second, End: 41 * time.Second, Text: "Hello"},
+		})
+		if got != "Hello\n\nHello" {
+			t.Errorf("%s = %q, want Hello\\n\\nHello", name, got)
+		}
 	}
 }
 
@@ -88,11 +90,13 @@ func TestPlainOnTheFixtureFiles(t *testing.T) {
 	cases := []struct {
 		file  string
 		parse func([]byte) ([]Cue, error)
+		auto  bool
 		want  string
 	}{
 		{
 			file:  "testdata/auto-rolling.json3",
 			parse: ParseJSON3,
+			auto:  true,
 			want:  "the first thing we did was build a parser and then a store\n\na long pause later, a new paragraph",
 		},
 		{
@@ -121,10 +125,48 @@ func TestPlainOnTheFixtureFiles(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse: %v", err)
 			}
-			if got := Plain(cues); got != tc.want {
+			plain := Plain
+			if tc.auto {
+				plain = PlainAuto
+			}
+			if got := plain(cues); got != tc.want {
 				t.Errorf("Plain = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A repeated phrase across cue boundaries is real speech on a manual track:
+// only automatic captions re-display a rolling window.
+func TestPlainKeepsRepeatedWordsOnManualTracks(t *testing.T) {
+	cues := []Cue{
+		{Start: 0, End: time.Second, Text: "I went to the park"},
+		{Start: time.Second, End: 2 * time.Second, Text: "the park was closed"},
+	}
+	if got, want := Plain(cues), "I went to the park the park was closed"; got != want {
+		t.Errorf("Plain (manual) = %q, want %q", got, want)
+	}
+	if got, want := PlainAuto(cues), "I went to the park was closed"; got != want {
+		t.Errorf("PlainAuto = %q, want %q", got, want)
+	}
+}
+
+// The rolling overlap has to stay linear: with O(words^2) it took seconds on
+// a few hundred KB of repeated tokens, and the payload cap allows 4 MB.
+func TestPlainHandlesAdversarialOverlapLinearly(t *testing.T) {
+	second := strings.Repeat("a ", 60000) + strings.Repeat("b ", 30000)
+	first := strings.Repeat("a ", 90000)
+	cues := []Cue{
+		{Start: 0, End: time.Second, Text: first},
+		{Start: time.Second, End: 2 * time.Second, Text: second},
+	}
+	started := time.Now()
+	got := PlainAuto(cues)
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("PlainAuto took %v on a ~1.2 MB adversarial pair; want linear", elapsed)
+	}
+	if !strings.Contains(got, "a a a") || !strings.HasSuffix(strings.TrimSpace(got), "b") {
+		t.Errorf("PlainAuto lost text: %q", got[:min(40, len(got))])
 	}
 }
 
