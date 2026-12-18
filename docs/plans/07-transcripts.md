@@ -1,6 +1,6 @@
 # Phase 7 — Transcripts: video and podcasts become readable
 
-**Status:** ◐ gate open — S8 passed 2026-12-18 (yt-dlp + quickjs-ng, 8/10 usable from the potato); code not started · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
+**Status:** ◐ in progress — S8 passed 2026-12-18 (yt-dlp + quickjs-ng, 8/10 usable from the potato); the `transcripts` package (yt-dlp runner, throttled fetch, json3/VTT/SRT parsers) has landed, wiring/CLI/image/UI remain · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
 [K4](../open-questions.md) · **Depends on:** phase 3 only (nothing here uses media) · **Gate:**
 [S8](spikes.md#s8--video-transcript-source-from-the-potatos-ip) · **Est:** 1 evening + the spike
 
@@ -83,9 +83,9 @@ web/src/routes/item/[id]/+page.svelte   transcript panel (collapsible, searchabl
       fetches, 429 backoff, a short success cache — the per-IP limit outlives the burst. A player
       answer whose caption maps are silently missing while throttled is `error`, never `unavailable`.
       Podcast fetches use a per-host delay.
-- [ ] Cap stored transcript size (e.g. 500 KB) and truncate rather than refusing (see build-time
-      decisions; `0001` has no `transcript_truncated` column, so either a migration adds one or the
-      cap is recorded in prose).
+- [ ] Cap stored transcript size and truncate rather than refusing (see build-time decisions;
+      `0001` has no `transcript_truncated` column, so either a migration adds one or the cap is
+      recorded in prose).
 - [ ] Item layout: transcript panel, collapsible, with a "find in transcript" box that highlights
       matches, and timestamps linking to `?t=`. Empty state explains what's missing in one line.
 - [ ] Re-fetch policy: `transcript_state='ok'` is not re-fetched on re-save unless older than 30 days;
@@ -129,10 +129,14 @@ Demo:
   transcript is worse than `unavailable`, so only accept a track whose language matches the preference
   or the video's declared language.
 
-## Build-time decisions to record
+## Build-time decisions
 
 - Caption source: **decided by S8** — bundled yt-dlp + quickjs-ng (design §6/§13).
-- Text cap and truncation behaviour (the 500 KB suggestion above, and whether it needs a column).
-- Whether the transcript feeds the summary prompt (recommend yes for video, with a token cap) or only
-  the embedding.
-- Re-fetch intervals for `ok` and `unavailable`.
+- Caps (2026-12-18, `server/internal/transcripts`): a parsed transcript is trimmed to **500,000
+  runes** and kept `ok` (no `transcript_truncated` column is added); a raw caption payload over
+  **4 MB** is `too_large` before parsing. A clean "no tracks / captions disabled / video gone"
+  answer is `unavailable`; an advertised track that comes back empty, a missing binary or an
+  exhausted 429 backoff is `error`; an unparseable payload is `unavailable`. One fetch at a time
+  process-wide, 2 s minimum gap, 429 backoffs of 8 s and 20 s, 1 h success cache.
+- Still to decide: whether the transcript feeds the summary prompt (recommend yes for video, with a
+  token cap) or only the embedding; re-fetch intervals for `ok` and `unavailable`.
