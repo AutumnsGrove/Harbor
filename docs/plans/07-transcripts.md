@@ -60,8 +60,11 @@ web/src/routes/item/[id]/+page.svelte   transcript panel (collapsible, searchabl
 
 ## Tasks
 
-- [ ] Implement the S8 verdict exactly: whichever source won, with the fallback recorded in
-      design.md §6 and the config that selects it.
+- [ ] Implement the S8 verdict: a pinned bundled `yt-dlp` (`youtube:player_client=web_embedded`,
+      `--ignore-no-formats-error`) with `quickjs-ng` as its JS runtime for the `n` challenge — both
+      downloaded by pinned version + checksum in the image build, runtime base
+      `distroless/cc-debian12` (design §6, §13; [spikes.md](spikes.md#s8--video-transcript-source-from-the-potatos-ip)).
+      No cookies, no login, no Node.
 - [ ] **Re-enrich every `prompt_version='oembed.v1'` row**: those are the videos phase 3 could only
       file from public metadata — **359** on the potato at the first drain, not the 371 that were
       walled. Of the other 12, 11 were videos whose oEmbed refused or 404'd and one was a broken
@@ -76,10 +79,13 @@ web/src/routes/item/[id]/+page.svelte   transcript panel (collapsible, searchabl
       `transcript_fetched_at`) already exist from `0001` (design §7), so no migration is needed;
       `transcript_state` takes `ok|unavailable|error|too_large`.
 - [ ] Language preference config (`HARBOR_TRANSCRIPT_LANG=en`, comma list).
-- [ ] Rate/etiquette: one request per job, identifying UA, no retries beyond the normal budget, and a
-      per-host delay so a burst of 10 videos doesn't hammer YouTube.
-- [ ] Cap stored transcript size (e.g. 500 KB) and truncate with `transcript_truncated=1` rather than
-      refusing.
+- [ ] Throttle as design §6 says: one transcript fetch at a time process-wide, a minimum gap between
+      fetches, 429 backoff, a short success cache — the per-IP limit outlives the burst. A player
+      answer whose caption maps are silently missing while throttled is `error`, never `unavailable`.
+      Podcast fetches use a per-host delay.
+- [ ] Cap stored transcript size (e.g. 500 KB) and truncate rather than refusing (see build-time
+      decisions; `0001` has no `transcript_truncated` column, so either a migration adds one or the
+      cap is recorded in prose).
 - [ ] Item layout: transcript panel, collapsible, with a "find in transcript" box that highlights
       matches, and timestamps linking to `?t=`. Empty state explains what's missing in one line.
 - [ ] Re-fetch policy: `transcript_state='ok'` is not re-fetched on re-save unless older than 30 days;
@@ -105,9 +111,12 @@ Demo:
 
 ## Risks
 
-- **The caption endpoint is not a stable API.** It will break. The fallback ladder is: parse failure →
-  `unavailable` (never fail the item) → a config flag to use `yt-dlp` if it was chosen in S8. The
-  feature must degrade to "no transcript" without a code change overnight.
+- **The caption endpoint is not a stable API.** It will break. yt-dlp is the bundled source, so the
+  fix for a YouTube change is a yt-dlp version bump in the Dockerfile (a normal image update). The
+  ladder: no tracks → `unavailable`; a parse failure → `unavailable`; a missing binary, non-zero
+  yt-dlp exit, a throttle (429) or an empty answer when tracks were advertised → `error`, retried
+  later. The feature must degrade to "no transcript" without a code change overnight, and never fail
+  the item.
 - **Auto-captions have no punctuation and rolling duplicates.** Parsing must dedupe overlaps or the
   transcript is unreadable and the embedding is noisy; the fixture set covers it.
 - **Billing by transcript length.** A 4-hour video is a lot of embedding tokens; the cap is the guard.
@@ -120,8 +129,8 @@ Demo:
 
 ## Build-time decisions to record
 
-- Caption source and whether `yt-dlp` is in the image (adds ~40 MB and an update surface).
-- Text cap and truncation behaviour.
+- Caption source: **decided by S8** — bundled yt-dlp + quickjs-ng (design §6/§13).
+- Text cap and truncation behaviour (the 500 KB suggestion above, and whether it needs a column).
 - Whether the transcript feeds the summary prompt (recommend yes for video, with a token cap) or only
   the embedding.
 - Re-fetch intervals for `ok` and `unavailable`.

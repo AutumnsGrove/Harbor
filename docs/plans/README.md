@@ -85,7 +85,10 @@ These are checked at every exit gate. A phase that violates one is reverted, not
    them, so kind/tags/summary/vectors can be recomputed without re-saving.
 7. **Every external call has a timeout, a byte cap, and a retry budget.** No unbounded read, no
    unbounded retry, no unbounded page.
-8. **One binary, one process, no Node at runtime.** The frontend is embedded at build time.
+8. **One binary, one process, no Node at runtime.** The frontend is embedded at build time. The one
+   exception is the transcript helpers (spike S8, 2026-12-18): the image also carries pinned
+   `yt-dlp` and `quickjs-ng` binaries, run as child processes for transcript fetches only — the
+   service is still one Go process and Node is still absent.
 9. **Remote saves are replayable.** The Worker never hard-deletes done jobs or their blobs, and any
    rollback or restore is followed by `harbor replay --since`. A save is lost only if it was made
    in-app inside a rollback window.

@@ -26,18 +26,15 @@ one gates and the pass condition that has to be met.
 | S11 | Nova as a dependency in CI/Docker | phase 0 exit | 45 min | **pass** |
 | S12 | Image decode memory + EXIF | phase 6 exit | 90 min | **pass** — 50 MP cap; no EXIF dependency |
 
-S7, S9, S10 and S11 are cheap and can be done now (S9 is ten minutes in Raindrop's export screen
-plus sanitising) — S7, S9, S10 and S11 are all answered now. S1/S2 are prerequisites for writing
-the Worker; they were run on 2026-11-19 and both passed, so phase 1 is unblocked.
-S3/S4/S6/S8 are cheap to defer until their phase, but each can invalidate a design assumption, so
-they must be answered *before* the phase's code is finished, not after.
+Every spike is answered except **S4 (Browser Rendering on the free plan)**, which gates phase 11:
+S1 and S2 passed 2026-11-19 (S1 with a design correction about chunked bodies, so phase 1 is
+unblocked), S3 on 2026-12-17, and S8 on 2026-12-18. S5, S7, S10 and S11 were run on 2026-11-18: S7
+changed the port, S5 and S10 passed in full, and S11 passed locally with its GitHub Actions half
+confirmed on 2026-11-19 by the first green `main` run and an anonymous pull on the potato. S6 and
+S12 passed with their phases, S9 on 2026-11-22 against the real export with one plan correction
+(highlights are prose, not structured rows; favourites are imported).
 
-S5, S7, S10 and S11 were run on 2026-11-18. S7 changed the port; S5 and S10 passed in full; S11
-passed locally, and its GitHub Actions half was confirmed on 2026-11-19 by the first green `main`
-run and an anonymous pull on the potato. S1 and S2 were run on 2026-11-19 and both passed (S1 with a
-design correction about chunked bodies). S9 was run on 2026-11-22 against the real export and passed
-with one plan correction (highlights are prose, not structured rows; favourites are imported). The
-remaining spikes are still open.
+The gates are still gates: S4 must be answered before phase 11's code is finished, not after.
 
 ---
 

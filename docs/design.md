@@ -1440,6 +1440,8 @@ the first real import. Details, the milestone, and the cut list are in
   glibc-linked, so the runtime base is `distroless/cc-debian12` (still no shell).
 - **Invariant 8 keeps its meaning — one Go service, one process, no Node** — with a narrow exception:
   the image carries those two helper binaries, run as child processes for transcript fetches only.
+  The canonical invariant list in [plans/README.md](plans/README.md#invariants-that-no-phase-may-break)
+  records the same exception.
 - **Fetches are throttled and 429s are respected:** one transcript fetch at a time process-wide, a
   minimum gap, backoff on 429, a short success cache; the per-IP limit is real and outlives the burst
   (observed 20+ minutes on the potato). A throttled player answer that omits the caption maps is
