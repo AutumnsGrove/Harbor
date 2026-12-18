@@ -220,7 +220,7 @@ happened, and `make check` is green on `main`.
 | 13 | Browser extension (post-v1) | ☐ planned, [#129](https://github.com/AutumnsGrove/Harbor/issues/129) |
 | 14 | Quiet chrome | ☐ planned — the mockup and the plan are written; the Talk to Harbor button stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
 | 15 | Something to look at | ☐ planned — the mockup draws all eight covers; the backfill waits on its `--dry-run` count and estimate |
-| 16 | Edit an item | ☐ planned, [#149](https://github.com/AutumnsGrove/Harbor/issues/149) |
+| 16 | Edit an item | ✅ built and deployed 2026-12-18; exit demo run on the real library — rename from a card, a saved-date fix moved the card, cover swap/restore, and retry + refile kept the edits ([#149](https://github.com/AutumnsGrove/Harbor/issues/149)) |
 
 ---
 

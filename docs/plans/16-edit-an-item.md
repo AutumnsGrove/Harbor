@@ -1,6 +1,6 @@
 # Phase 16 — Edit an item: fix the date, the picture, the name and the link
 
-**Status:** built ([#149](https://github.com/AutumnsGrove/Harbor/issues/149)) · **Design refs:**
+**Status:** done — built and deployed 2026-12-18; exit demo run on the real library ([#149](https://github.com/AutumnsGrove/Harbor/issues/149)) · **Design refs:**
 [§7](../design.md#7-data-model-sketch--open-in-details), [§9](../design.md#9-ui-sveltekit-embedded) ·
 **Depends on:** phase 3 (the item row), phase 9 (tags and bulk actions), phase 15 (the cover feel) ·
 **Gate:** none · **Est:** a weekend
@@ -86,6 +86,27 @@ Out: highlight anchors, merging items, bulk date editing, undo history for edits
 On the real library: rename an item from its card; fix an imported item's date and watch it move;
 swap a cover for an uploaded image, then restore the page's own; press **Try again** on it and run `harbor enrich --refile-failed`, and see none of
 it undone. `make check` is green.
+
+## What actually happened (2026-12-18)
+
+Deployed `7e8a590` to the potato (`r483.7e8a590`) and ran the demo on the real library with
+`25411e56-3b57-4225-9305-6d5a084200f5` ("Making friends at the gym", imported, failed on a 522):
+
+- **Rename.** Fixing its saved date (2026-05-04 → 2026-12-17 23:35 EST) put the card on the first
+  page; **Rename** in the card menu changed the title to "Making Friends at the Gym" and the title
+  pencil works too. Rename was hidden before, not broken; noted on #149.
+- **Date.** The card moved to the top of the grid (shown as saved 3m ago); the original date stayed
+  2026-05-04 and `edited_fields` recorded `savedAt`.
+- **Picture.** **Change picture** accepted an uploaded PNG (`cover_source = custom`), and **Use the
+  page's picture** returned the original 59 KB PNG (`cover_source = page`). The original picture came
+  from Raindrop's `cover` in `og_json`, not from an `og:image` on the page — the page has none, so
+  when **Try again** re-read it, `og_json` became `{}` and the page's own picture vanished. The
+  original image was re-uploaded as a custom cover so the library keeps it.
+- **Edits stick.** **Retry** in Needs attention succeeded: the model wrote a summary and AI tags
+  while the title and saved date stayed as edited. `harbor enrich --refile-failed` reported 146
+  parked rows, re-queued 146, and left this item alone; the custom cover mark sticks the same way.
+
+`make check` green on main (CI run 50224086413, including fuzz and e2e).
 
 ## Risks
 
