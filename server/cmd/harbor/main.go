@@ -160,10 +160,24 @@ func enrichmentProcessor(cfg build.Config, library *store.Store, log *slog.Logge
 	// Captions come from the bundled yt-dlp + quickjs-ng on PATH (spike S8,
 	// design §6). A missing binary is an error outcome on the row, never a
 	// failed save, and the fetcher serialises its calls because YouTube
-	// rate-limits per IP.
+	// rate-limits per IP. Podcast transcripts fetch the episode page, its feed
+	// and the published transcript through the guarded fetcher.
+	podcastClient := fetch.New()
 	pipeline.Transcripts = transcripts.New(transcripts.Config{
 		Langs: cfg.TranscriptLang,
 		Log:   log,
+		Get: func(ctx context.Context, rawURL string) ([]byte, string, error) {
+			page, err := podcastClient.Get(ctx, rawURL)
+			if err != nil {
+				return nil, "", err
+			}
+			defer page.Close()
+			body, err := io.ReadAll(io.LimitReader(page.Body, int64(transcripts.MaxPayloadBytes)+1))
+			if err != nil {
+				return nil, "", err
+			}
+			return body, page.ContentType, nil
+		},
 	})
 	return pipeline
 }

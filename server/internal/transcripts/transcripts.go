@@ -97,6 +97,9 @@ type Config struct {
 	Backoffs []time.Duration
 	// CacheTTL is how long a successful transcript is reused.
 	CacheTTL time.Duration
+	// Get fetches a URL for the podcast path: the episode page, its RSS feed
+	// and the published transcript. Nil disables podcast transcripts.
+	Get func(ctx context.Context, rawURL string) (body []byte, contentType string, err error)
 
 	run   func(ctx context.Context, name string, args []string, stdin []byte) (stdout, stderr string, err error)
 	sleep func(ctx context.Context, d time.Duration) error
