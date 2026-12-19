@@ -37,24 +37,31 @@ export function parseTranscript(text: string): TranscriptParagraph[] {
 
 export type Segment = { text: string; hit: boolean };
 
-/** Splits text into plain and matched pieces for a case-insensitive search. */
+/**
+ * Splits text into plain and matched pieces for a case-insensitive search.
+ * Matched with a case-insensitive RegExp over the original string, so offsets
+ * index `text` directly: lowercasing is not length-preserving (İ → i̇), and a
+ * slice found in a folded copy would mark the wrong characters.
+ */
 export function highlightSegments(text: string, query: string): Segment[] {
-	const needle = query.trim().toLowerCase();
+	const needle = query.trim();
 	if (!needle) return [{ text, hit: false }];
-	const haystack = text.toLowerCase();
+	const pattern = new RegExp(escapeRegExp(needle), 'gi');
 	const out: Segment[] = [];
-	let i = 0;
-	while (i < text.length) {
-		const at = haystack.indexOf(needle, i);
-		if (at < 0) {
-			out.push({ text: text.slice(i), hit: false });
-			break;
-		}
-		if (at > i) out.push({ text: text.slice(i, at), hit: false });
-		out.push({ text: text.slice(at, at + needle.length), hit: true });
-		i = at + needle.length;
+	let last = 0;
+	for (const match of text.matchAll(pattern)) {
+		const at = match.index ?? 0;
+		if (match[0].length === 0) continue;
+		if (at > last) out.push({ text: text.slice(last, at), hit: false });
+		out.push({ text: match[0], hit: true });
+		last = at + match[0].length;
 	}
-	return out;
+	if (last < text.length) out.push({ text: text.slice(last), hit: false });
+	return out.length > 0 ? out : [{ text, hit: false }];
+}
+
+function escapeRegExp(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**

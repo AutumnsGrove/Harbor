@@ -32,6 +32,28 @@ describe('highlightSegments', () => {
 		expect(highlightSegments('hello', '  ')).toEqual([{ text: 'hello', hit: false }]);
 		expect(highlightSegments('hello', 'zzz')).toEqual([{ text: 'hello', hit: false }]);
 	});
+
+	it('marks the right characters after a character whose lowercase is longer', () => {
+		const segs = highlightSegments('İstanbul metric', 'metric');
+		expect(segs).toEqual([
+			{ text: 'İstanbul ', hit: false },
+			{ text: 'metric', hit: true }
+		]);
+		const two = highlightSegments('İİ metric and metric', 'metric');
+		expect(two.filter((s) => s.hit).map((s) => s.text)).toEqual(['metric', 'metric']);
+	});
+
+	it('treats regex metacharacters in the query literally', () => {
+		expect(highlightSegments('a.b axb (x)', 'a.b')).toEqual([
+			{ text: 'a.b', hit: true },
+			{ text: ' axb (x)', hit: false }
+		]);
+		expect(highlightSegments('f(x) here', '(x)')).toEqual([
+			{ text: 'f', hit: false },
+			{ text: '(x)', hit: true },
+			{ text: ' here', hit: false }
+		]);
+	});
 });
 
 describe('watchLink', () => {
