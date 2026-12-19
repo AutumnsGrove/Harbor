@@ -21,6 +21,7 @@ import (
 
 	"github.com/AutumnsGrove/Harbor/server/internal/build"
 	"github.com/AutumnsGrove/Harbor/server/internal/cover"
+	"github.com/AutumnsGrove/Harbor/server/internal/glimmer"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/search"
 	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
@@ -106,6 +107,10 @@ type Server struct {
 	// query into a vector. Either being nil degrades search to FTS only.
 	searchCache *search.Cache
 	embedder    QueryEmbedder
+
+	// glimmer is the narration service for the reader's Listen control. Nil
+	// means the control is not offered and the reader is unchanged.
+	glimmer *glimmer.Client
 }
 
 // PendingSource is the Worker's read-only pending list (design.md §5). It is an
@@ -152,6 +157,12 @@ func WithSearch(cache *search.Cache, embedder QueryEmbedder) Option {
 		s.searchCache = cache
 		s.embedder = embedder
 	}
+}
+
+// WithGlimmer turns on the reader's Listen control. Passing nil is the same as
+// not calling it: no Listen button, no listen routes, the reader unchanged.
+func WithGlimmer(client *glimmer.Client) Option {
+	return func(s *Server) { s.glimmer = client }
 }
 
 // New builds a Server around an embedded frontend. assets is web.Assets() in the

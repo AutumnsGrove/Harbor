@@ -390,6 +390,8 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.reader(w, r, id)
+	case "listen":
+		s.itemListen(w, r, id, tail)
 	case "transcript":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
