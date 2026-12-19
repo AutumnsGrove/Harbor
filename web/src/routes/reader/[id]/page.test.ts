@@ -428,26 +428,29 @@ describe('reader listen', () => {
 
 	it('polls while narration prepares, then plays the finished audio', async () => {
 		vi.useFakeTimers();
+		// Under fake timers a fetch response takes several microtask turns to
+		// reach the component; advance zero time and drain them rather than
+		// guessing how many Promise.resolve() calls are enough.
+		const settle = async () => {
+			await vi.advanceTimersByTimeAsync(0);
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		};
 		try {
 			const calls = stubListenFetch(
 				{ state: 'waiting', job: 'job-1', done: 1, total: 3 },
 				LISTEN_READY
 			);
 			const { container } = render(Page);
-			await vi.advanceTimersByTimeAsync(0);
-			await Promise.resolve();
-			await Promise.resolve();
+			await settle();
 			const listen = screen.getByRole('button', { name: 'Listen' });
 
 			await fireEvent.click(listen);
-			await Promise.resolve();
-			await Promise.resolve();
+			await settle();
 			expect(container.textContent).toContain('Preparing audio…');
 			expect(container.textContent).toContain('1 of 3');
 
 			await vi.advanceTimersByTimeAsync(1300);
-			await Promise.resolve();
-			await Promise.resolve();
+			await settle();
 			expect(calls).toContain('GET /api/items/item-1/listen/job-1');
 			expect(container.querySelector('.listen-dock')).toBeTruthy();
 			expect(container.querySelector('audio')?.getAttribute('src')).toBe(LISTEN_READY.parts[0]!.audio);
