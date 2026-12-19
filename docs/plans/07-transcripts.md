@@ -138,5 +138,9 @@ Demo:
   answer is `unavailable`; an advertised track that comes back empty, a missing binary or an
   exhausted 429 backoff is `error`; an unparseable payload is `unavailable`. One fetch at a time
   process-wide, 2 s minimum gap, 429 backoffs of 8 s and 20 s, 1 h success cache.
-- Still to decide: whether the transcript feeds the summary prompt (recommend yes for video, with a
-  token cap) or only the embedding; re-fetch intervals for `ok` and `unavailable`.
+- The transcript is the text the model pass reads for a video (classify, summary/tags and the
+  embedding) when it is `ok`; the existing caps apply (8,000 chars to the write call, 2,000 to the
+  embedding). It never fills `content_text`: it lives in `transcript_text`, which is indexed.
+- Re-fetch policy (2026-12-18, `enrich.applyTranscript`): an `ok`, `unavailable` or `too_large`
+  outcome is reused for 30 days; `error` is retried on the next pass. A refetch that does not come
+  back `ok` never replaces a stored transcript. A video with an ok transcript skips the page fetch.

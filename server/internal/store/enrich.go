@@ -481,6 +481,13 @@ func (s *Store) ApplyVideoMetadata(ctx context.Context, id string, m VideoMetada
 	return out, err
 }
 
+// MergeVideoDetails folds a video's public metadata into an existing
+// details_json without dropping what it already carries — the oEmbed pass's
+// rule, shared with the pipeline's transcript path, which skips the page fetch.
+func MergeVideoDetails(existing string, m VideoMetadata) string {
+	return videoDetails(existing, m)
+}
+
 // videoDetails merges the video's facts into details_json without dropping what
 // a JSON-LD pass already stored (the import wrote none, but a re-save might).
 func videoDetails(existing string, m VideoMetadata) string {
