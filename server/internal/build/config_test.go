@@ -142,6 +142,22 @@ func TestLoadValid(t *testing.T) {
 	}
 }
 
+func TestLoadGlimmer(t *testing.T) {
+	got, err := Load(env(merged(dockerEnv(), map[string]string{
+		EnvGlimmerURL:   " https://lepotato.taild95077.ts.net:8900/ ",
+		EnvGlimmerToken: " harbor-test-token ",
+	})))
+	if err != nil {
+		t.Fatalf("Load() error = %v, want nil", err)
+	}
+	if got.GlimmerURL != "https://lepotato.taild95077.ts.net:8900" {
+		t.Errorf("GlimmerURL = %q, want the trailing slash trimmed", got.GlimmerURL)
+	}
+	if got.GlimmerToken != "harbor-test-token" {
+		t.Errorf("GlimmerToken = %q, want the trimmed token", got.GlimmerToken)
+	}
+}
+
 func TestLoadRejects(t *testing.T) {
 	tests := []struct {
 		name string
@@ -250,6 +266,26 @@ func TestLoadRejects(t *testing.T) {
 				EnvAllowedLogin: "autumn@grove.place",
 			},
 			want: []string{EnvDataDir, EnvUpdateDir, EnvAllowedHosts},
+		},
+		{
+			name: "a Glimmer address that is not a URL",
+			env:  merged(dockerEnv(), map[string]string{EnvGlimmerURL: "lepotato", EnvGlimmerToken: "test"}),
+			want: []string{EnvGlimmerURL, "http or https"},
+		},
+		{
+			name: "a Glimmer address with credentials in it",
+			env:  merged(dockerEnv(), map[string]string{EnvGlimmerURL: "https://user:pass@glimmer.example", EnvGlimmerToken: "test"}),
+			want: []string{EnvGlimmerURL, "no credentials"},
+		},
+		{
+			name: "a Glimmer address without its token",
+			env:  merged(dockerEnv(), map[string]string{EnvGlimmerURL: "https://glimmer.example"}),
+			want: []string{EnvGlimmerURL, EnvGlimmerToken},
+		},
+		{
+			name: "a Glimmer token without an address",
+			env:  merged(dockerEnv(), map[string]string{EnvGlimmerToken: "test"}),
+			want: []string{EnvGlimmerToken, EnvGlimmerURL},
 		},
 	}
 

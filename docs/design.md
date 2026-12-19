@@ -1450,6 +1450,32 @@ the first real import. Details, the milestone, and the cut list are in
   is `unavailable` and stays a usable item. Podcasts use a published transcript when one exists.
   Full plan: [`plans/07-transcripts.md`](plans/07-transcripts.md).
 
+**Settled in the 2026-12-19 read-along pass**
+
+- **Harbor's reader can be read aloud by Glimmer**, headlessly: the host keeps the reader and its
+  highlights, and Glimmer adds audio and a moving word highlight with no Glimmer voice or engine
+  chrome. The control is off unless `HARBOR_GLIMMER_URL` and `HARBOR_GLIMMER_TOKEN` are both set;
+  with them empty there is no Listen button and the reader is exactly as it was. The token is
+  Glimmer's `GLIMMER_TOKEN_HARBOR` bearer credential and stays on the server: the browser only talks
+  to Harbor, whose `/api/items/{id}/listen` routes proxy Glimmer's timeline, job and range-capable
+  audio.
+- **The reader's normalised text is the shared string.** Harbor sends `reader.text` as plain text to
+  Glimmer's `POST /api/v1/documents`; Glimmer's default voice narrates it and Glimmer's canonical
+  text is checked against what Harbor sent, so the timeline's words belong to the page on screen.
+  Glimmer's word offsets are UTF-8 bytes and are converted once, server-side, to the code-point
+  offsets Harbor's reader and its DOM source map already use. Harbor remembers the association in
+  `glimmer_links` (migration 0008: `item_id`, `doc_id`, `text_hash`, `updated_at`); it is a memory,
+  not a source of truth — Glimmer is content-addressed and idempotent, so each Listen submits the
+  text and the row is rewritten with the current text hash, and a re-extraction that changes the
+  text makes the old audio unreachable.
+- **The UI is two host pieces.** A *Listen* button in the reader's metaline opens a fixed bottom
+  dock (Play/Pause, elapsed/total clock, Stop listening). While playing, the current word is lit by
+  a soft neutral ink wash positioned from the word's own DOM range as a sibling overlay layer; the
+  reader's DOM and its own highlight marks are never rewritten, and stopping removes the audio and
+  overlay and restores the exact reader. A long chapter recorded in parts plays them in order on one
+  clock. Failures show a host sentence in the dock, never a provider's message; the server log keeps
+  the detail. Full contract: Glimmer's `docs/API.md` and `PLAN.md` D59.
+
 **Also settled**
 
 - Go for the potato service; SvelteKit embedded (Python loses on deployment and memory).

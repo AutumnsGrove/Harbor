@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -41,6 +42,8 @@ const (
 	EnvAIBudgetUSD      = "HARBOR_AI_BUDGET_USD"
 	EnvSimilarity       = "HARBOR_SIMILARITY_THRESHOLD"
 	EnvTranscriptLang   = "HARBOR_TRANSCRIPT_LANG"
+	EnvGlimmerURL       = "HARBOR_GLIMMER_URL"
+	EnvGlimmerToken     = "HARBOR_GLIMMER_TOKEN"
 )
 
 // Dev defaults. They are the only defaults: docker mode insists on being told
@@ -102,6 +105,13 @@ type Config struct {
 	// (HARBOR_TRANSCRIPT_LANG, comma list). Nil means the fetcher's own default
 	// (en) — kept nil so the rest of the config compares unchanged.
 	TranscriptLang []string
+
+	// GlimmerURL and GlimmerToken turn on the reader's Listen control: the
+	// base address of the Glimmer instance and the bearer token for its
+	// service-consumer door (HARBOR_GLIMMER_URL, HARBOR_GLIMMER_TOKEN). Both
+	// empty means no Listen control and the reader is unchanged.
+	GlimmerURL   string
+	GlimmerToken string
 }
 
 // Load builds a Config from getenv: os.Getenv in main, a map lookup in tests.
@@ -192,6 +202,22 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	glimmerURL := strings.TrimSpace(getenv(EnvGlimmerURL))
+	glimmerToken := strings.TrimSpace(getenv(EnvGlimmerToken))
+	if glimmerURL != "" {
+		parsed, err := url.Parse(glimmerURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
+			reject("%s must be an http or https address with no credentials in it, got %q", EnvGlimmerURL, glimmerURL)
+		} else {
+			glimmerURL = strings.TrimRight(parsed.String(), "/")
+		}
+		if glimmerToken == "" {
+			reject("%s needs %s: Glimmer's consumer door requires a bearer token", EnvGlimmerURL, EnvGlimmerToken)
+		}
+	} else if glimmerToken != "" {
+		reject("%s is set but %s is empty: there is no Glimmer to use the token on", EnvGlimmerToken, EnvGlimmerURL)
+	}
+
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)
 	}
@@ -212,6 +238,8 @@ func Load(getenv func(string) string) (Config, error) {
 		AIBudgetUSD:         budget,
 		SimilarityThreshold: similarity,
 		TranscriptLang:      transcriptLang,
+		GlimmerURL:          glimmerURL,
+		GlimmerToken:        glimmerToken,
 	}, nil
 }
 

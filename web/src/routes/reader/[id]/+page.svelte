@@ -3,6 +3,7 @@
 	// select-to-highlight, the four colours, an annotation on each highlight,
 	// and a separate group for highlights whose passage has changed so they are
 	// never painted over a guessed sentence.
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
 
 	import {
@@ -11,10 +12,20 @@
 		isApiError,
 		type Highlight,
 		type HighlightColor,
+		type ListenReady,
 		type ReaderResponse
 	} from '#lib/api';
-	import { anchorFromSelection, type SelectionAnchor } from '#lib/reader/text';
+	import { anchorFromSelection, indexed, spanRange, type SelectionAnchor, type SpanIndex } from '#lib/reader/text';
 	import { paintHighlights } from '#lib/reader/paint';
+	import {
+		boxesForRange,
+		elapsedForPart,
+		formatClock,
+		partStartMs,
+		totalDurationMs,
+		wordIndexAt,
+		type WordBox
+	} from '#lib/reader/listen';
 
 	import Icon from '../../../lib/components/Icon.svelte';
 
@@ -46,6 +57,35 @@
 	let loadSeq = 0;
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
+	// ── Listen: Glimmer narration through Harbor's proxy ─────────────────────
+	// The host owns the reader; listening adds a moving word highlight painted
+	// as an overlay over the text (never rewriting it) and a host-styled dock.
+	const LISTEN_POLL_MS = 1200;
+
+	let listening = $state(false);
+	let listenPreparing = $state(false);
+	let listenReady = $state<ListenReady | null>(null);
+	let listenError = $state<string | null>(null);
+	let listenJob = $state<string | null>(null);
+	let listenDone = $state(0);
+	let listenTotal = $state(0);
+	let listenRun = 0;
+
+	let partIndex = $state(0);
+	let playing = $state(false);
+	let elapsedMs = $state(0);
+	let activeWord = $state<{ start: number; end: number } | null>(null);
+	let wordBoxes = $state<WordBox[]>([]);
+	let audioEl = $state<HTMLAudioElement | null>(null);
+	let readingWrapEl = $state<HTMLElement | null>(null);
+	let spanCache: { el: HTMLElement; mapped: SpanIndex } | null = null;
+	let rafId: number | null = null;
+
+	const listenDuration = $derived(
+		listenReady ? totalDurationMs(listenReady.parts, listenReady.duration_ms) : 0
+	);
+	const listenShowDock = $derived(listening && reader?.listen === true);
+
 	const placed = $derived(
 		highlights
 			.filter((hl) => !hl.detached && !hl.imported && hl.start !== undefined && hl.end !== undefined)
@@ -64,8 +104,269 @@
 		return error instanceof Error ? error.message : 'Something went wrong.';
 	}
 
+	function sleep(ms: number): Promise<void> {
+		return new Promise((resolve) => setTimeout(resolve, ms));
+	}
+
+	function stopTicking() {
+		if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+		rafId = null;
+	}
+
+	function updateClock() {
+		const audio = audioEl;
+		const ready = listenReady;
+		if (!audio || !ready) return;
+		elapsedMs = elapsedForPart(ready.parts, partIndex, Math.round(audio.currentTime * 1000));
+		const index = wordIndexAt(ready.words, elapsedMs);
+		if (index < 0) {
+			activeWord = null;
+			return;
+		}
+		const word = ready.words[index];
+		if (!word) return;
+		if (activeWord?.start !== word[0] || activeWord?.end !== word[1]) {
+			activeWord = { start: word[0], end: word[1] };
+		}
+	}
+
+	function startTicking() {
+		if (typeof requestAnimationFrame !== 'function') return;
+		stopTicking();
+		const step = () => {
+			updateClock();
+			rafId = requestAnimationFrame(step);
+		};
+		rafId = requestAnimationFrame(step);
+	}
+
+	function stopListening() {
+		listenRun++;
+		listening = false;
+		listenPreparing = false;
+		listenReady = null;
+		listenJob = null;
+		listenError = null;
+		listenDone = 0;
+		listenTotal = 0;
+		playing = false;
+		partIndex = 0;
+		elapsedMs = 0;
+		activeWord = null;
+		wordBoxes = [];
+		stopTicking();
+		const audio = audioEl;
+		if (audio) {
+			audio.pause();
+			audio.removeAttribute('src');
+			audio.load();
+		}
+	}
+
+	function toggleListening() {
+		if (listening) stopListening();
+		else void startListening();
+	}
+
+	function applyReady(ready: ListenReady) {
+		listenPreparing = false;
+		listenError = null;
+		listenReady = ready;
+		partIndex = 0;
+		elapsedMs = 0;
+		activeWord = null;
+		void (async () => {
+			await tick();
+			if (!listenReady) return;
+			beginPart(0, true);
+		})();
+	}
+
+	async function startListening() {
+		const data = reader;
+		if (!data || !data.listen) return;
+		const run = ++listenRun;
+		const audio = audioEl;
+		if (audio) {
+			audio.pause();
+			audio.removeAttribute('src');
+			audio.load();
+		}
+		stopTicking();
+		listening = true;
+		listenPreparing = true;
+		listenReady = null;
+		listenError = null;
+		listenJob = null;
+		listenDone = 0;
+		listenTotal = 0;
+		playing = false;
+		partIndex = 0;
+		elapsedMs = 0;
+		activeWord = null;
+		wordBoxes = [];
+		try {
+			let answer = await api.items.listenStart(data.item.id);
+			while (true) {
+				if (run !== listenRun || !listening) return;
+				if (answer.state === 'ready') {
+					applyReady(answer);
+					return;
+				}
+				if (answer.state === 'failed') {
+					listenPreparing = false;
+					listenError = answer.message;
+					return;
+				}
+				listenPreparing = true;
+				listenDone = answer.done ?? 0;
+				listenTotal = answer.total ?? 0;
+				const job: string | null = answer.job ?? listenJob;
+				if (!job) {
+					listenPreparing = false;
+					listenError = 'The narration did not start. Try Listen again in a moment.';
+					return;
+				}
+				listenJob = job;
+				await sleep(LISTEN_POLL_MS);
+				if (run !== listenRun || !listening) return;
+				answer = await api.items.listenPoll(data.item.id, job);
+			}
+		} catch (error) {
+			if (run !== listenRun) return;
+			listenPreparing = false;
+			listenError = message(error);
+		}
+	}
+
+	function beginPart(index: number, autoplay: boolean) {
+		const ready = listenReady;
+		const audio = audioEl;
+		if (!ready || !audio) return;
+		const part = ready.parts[index];
+		if (!part) return;
+		partIndex = index;
+		elapsedMs = partStartMs(ready.parts, index);
+		audio.src = part.audio;
+		audio.load();
+		if (autoplay) void playAudio();
+	}
+
+	async function playAudio() {
+		const audio = audioEl;
+		if (!audio || !listenReady) return;
+		try {
+			await audio.play();
+			playing = true;
+		} catch {
+			// Autoplay was refused; the Play button in the dock is the way in.
+			playing = false;
+		}
+	}
+
+	function togglePlay() {
+		const audio = audioEl;
+		if (!audio || !listenReady) return;
+		if (playing) {
+			audio.pause();
+			playing = false;
+		} else {
+			const part = listenReady.parts[partIndex];
+			if (!part) return;
+			if (!audio.getAttribute('src')) {
+				beginPart(partIndex, true);
+				return;
+			}
+			void playAudio();
+		}
+	}
+
+	function onAudioPlay() {
+		playing = true;
+		updateClock();
+		startTicking();
+	}
+
+	function onAudioPause() {
+		playing = false;
+		stopTicking();
+		updateClock();
+	}
+
+	function onAudioEnded() {
+		const ready = listenReady;
+		if (!ready) return;
+		if (partIndex + 1 < ready.parts.length) {
+			beginPart(partIndex + 1, true);
+			return;
+		}
+		playing = false;
+		stopTicking();
+		elapsedMs = totalDurationMs(ready.parts, ready.duration_ms);
+		updateClock();
+	}
+
+	function onAudioError() {
+		const audio = audioEl;
+		if (!listening || !audio || !audio.getAttribute('src')) return;
+		stopTicking();
+		playing = false;
+		listenReady = null;
+		listenPreparing = false;
+		listenError = "Couldn't play the audio for this article. Try Listen again in a moment.";
+	}
+
+	// The overlay is positioned from the word's own DOM range through Harbor's
+	// existing source map, so the reader's DOM and its highlights are untouched.
+	function repositionWord() {
+		const data = reader;
+		const el = articleEl;
+		const wrap = readingWrapEl;
+		if (!data || !el || !wrap || !activeWord) {
+			wordBoxes = [];
+			return;
+		}
+		if (!spanCache || spanCache.el !== el) {
+			const mapped = indexed(el);
+			if (mapped.text !== data.text) {
+				spanCache = null;
+				wordBoxes = [];
+				return;
+			}
+			spanCache = { el, mapped };
+		}
+		const range = spanRange(spanCache.mapped, data.text, activeWord.start, activeWord.end);
+		wordBoxes = range ? boxesForRange(range, wrap) : [];
+	}
+
+	$effect(() => {
+		void activeWord;
+		void articleEl;
+		void readingWrapEl;
+		void reader?.text;
+		repositionWord();
+	});
+
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const onResize = () => repositionWord();
+		window.addEventListener('resize', onResize);
+		return () => window.removeEventListener('resize', onResize);
+	});
+
+	onDestroy(() => {
+		listenRun++;
+		stopTicking();
+		const audio = audioEl;
+		if (audio) {
+			audio.pause();
+			audio.removeAttribute('src');
+		}
+	});
+
 	async function load(itemId: string) {
 		const seq = ++loadSeq;
+		if (listening) stopListening();
 		loading = true;
 		problem = null;
 		notice = null;
@@ -94,7 +395,11 @@
 	$effect(() => {
 		const itemId = id;
 		if (!itemId) return;
-		void load(itemId);
+		// untracked: the load reads listening to stop it, and tracking that would
+		// make starting to listen look like a navigation and stop it again.
+		untrack(() => {
+			void load(itemId);
+		});
 	});
 
 	// Paint the highlights the server placed against the text it sent. The
@@ -323,6 +628,12 @@
 					<i class="dot"></i>
 				{/if}
 				<span>Saved {day(entry.savedAt)}</span>
+				{#if reader.listen}
+					<button class="btn sm" type="button" aria-pressed={listening} onclick={toggleListening}>
+						<Icon name={listening ? 'x' : 'play'} size={13} />
+						{listening ? 'Stop listening' : 'Listen'}
+					</button>
+				{/if}
 				{#if entry.url}
 					<!-- Reading happens here; the page it came from is one click away. -->
 					<a class="btn sm" href={entry.url} target="_blank" rel="noreferrer">
@@ -350,9 +661,29 @@
 			{#key paintGen}
 				<!-- Sanitised on the server before it ever reaches here; painted from
 				     the server's own resolved spans. Click or Enter on a highlight
-				     opens its annotation. -->
-				<div class="reading" bind:this={articleEl}>
-					{@html reader.html}
+				     opens its annotation. The Listen overlay is a sibling layer that
+				     never edits this DOM, so highlights keep their own marks. -->
+				<div class="reading-wrap" bind:this={readingWrapEl}>
+					{#if listening}
+						<div
+							class="listen-word"
+							aria-hidden="true"
+							data-word-start={activeWord?.start ?? ''}
+						>
+							{#each wordBoxes as box, i (i)}
+								<span
+									class="listen-word-box"
+									style:left={`${box.left}px`}
+									style:top={`${box.top}px`}
+									style:width={`${box.width}px`}
+									style:height={`${box.height}px`}
+								></span>
+							{/each}
+						</div>
+					{/if}
+					<div class="reading" bind:this={articleEl}>
+						{@html reader.html}
+					</div>
 				</div>
 			{/key}
 		{/if}
@@ -490,5 +821,44 @@
 				</div>
 			</div>
 		{/if}
+	{/if}
+
+	{#if listenShowDock}
+		<div class="listen-dock glass" role="region" aria-label="Listen">
+			{#if listenPreparing}
+				<span class="listen-status" role="status">
+					Preparing audio…{#if listenTotal > 0}{` `}{listenDone} of {listenTotal}{/if}
+				</span>
+				<span class="sp"></span>
+				<button class="btn sm ghost" type="button" onclick={stopListening}>Stop listening</button>
+			{:else if listenReady}
+				<button
+					class="btn sm pri"
+					type="button"
+					aria-label={playing ? 'Pause' : 'Play'}
+					onclick={togglePlay}
+				>
+					<Icon name={playing ? 'pause' : 'play'} size={14} />
+					<span>{playing ? 'Pause' : 'Play'}</span>
+				</button>
+				<span class="listen-time" aria-hidden="true">
+					{formatClock(elapsedMs)} / {formatClock(listenDuration)}
+				</span>
+				<span class="sp"></span>
+				<button class="btn sm ghost" type="button" onclick={stopListening}>Stop listening</button>
+			{:else if listenError}
+				<span class="listen-status" role="status">{listenError}</span>
+				<span class="sp"></span>
+				<button class="btn sm ghost" type="button" onclick={stopListening}>Close</button>
+			{/if}
+		</div>
+		<audio
+			bind:this={audioEl}
+			preload="auto"
+			onplay={onAudioPlay}
+			onpause={onAudioPause}
+			onended={onAudioEnded}
+			onerror={onAudioError}
+		></audio>
 	{/if}
 </div>

@@ -23,6 +23,7 @@ import (
 	enrichnova "github.com/AutumnsGrove/Harbor/server/internal/enrich/nova"
 	"github.com/AutumnsGrove/Harbor/server/internal/extract"
 	"github.com/AutumnsGrove/Harbor/server/internal/fetch"
+	"github.com/AutumnsGrove/Harbor/server/internal/glimmer"
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/queue"
@@ -284,9 +285,24 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		embedder = enrichnova.New(enrichnova.Config{APIKey: cfg.OpenRouterAPIKey, Log: log})
 	}
 
+	// The reader's Listen control: on only when both the address and the
+	// bearer token are configured. The token is never logged.
+	var glimmerOpt httpapi.Option
+	if cfg.GlimmerURL != "" {
+		client, err := glimmer.New(glimmer.Config{BaseURL: cfg.GlimmerURL, Token: cfg.GlimmerToken})
+		if err != nil {
+			return fmt.Errorf("Glimmer listen setup: %w", err)
+		}
+		glimmerOpt = httpapi.WithGlimmer(client)
+		log.Info("glimmer listen is on", "url", cfg.GlimmerURL)
+	} else {
+		log.Info("glimmer listen is off; the reader has no Listen control", "env", build.EnvGlimmerURL)
+		glimmerOpt = httpapi.WithGlimmer(nil)
+	}
+
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithSimilarity(spaces.CacheSimilarity{Cache: searchCache, Threshold: cfg.SimilarityThreshold}), httpapi.WithSearch(searchCache, embedder)).Handler(),
+		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithSimilarity(spaces.CacheSimilarity{Cache: searchCache, Threshold: cfg.SimilarityThreshold}), httpapi.WithSearch(searchCache, embedder), glimmerOpt).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,

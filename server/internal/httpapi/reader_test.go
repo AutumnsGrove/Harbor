@@ -24,6 +24,7 @@ type readerBody struct {
 	Hash          string          `json:"hash"`
 	Blocks        int             `json:"blocks"`
 	Highlightable bool            `json:"highlightable"`
+	Listen        bool            `json:"listen"`
 	Highlights    []highlightBody `json:"highlights"`
 }
 

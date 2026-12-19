@@ -103,9 +103,12 @@ export function flatten(root: Node): string {
 }
 
 /** Where one code point of the normalised text came from in the DOM. */
-type Source = { node: Text | null; start: number; end: number };
+export type Source = { node: Text | null; start: number; end: number };
 
-type Entry = { cp: number; src: Source };
+export type Entry = { cp: number; src: Source };
+
+/** The reader text as the DOM reads it, with one entry per code point. */
+export type SpanIndex = { text: string; entries: Entry[] };
 
 // entriesFor folds and collapses the chunks into one entry per code point,
 // remembering the text node and code unit range each came from.
@@ -173,19 +176,21 @@ function entriesFor(root: Node): Entry[] {
 }
 
 /** The normalised text as the DOM currently reads, and where each code point lives. */
-export function indexed(root: Node): { text: string; entries: Entry[] } {
+export function indexed(root: Node): SpanIndex {
 	const entries = entriesFor(root);
 	return { text: entries.map((e) => String.fromCodePoint(e.cp)).join(''), entries };
 }
 
 /**
- * The DOM range for a span of the item's normalised text, or null when the DOM
+ * The DOM range for a span given an already-built index, or null when the DOM
  * no longer reads as that text (the page changed under us) or the span is out
  * of bounds. Offsets are code point indices, the same rune offsets the API's
- * `start`/`end` use.
+ * `start`/`end` use. A caller that walks many spans (the moving word
+ * highlight) builds the index once and reuses it; painting a highlight that
+ * moves nodes into a mark keeps the nodes in the document, so the same index
+ * still finds them.
  */
-export function domRangeForSpan(root: Node, text: string, start: number, end: number): Range | null {
-	const mapped = indexed(root);
+export function spanRange(mapped: SpanIndex, text: string, start: number, end: number): Range | null {
 	if (mapped.text !== text) return null;
 	let from = Math.max(0, start);
 	let to = Math.min(mapped.entries.length, end);
@@ -199,6 +204,14 @@ export function domRangeForSpan(root: Node, text: string, start: number, end: nu
 	range.setStart(first.node, first.start);
 	range.setEnd(last.node, last.end);
 	return range;
+}
+
+/**
+ * The DOM range for a span of the item's normalised text, or null when the DOM
+ * no longer reads as that text or the span is out of bounds.
+ */
+export function domRangeForSpan(root: Node, text: string, start: number, end: number): Range | null {
+	return spanRange(indexed(root), text, start, end);
 }
 
 /** What the client sends when the owner highlights a selection. */

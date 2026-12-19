@@ -221,6 +221,37 @@ surface for the library: the download is a presigned GET, which is the same capa
 
 ---
 
+## Listen with Glimmer
+
+The reader's Listen button is on only when both variables are in `~/Harbor/.env`:
+
+```
+HARBOR_GLIMMER_URL=https://lepotato.taild95077.ts.net:8900
+HARBOR_GLIMMER_TOKEN=<the value of GLIMMER_TOKEN_HARBOR in ~/Glimmer/.env>
+```
+
+Recreate the container after changing them (`cd ~/Harbor && docker compose up -d`). With either line
+empty the button is absent and the reader is unchanged. Harbor sends the reader's normalised text to
+Glimmer when Listen is pressed (Glimmer returns the existing document for the same text), polls the
+narration job, and streams the audio through Harbor's own proxy. Glimmer's address and token never
+reach the browser.
+
+Two box facts to check before the first live Listen:
+
+- **Network.** Harbor's egress firewall (`deploy/docker-user-firewall.sh`) denies the tailnet,
+  loopback and private ranges, and the container resolves through `1.1.1.1`/`1.0.0.1` rather than
+  MagicDNS. For `HARBOR_GLIMMER_URL` to answer, the container needs a route and a firewall allowance
+  to Glimmer's address on the potato. That is an operator change outside this app.
+- **Cost.** Glimmer tries the voice boxes first and falls through to the paid entry when they are
+  asleep. A Listen can therefore spend about $0.05 an audio-hour.
+
+If the dock says the narration service did not answer, check Glimmer first
+(`curl -fsS https://lepotato.taild95077.ts.net:8900/healthz` from the host) and the token second:
+Glimmer's `doctor` reports `GLIMMER_TOKEN_HARBOR` as present or empty and never prints it. To turn
+listening off, blank either line and recreate the container. Nothing else needs undoing.
+
+---
+
 ## Update and roll back
 
 The update watcher pulls by digest and drills the rollback; its record is in
