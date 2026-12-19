@@ -89,6 +89,13 @@ export type UpdateActionResponse = {
 	status: string;
 };
 
+/** A video's caption outcome and, when it is ok, the stored text. */
+export type TranscriptResponse = {
+	state: '' | 'ok' | 'unavailable' | 'error' | 'too_large';
+	lang?: string;
+	text?: string;
+};
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const response = await fetch(path, {
 		credentials: 'same-origin',
@@ -240,6 +247,12 @@ export type Item = {
 	details?: ItemDetails;
 	/** An article whose extraction wrote text: the item page offers Read. */
 	readable?: boolean;
+	/**
+	 * A video's caption outcome (phase 7): ok, unavailable, error or too_large.
+	 * One item only; the text itself comes from `api.items.transcript(id)`.
+	 */
+	transcriptState?: 'ok' | 'unavailable' | 'error' | 'too_large';
+	transcriptLang?: string;
 	readLater?: boolean;
 	/**
 	 * The page image's version: ask this origin for /api/items/{id}/cover?v=…
@@ -557,7 +570,10 @@ export const api = {
 		related: (id: string) =>
 			request<{ items: Item[] }>(`/api/items/${encodeURIComponent(id)}/related`),
 		/** The reader: sanitised HTML, normalised text, and highlights placed in it. */
-		reader: (id: string) => request<ReaderResponse>(`/api/items/${encodeURIComponent(id)}/reader`)
+		reader: (id: string) => request<ReaderResponse>(`/api/items/${encodeURIComponent(id)}/reader`),
+		/** A video's caption track for the transcript panel; text only when state is ok. */
+		transcript: (id: string) =>
+			request<TranscriptResponse>(`/api/items/${encodeURIComponent(id)}/transcript`)
 	},
 
 	notes: {

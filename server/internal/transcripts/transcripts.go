@@ -262,9 +262,11 @@ func (f *Fetcher) once(ctx context.Context, videoID string) (Result, bool) {
 	if err != nil {
 		return Result{State: Unavailable, Reason: "the caption payload could not be read: " + err.Error()}, false
 	}
-	text := Plain(cues)
+	// Paragraphs carry their start time (`[m:ss] `) so the item page can link
+	// into the video; the words are the same for FTS and the embedding.
+	text := TimedPlain(cues)
 	if auto {
-		text = PlainAuto(cues)
+		text = TimedPlainAuto(cues)
 	}
 	if text == "" {
 		return Result{State: Unavailable, Reason: "the caption track was empty"}, false

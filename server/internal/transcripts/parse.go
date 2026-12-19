@@ -127,25 +127,41 @@ const ParagraphGap = 30 * time.Second
 // ("the park" / "the park was closed") is real speech and is kept. Auto is for
 // YouTube's automatic captions, where each cue re-displays the rolling window
 // of the previous cue; it strips that overlap (see rollingOverlap).
-func Plain(cues []Cue) string { return plain(cues, false) }
+func Plain(cues []Cue) string { return plain(cues, false, false) }
 
 // PlainAuto is Plain for automatic captions: the rolling overlap of each cue
 // with the previous line is stripped so the text is not repeated.
-func PlainAuto(cues []Cue) string { return plain(cues, true) }
+func PlainAuto(cues []Cue) string { return plain(cues, true, false) }
 
-func plain(cues []Cue, auto bool) string {
+// TimedPlain is Plain with each paragraph prefixed by the time its first cue
+// started, `[m:ss] ` (or `[h:mm:ss] `). The item page turns those markers into
+// links into the video; the words are unchanged, so FTS and the embedding read
+// the same text.
+func TimedPlain(cues []Cue) string { return plain(cues, false, true) }
+
+// TimedPlainAuto is PlainAuto with the same paragraph timestamps.
+func TimedPlainAuto(cues []Cue) string { return plain(cues, true, true) }
+
+func plain(cues []Cue, auto, timed bool) string {
 	var paras []string
 	var current []string
 	var prevEnd time.Duration
 	havePrev := false
 	var last []string // words of the previous line, for rolling-caption dedupe
+	var paraStart time.Duration
+	open := false // whether the current paragraph has any words yet
 
 	flush := func() {
 		if len(current) > 0 {
-			paras = append(paras, strings.Join(current, " "))
+			para := strings.Join(current, " ")
+			if timed {
+				para = "[" + cueStamp(paraStart) + "] " + para
+			}
+			paras = append(paras, para)
 			current = nil
 		}
 		last = nil
+		open = false
 	}
 	for _, cue := range cues {
 		end := cue.End
@@ -176,6 +192,10 @@ func plain(cues []Cue, auto bool) string {
 			if line == "" {
 				last = strings.Fields(collapseSpace(cleanText(raw)))
 				continue
+			}
+			if !open {
+				paraStart = cue.Start
+				open = true
 			}
 			current = append(current, line)
 			last = strings.Fields(collapseSpace(cleanText(raw)))
@@ -257,6 +277,22 @@ func equalWords(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// cueStamp formats a cue time for a paragraph marker: m:ss, or h:mm:ss past an
+// hour.
+func cueStamp(d time.Duration) string {
+	total := int64(d / time.Second)
+	if total < 0 {
+		total = 0
+	}
+	h := total / 3600
+	m := (total % 3600) / 60
+	sec := total % 60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, sec)
+	}
+	return fmt.Sprintf("%d:%02d", m, sec)
 }
 
 var tagRE = regexp.MustCompile(`<[^>]*>`)

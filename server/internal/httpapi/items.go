@@ -79,6 +79,12 @@ type itemDTO struct {
 	// offers Read, which opens it in the reader. One item only; absent otherwise.
 	Readable bool `json:"readable,omitempty"`
 
+	// TranscriptState/TranscriptLang are a video's caption outcome (phase 7):
+	// ok, unavailable, error or too_large. One item only; the text itself comes
+	// from /api/items/{id}/transcript when the panel opens.
+	TranscriptState string `json:"transcriptState,omitempty"`
+	TranscriptLang  string `json:"transcriptLang,omitempty"`
+
 	// Filed without its page, which is not a failure (design §6, issue #76).
 	// Walled is a site that refused this client; LinkStatus says "dead" when the
 	// page is gone. Each is an amber badge on the card, and neither appears in
@@ -384,6 +390,13 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.reader(w, r, id)
+	case "transcript":
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.itemTranscript(w, r, id)
 	case "related":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -576,6 +589,8 @@ func (s *Server) restoreItem(w http.ResponseWriter, r *http.Request, id string) 
 func (s *Server) detail(r *http.Request, item model.Item) itemDTO {
 	dto := toDTO(item)
 	dto.Readable = readable(item)
+	dto.TranscriptState = item.TranscriptState
+	dto.TranscriptLang = item.TranscriptLang
 	dto.ReadLater = s.library.InReadLater(r.Context(), item.ID)
 	if sources, err := s.library.TagsForItemWithSource(r.Context(), item.ID); err == nil {
 		dto.TagSources = make(map[string]string, len(sources))
@@ -907,4 +922,32 @@ func (s *Server) coverImage(w http.ResponseWriter, r *http.Request, id string) {
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("ETag", `"`+cover.Key(saved)+`"`)
 	http.ServeContent(w, r, "", time.Time{}, file)
+}
+
+// transcriptResponse is a video's caption track for the item page's panel.
+// Text is sent only when the stored outcome is ok; an unavailable, error or
+// too_large outcome is just the state, so the panel can say what is missing in
+// one line.
+type transcriptResponse struct {
+	State string `json:"state"`
+	Lang  string `json:"lang,omitempty"`
+	Text  string `json:"text,omitempty"`
+}
+
+func (s *Server) itemTranscript(w http.ResponseWriter, r *http.Request, id string) {
+	item, err := s.library.GetItem(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no such item")
+		return
+	}
+	if err != nil {
+		s.log.Error("reading an item's transcript", "error", err, "id", id)
+		writeError(w, http.StatusInternalServerError, "could not read the item")
+		return
+	}
+	resp := transcriptResponse{State: item.TranscriptState, Lang: item.TranscriptLang}
+	if item.TranscriptState == store.TranscriptOK {
+		resp.Text = item.TranscriptText
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
