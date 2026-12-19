@@ -49,6 +49,11 @@ const (
 	TooLarge State = "too_large"
 )
 
+// ErrTooLarge is what a Config.Get fetch reports for a payload over the cap, so
+// the podcast path records too_large for the 30-day reuse instead of an error
+// that would refetch on every pass.
+var ErrTooLarge = errors.New("transcripts: payload too large")
+
 // Caps. MaxChars trims a very long transcript to what the shape allows and
 // keeps the item ok; MaxPayloadBytes refuses a raw caption payload past the
 // cap as too_large before it is parsed or stored.

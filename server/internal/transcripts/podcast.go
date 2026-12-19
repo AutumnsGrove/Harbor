@@ -2,6 +2,7 @@ package transcripts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -14,15 +15,16 @@ import (
 
 // FetchPodcast looks for a published transcript of a podcast episode. Every
 // outcome is a Result like FetchYouTube: ok with text, unavailable when the
-// page has no feed link, the feed has no matching item or that item publishes
-// no transcript, error for a network failure.
+// page has no feed link, the feed has no matching item or none of that item's
+// transcripts could be used, error for a network failure, too_large for a
+// payload past the cap.
 func (f *Fetcher) FetchPodcast(ctx context.Context, pageURL string) Result {
 	if f.cfg.Get == nil {
 		return Result{State: Unavailable, Reason: "no HTTP fetcher is configured for podcast transcripts"}
 	}
 	page, _, err := f.cfg.Get(ctx, pageURL)
 	if err != nil {
-		return Result{State: Error, Reason: "fetching the episode page: " + err.Error()}
+		return fetchFailure("fetching the episode page", err)
 	}
 	if len(page) > MaxPayloadBytes {
 		return Result{State: TooLarge, Reason: fmt.Sprintf("the episode page is %d bytes, cap %d", len(page), MaxPayloadBytes)}
@@ -33,50 +35,97 @@ func (f *Fetcher) FetchPodcast(ctx context.Context, pageURL string) Result {
 	}
 	feed, _, err := f.cfg.Get(ctx, feedURL)
 	if err != nil {
-		return Result{State: Error, Reason: "fetching the podcast feed: " + err.Error()}
+		return fetchFailure("fetching the podcast feed", err)
 	}
-	transcriptURL, transcriptType, ok := transcriptLink(string(feed), pageURL)
-	if !ok {
+	if len(feed) > MaxPayloadBytes {
+		return Result{State: TooLarge, Reason: fmt.Sprintf("the podcast feed is %d bytes, cap %d", len(feed), MaxPayloadBytes)}
+	}
+	candidates := transcriptLinks(string(feed), pageURL)
+	if len(candidates) == 0 {
 		return Result{State: Unavailable, Reason: "the feed publishes no transcript for this episode"}
 	}
-	body, contentType, err := f.cfg.Get(ctx, transcriptURL)
-	if err != nil {
-		return Result{State: Error, Reason: "fetching the published transcript: " + err.Error()}
+
+	// Podcasting 2.0 items commonly list several transcripts (a JSON one beside
+	// a VTT, say): try each in feed order until one yields text.
+	sawError, sawTooLarge := false, false
+	reason := "the published transcript was empty"
+	for _, candidate := range candidates {
+		body, contentType, err := f.cfg.Get(ctx, candidate.url)
+		if err != nil {
+			if errors.Is(err, ErrTooLarge) {
+				sawTooLarge = true
+				reason = "a published transcript is over the payload cap"
+			} else {
+				sawError = true
+				reason = "fetching the published transcript: " + err.Error()
+			}
+			continue
+		}
+		if len(body) > MaxPayloadBytes {
+			sawTooLarge = true
+			reason = fmt.Sprintf("the transcript payload is %d bytes, cap %d", len(body), MaxPayloadBytes)
+			continue
+		}
+		text, ok := parsePublishedTranscript(body, candidate.typ+" "+contentType+" "+candidate.url)
+		if !ok || text == "" {
+			reason = "the published transcript could not be read"
+			continue
+		}
+		if runes := []rune(text); len(runes) > MaxChars {
+			text = string(runes[:MaxChars])
+		}
+		return Result{State: OK, Text: text}
 	}
-	if len(body) > MaxPayloadBytes {
-		return Result{State: TooLarge, Reason: fmt.Sprintf("the transcript payload is %d bytes, cap %d", len(body), MaxPayloadBytes)}
+	switch {
+	case sawError:
+		return Result{State: Error, Reason: reason}
+	case sawTooLarge:
+		return Result{State: TooLarge, Reason: reason}
+	default:
+		return Result{State: Unavailable, Reason: reason}
 	}
-	kind := strings.ToLower(transcriptType + " " + contentType + " " + transcriptURL)
-	var text string
+}
+
+// fetchFailure maps a Config.Get error to the outcome: over the cap is
+// too_large (reused for 30 days), anything else is a retryable error.
+func fetchFailure(step string, err error) Result {
+	if errors.Is(err, ErrTooLarge) {
+		return Result{State: TooLarge, Reason: step + ": payload over the cap"}
+	}
+	return Result{State: Error, Reason: step + ": " + err.Error()}
+}
+
+// parsePublishedTranscript reads one published transcript: VTT, SRT, json3 (if
+// the JSON really is typed caption events) or plain text. Anything else, or a
+// document that does not parse, reports false so the next candidate is tried.
+func parsePublishedTranscript(body []byte, kind string) (string, bool) {
+	kind = strings.ToLower(kind)
 	switch {
 	case strings.Contains(kind, "vtt"):
 		cues, err := ParseVTT(body)
-		if err != nil {
-			return Result{State: Unavailable, Reason: "the published transcript could not be read: " + err.Error()}
+		if err != nil || len(cues) == 0 {
+			return "", false
 		}
-		text = TimedPlain(cues)
-	case strings.Contains(kind, "srt") || strings.Contains(kind, "subrip"):
+		return TimedPlain(cues), true
+	case strings.Contains(kind, "srt"), strings.Contains(kind, "subrip"):
 		cues, err := ParseSRT(body)
-		if err != nil {
-			return Result{State: Unavailable, Reason: "the published transcript could not be read: " + err.Error()}
+		if err != nil || len(cues) == 0 {
+			return "", false
 		}
-		text = TimedPlain(cues)
+		return TimedPlain(cues), true
 	case strings.Contains(kind, "json"):
+		// Podcasting 2.0's application/json transcript is a different schema
+		// from caption events; only json3-shaped documents parse here.
 		cues, err := ParseJSON3(body)
-		if err != nil {
-			return Result{State: Unavailable, Reason: "the published transcript could not be read: " + err.Error()}
+		if err != nil || len(cues) == 0 {
+			return "", false
 		}
-		text = TimedPlain(cues)
+		return TimedPlain(cues), true
+	case strings.Contains(kind, "text/plain"), strings.HasSuffix(strings.TrimSpace(kind), ".txt"):
+		return strings.TrimSpace(string(body)), true
 	default:
-		text = strings.TrimSpace(string(body))
+		return "", false
 	}
-	if text == "" {
-		return Result{State: Unavailable, Reason: "the published transcript was empty"}
-	}
-	if runes := []rune(text); len(runes) > MaxChars {
-		text = string(runes[:MaxChars])
-	}
-	return Result{State: OK, Text: text}
 }
 
 var (
@@ -114,24 +163,25 @@ func feedLink(html, pageURL string) string {
 	return ""
 }
 
-// transcriptLink finds the feed item for the episode and its
-// <podcast:transcript url=... type=...>.
-func transcriptLink(feed, pageURL string) (string, string, bool) {
-	items := rssItemRE.FindAllStringSubmatch(feed, -1)
-	for _, m := range items {
+// podcastTranscript is one <podcast:transcript> link in the feed item.
+type podcastTranscript struct {
+	url string
+	typ string
+}
+
+// transcriptLinks finds the feed item for the episode and every
+// <podcast:transcript url=... type=...> it carries, in feed order. An item can
+// publish several (Podcasting 2.0 JSON beside a VTT), so all of them are
+// candidates and a tag with no URL is skipped without hiding the next one.
+func transcriptLinks(feed, pageURL string) []podcastTranscript {
+	for _, m := range rssItemRE.FindAllStringSubmatch(feed, -1) {
 		body := m[1]
 		if !itemMatches(body, pageURL) {
 			continue
 		}
-		tag := podcastTransRE.FindString(body)
-		if tag == "" {
-			continue
+		if list := itemTranscripts(body, pageURL); len(list) > 0 {
+			return list
 		}
-		url := attr(tag, "url")
-		if url == "" {
-			continue
-		}
-		return absoluteURL(pageURL, url), attr(tag, "type"), true
 	}
 	// Atom entries carry their link in an href attribute.
 	for _, m := range atomEntryRE.FindAllStringSubmatch(feed, -1) {
@@ -139,15 +189,23 @@ func transcriptLink(feed, pageURL string) (string, string, bool) {
 		if !atomItemMatches(body, pageURL) {
 			continue
 		}
-		tag := podcastTransRE.FindString(body)
-		if tag == "" {
-			continue
-		}
-		if url := attr(tag, "url"); url != "" {
-			return absoluteURL(pageURL, url), attr(tag, "type"), true
+		if list := itemTranscripts(body, pageURL); len(list) > 0 {
+			return list
 		}
 	}
-	return "", "", false
+	return nil
+}
+
+func itemTranscripts(item, pageURL string) []podcastTranscript {
+	var out []podcastTranscript
+	for _, tag := range podcastTransRE.FindAllString(item, -1) {
+		url := attr(tag, "url")
+		if url == "" {
+			continue
+		}
+		out = append(out, podcastTranscript{url: absoluteURL(pageURL, url), typ: attr(tag, "type")})
+	}
+	return out
 }
 
 func itemMatches(item, pageURL string) bool {

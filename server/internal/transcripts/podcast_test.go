@@ -96,6 +96,57 @@ func TestFetchPodcastUsesThePublishedTranscript(t *testing.T) {
 	}
 }
 
+// A Podcasting 2.0 item commonly lists several transcripts; the JSON schema is
+// not caption events, so the VTT beside it must still be used, and a tag with
+// no URL must not hide the next one.
+func TestFetchPodcastTriesEveryPublishedTranscript(t *testing.T) {
+	h := podcastHTTP(t, podcastVTT)
+	h.pages["https://cdn.example/12.json"] = struct {
+		body string
+		typ  string
+	}{`{"version":"1.0.0","segments":[{"startTime":1.0,"endTime":4.0,"speaker":"Host","text":"Welcome to the show."}]}`, "application/json"}
+	h.pages["https://pod.example/feed.xml"] = struct {
+		body string
+		typ  string
+	}{strings.Replace(podcastFeed,
+		`<podcast:transcript url="https://cdn.example/12.vtt" type="text/vtt"/>`,
+		`<podcast:transcript url="https://cdn.example/12.json" type="application/json"/>
+  <podcast:transcript url="" type="text/vtt"/>
+  <podcast:transcript url="https://cdn.example/12.vtt" type="text/vtt"/>`, 1), "application/rss+xml"}
+
+	got := newPodcastFetcher(t, h).FetchPodcast(context.Background(), "https://pod.example/episodes/12")
+	if got.State != OK {
+		t.Fatalf("result = %+v, want ok from the VTT after the JSON and the empty tag", got)
+	}
+	if !strings.Contains(got.Text, "Welcome to the show.") {
+		t.Errorf("text = %q", got.Text)
+	}
+}
+
+// A feed or transcript over the cap is too_large (reused for 30 days), not an
+// error that refetches on every pass.
+func TestFetchPodcastPayloadOverTheCapIsTooLarge(t *testing.T) {
+	t.Run("the feed in the response", func(t *testing.T) {
+		h := podcastHTTP(t, podcastVTT)
+		h.pages["https://pod.example/feed.xml"] = struct {
+			body string
+			typ  string
+		}{podcastFeed + strings.Repeat(" ", MaxPayloadBytes), "application/rss+xml"}
+		got := newPodcastFetcher(t, h).FetchPodcast(context.Background(), "https://pod.example/episodes/12")
+		if got.State != TooLarge {
+			t.Errorf("result = %+v, want too_large", got)
+		}
+	})
+	t.Run("the fetcher reports ErrTooLarge", func(t *testing.T) {
+		h := podcastHTTP(t, podcastVTT)
+		h.fail = map[string]error{"https://cdn.example/12.vtt": ErrTooLarge}
+		got := newPodcastFetcher(t, h).FetchPodcast(context.Background(), "https://pod.example/episodes/12")
+		if got.State != TooLarge {
+			t.Errorf("result = %+v, want too_large", got)
+		}
+	})
+}
+
 func TestFetchPodcastWithoutAPublishedTranscriptIsUnavailable(t *testing.T) {
 	t.Run("the feed has no transcript for the episode", func(t *testing.T) {
 		h := podcastHTTP(t, podcastVTT)

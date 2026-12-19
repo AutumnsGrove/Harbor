@@ -169,6 +169,9 @@ func enrichmentProcessor(cfg build.Config, library *store.Store, log *slog.Logge
 		Get: func(ctx context.Context, rawURL string) ([]byte, string, error) {
 			page, err := podcastClient.Get(ctx, rawURL)
 			if err != nil {
+				if errors.Is(err, fetch.ErrTooLarge) {
+					return nil, "", transcripts.ErrTooLarge
+				}
 				return nil, "", err
 			}
 			defer page.Close()
