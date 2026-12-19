@@ -3837,3 +3837,60 @@ button.hl-row:focus-visible {
 		font-size: 19px !important;
 	}
 }
+
+/* ── listen: the moving word highlight and the bottom dock ────────────────── */
+
+/* The overlay is a sibling layer over the reader, positioned from the word's
+   own DOM range. The text and its highlight marks are never rewritten. */
+.reading-wrap { position: relative; }
+.reading { position: relative; z-index: 1; }
+.listen-word { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.listen-word-box {
+	position: absolute;
+	background: rgba(232, 236, 230, 0.16);
+	border-radius: 3px;
+	transition:
+		left 0.14s var(--ease),
+		top 0.14s var(--ease),
+		width 0.14s var(--ease),
+		height 0.14s var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+	.listen-word-box { transition: none; }
+}
+
+.listen-dock {
+	position: fixed;
+	left: 50%;
+	transform: translateX(-50%);
+	bottom: calc(28px + env(safe-area-inset-bottom));
+	z-index: 30;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: max-content;
+	max-width: min(560px, calc(100vw - 24px));
+	padding: 8px 10px 8px 12px;
+	border-radius: var(--pill);
+	box-shadow: var(--lift);
+}
+.listen-dock .btn { flex: none; }
+.listen-status {
+	font-size: var(--t-s);
+	color: var(--mute);
+	line-height: 1.4;
+	min-width: 0;
+}
+.listen-time {
+	font-size: var(--t-s);
+	color: var(--mute);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+@media (max-width: 400px) {
+	.listen-dock {
+		border-radius: var(--r-l);
+		flex-wrap: wrap;
+		justify-content: center;
+	}
+}

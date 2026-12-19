@@ -324,8 +324,44 @@ export type ReaderResponse = {
 	hash: string;
 	blocks: number;
 	highlightable: boolean;
+	/** True when Glimmer is set up, so the reader offers Listen. */
+	listen: boolean;
 	highlights: Highlight[];
 };
+
+/** One playable audio file of an article's narration. */
+export type ListenPart = {
+	audio: string;
+	duration_ms: number;
+};
+
+/**
+ * A word on the narration's clock: [start, end, startMs, endMs]. Offsets are
+ * code point indices into the reader's own text, so they line up with the DOM
+ * source map without any byte conversion in the browser.
+ */
+export type ListenWord = [number, number, number, number];
+
+export type ListenReady = {
+	state: 'ready';
+	duration_ms: number;
+	parts: ListenPart[];
+	words: ListenWord[];
+};
+
+export type ListenWaiting = {
+	state: 'waiting';
+	job?: string;
+	done: number;
+	total: number;
+};
+
+export type ListenFailed = {
+	state: 'failed';
+	message: string;
+};
+
+export type ListenResponse = ListenReady | ListenWaiting | ListenFailed;
 
 /**
  * A save the Worker has accepted and the potato has not pulled yet. The card is
@@ -571,6 +607,14 @@ export const api = {
 			request<{ items: Item[] }>(`/api/items/${encodeURIComponent(id)}/related`),
 		/** The reader: sanitised HTML, normalised text, and highlights placed in it. */
 		reader: (id: string) => request<ReaderResponse>(`/api/items/${encodeURIComponent(id)}/reader`),
+		/** Starts (or finds) narration for the article and returns the timeline or the job to poll. */
+		listenStart: (id: string) =>
+			request<ListenResponse>(`/api/items/${encodeURIComponent(id)}/listen`, { method: 'POST' }),
+		/** Polls a narration job; done answers with the ready timeline. */
+		listenPoll: (id: string, job: string) =>
+			request<ListenResponse>(
+				`/api/items/${encodeURIComponent(id)}/listen/${encodeURIComponent(job)}`
+			),
 		/** A video's caption track for the transcript panel; text only when state is ok. */
 		transcript: (id: string) =>
 			request<TranscriptResponse>(`/api/items/${encodeURIComponent(id)}/transcript`)
