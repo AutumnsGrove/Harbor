@@ -170,6 +170,22 @@ func TestPlainHandlesAdversarialOverlapLinearly(t *testing.T) {
 	}
 }
 
+// TimedPlain prefixes each paragraph with its first cue's start time; the words
+// and rolling dedupe are the same as Plain.
+func TestTimedPlainStampsEachParagraph(t *testing.T) {
+	cues := []Cue{
+		{Start: 0, End: 2 * time.Second, Text: "first words"},
+		{Start: 2 * time.Second, End: 3 * time.Second, Text: "more of it"},
+		{Start: 75 * time.Second, End: 76 * time.Second, Text: "after the pause"},
+		{Start: 3*time.Hour + 4*time.Minute + 5*time.Second, End: 3*time.Hour + 4*time.Minute + 6*time.Second, Text: "much later"},
+	}
+	got := TimedPlain(cues)
+	want := "[0:00] first words more of it\n\n[1:15] after the pause\n\n[3:04:05] much later"
+	if got != want {
+		t.Errorf("TimedPlain = %q, want %q", got, want)
+	}
+}
+
 func TestPlainSkipsEmptyAndNormalisesSpacing(t *testing.T) {
 	got := Plain([]Cue{{Start: 0, Text: "  hello   <b>world</b>  "}, {Start: time.Second, Text: "   "}, {Start: 2 * time.Second, Text: "&amp; goodbye"}})
 	if got != "hello world & goodbye" {

@@ -17,6 +17,7 @@
 	import KindPanel from '../../../lib/components/KindPanel.svelte';
 	import PictureControls from '../../../lib/components/PictureControls.svelte';
 	import SummaryBlock from '../../../lib/components/SummaryBlock.svelte';
+	import TranscriptPanel from '../../../lib/components/TranscriptPanel.svelte';
 
 	const id = $derived(page.params.id ?? '');
 
@@ -607,6 +608,13 @@
 		<SummaryBlock summary={entry.summary} />
 
 		<KindPanel kind={entry.kind} details={entry.details} />
+
+		<TranscriptPanel
+			id={entry.id}
+			url={entry.url}
+			transcriptState={entry.transcriptState}
+			lang={entry.transcriptLang}
+		/>
 
 		<!-- For a note the text is the item, so it is the page: large, in place. -->
 		<div class="field note-field" class:bignote={solo}>

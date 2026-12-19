@@ -146,8 +146,8 @@ func TestFetchYouTubeGetsTheManualEnglishTrack(t *testing.T) {
 	if got.State != OK || got.Lang != "en" {
 		t.Fatalf("result = %+v, want ok/en", got)
 	}
-	if got.Text != "Hello there, general Kenobi." {
-		t.Errorf("text = %q", got.Text)
+	if got.Text != "[0:00] Hello there, general Kenobi." {
+		t.Errorf("text = %q, want paragraphs stamped with their start time", got.Text)
 	}
 	if f.infoCalls != 1 || f.subCalls != 1 {
 		t.Fatalf("calls info=%d sub=%d, want 1/1", f.infoCalls, f.subCalls)
