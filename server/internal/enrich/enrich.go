@@ -381,6 +381,17 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		}
 	}
 
+	// The transcript path never reaches tryVideoMetadata, so a new video save
+	// asks the oEmbed endpoint itself for the channel, still and watch URL.
+	var videoMeta *youtube.Metadata
+	if transcriptText != "" && e.Videos != nil {
+		if meta, err := e.Videos.Metadata(ctx, *item.URL); err != nil {
+			e.Log.Warn("video metadata unavailable on the transcript path", "item", item.ID, "error", err)
+		} else {
+			videoMeta = &meta
+		}
+	}
+
 	var extracted *extract.Result
 	if hasURL(item) && transcriptText == "" {
 		page, err := e.Fetcher.Fetch(ctx, *item.URL)
@@ -566,10 +577,21 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		enrichment.OGJSON = marshalOrEmpty(og)
 	}
 	if extracted == nil {
-		// The transcript path reads no page, so there is no new details_json
-		// to write: keep what the row already carries (a video's channel and
-		// still from the oEmbed pass).
+		// The transcript path reads no page: there is no new page text or
+		// details_json to write, so keep what the row already carries (page
+		// body for a re-read, a video's channel and still from the oEmbed pass)
+		// rather than wiping it. Metadata fetched just above folds in.
+		enrichment.ContentText = item.ContentText
+		enrichment.ContentMD = item.ContentMD
 		enrichment.DetailsJSON = item.DetailsJSON
+		if videoMeta != nil {
+			enrichment.DetailsJSON = store.MergeVideoDetails(item.DetailsJSON, store.VideoMetadata{
+				Title:     videoMeta.Title,
+				Channel:   videoMeta.Author,
+				Thumbnail: videoMeta.Thumbnail,
+				PageURL:   *item.URL,
+			})
+		}
 	}
 	if !hasURL(item) {
 		enrichment.ContentText = item.Note
@@ -639,6 +661,17 @@ func (e *Enricher) applyTranscript(ctx context.Context, item model.Item, videoID
 
 	result := e.Transcripts.FetchYouTube(ctx, videoID)
 	if result.State != transcripts.OK && storedOK {
+		// A definitive "still no captions" answer advances the clock so the row
+		// is not refetched on every pass for the next 30 days; a transient
+		// error stays due on the next pass. The stored text and its ok state
+		// are kept either way.
+		if result.State == transcripts.Unavailable || result.State == transcripts.TooLarge {
+			if _, err := e.Store.SetTranscript(ctx, item.ID, store.Transcript{
+				Text: item.TranscriptText, State: store.TranscriptOK, Lang: item.TranscriptLang, FetchedAt: e.Now(),
+			}); err != nil {
+				e.Log.Warn("advancing the transcript clock failed", "item", item.ID, "error", err)
+			}
+		}
 		e.Log.Warn("transcript refetch did not return text; keeping the stored one",
 			"item", item.ID, "state", result.State, "reason", result.Reason)
 		return item.TranscriptText

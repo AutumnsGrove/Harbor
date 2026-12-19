@@ -109,6 +109,69 @@ func TestProcessReadsTheTranscriptAndSkipsTheWalledPage(t *testing.T) {
 	}
 }
 
+// A new YouTube save (not an oEmbed row) whose transcript is ok never reaches
+// tryVideoMetadata, so the pass asks oEmbed itself for the channel, still and
+// canonical URL, and keeps them in details_json.
+func TestProcessKeepsVideoDetailsOnANewSaveWithATranscript(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	item := createItem(t, s, store.ItemInput{ID: "v", URL: ptr(videoURL), Title: "A new video"})
+
+	f, d, w, em := happyFakes()
+	en := newTestEnricher(t, s, f, d, w, em)
+	d.result = Classification{Kind: model.KindVideo}
+	videos := &fakeVideos{meta: youtube.Metadata{
+		VideoID: "HDKUEXBF3B4", Title: "A new video", Author: "Rails",
+		Thumbnail: "https://i.ytimg.com/vi/HDKUEXBF3B4/hqdefault.jpg",
+	}}
+	en.Videos = videos
+	en.Transcripts = &fakeTranscripts{result: transcripts.Result{State: transcripts.OK, Lang: "en", Text: "words spoken in the video"}}
+
+	if err := en.Process(ctx, item); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	if videos.calls != 1 {
+		t.Errorf("oEmbed metadata calls = %d, want 1 on the transcript path", videos.calls)
+	}
+	got, _ := s.GetItem(ctx, item.ID)
+	for _, want := range []string{"VideoObject", "Rails", "i.ytimg.com", videoURL} {
+		if !strings.Contains(got.DetailsJSON, want) {
+			t.Errorf("details_json = %q, want %q kept", got.DetailsJSON, want)
+		}
+	}
+	if got.State != model.StateReady || got.Summary == "" {
+		t.Errorf("row = state %q summary %q", got.State, got.Summary)
+	}
+}
+
+// Re-enriching a row that already had page body with an ok transcript must not
+// wipe content_text/content_md (highlights are anchored to it).
+func TestProcessKeepsAnExistingPageBodyOnTheTranscriptPath(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	item := createItem(t, s, store.ItemInput{
+		ID: "v", URL: ptr(videoURL), Title: "A video",
+		ContentText: "the page body that was read before",
+		ContentMD:   "## the page body\n\nthat was read before",
+	})
+
+	f, d, w, em := happyFakes()
+	en := newTestEnricher(t, s, f, d, w, em)
+	d.result = Classification{Kind: model.KindVideo}
+	en.Transcripts = &fakeTranscripts{result: transcripts.Result{State: transcripts.OK, Lang: "en", Text: "words spoken in the video"}}
+
+	if err := en.Process(ctx, item); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	got, _ := s.GetItem(ctx, item.ID)
+	if got.ContentText != item.ContentText || got.ContentMD != item.ContentMD {
+		t.Errorf("page body wiped: content_text=%q content_md=%q", got.ContentText, got.ContentMD)
+	}
+	if got.TranscriptText == "" {
+		t.Error("transcript was not stored")
+	}
+}
+
 func TestProcessRecordsANoCaptionTranscriptAndFilesFromMetadata(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
@@ -213,6 +276,34 @@ func TestProcessReusesAStoredTranscriptAndRefetchesOnlyWhenStale(t *testing.T) {
 	got, _ := s.GetItem(ctx, staleItem.ID)
 	if got.TranscriptState != store.TranscriptOK || !strings.Contains(got.TranscriptText, "stored words") {
 		t.Errorf("a failed refetch lost the stored transcript: %q %q", got.TranscriptState, got.TranscriptText)
+	}
+	if !transcriptDue(got, fixedNow) {
+		t.Errorf("a failed (error) refetch should stay due on the next pass")
+	}
+
+	// A definitive "still no captions" answer keeps the text and the ok state
+	// but advances the clock, so the next pass reuses it for 30 days.
+	thirdURL := "https://www.youtube.com/watch?v=j0ZZfIz9R1I"
+	thirdItem := createItem(t, s, store.ItemInput{ID: "v3", URL: ptr(thirdURL), Title: "A video"})
+	if _, err := s.SetTranscript(ctx, thirdItem.ID, store.Transcript{
+		Text: "the stored words from a previous pass", State: store.TranscriptOK, Lang: "en", FetchedAt: staleAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	third, _ := s.GetItem(ctx, thirdItem.ID)
+	tr.result = transcripts.Result{State: transcripts.Unavailable, Reason: "captions disabled"}
+	if err := en.Process(ctx, third); err != nil {
+		t.Fatalf("Process(third): %v", err)
+	}
+	got3, _ := s.GetItem(ctx, thirdItem.ID)
+	if got3.TranscriptState != store.TranscriptOK || !strings.Contains(got3.TranscriptText, "stored words") {
+		t.Errorf("unavailable refetch lost the stored transcript: %q %q", got3.TranscriptState, got3.TranscriptText)
+	}
+	if got3.TranscriptFetchedAt == nil || !got3.TranscriptFetchedAt.Equal(fixedNow) {
+		t.Errorf("transcript_fetched_at = %v, want advanced to %v", got3.TranscriptFetchedAt, fixedNow)
+	}
+	if transcriptDue(got3, fixedNow) {
+		t.Error("an unavailable refetch left the row due again on the very next pass")
 	}
 }
 
