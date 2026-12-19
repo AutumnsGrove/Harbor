@@ -26,6 +26,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/fetch"
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
+	"github.com/AutumnsGrove/Harbor/server/internal/transcripts"
 	"github.com/AutumnsGrove/Harbor/server/internal/youtube"
 )
 
@@ -65,6 +66,11 @@ const (
 	// back later. A 429 is a promise, not a fault, so parking it inside the hour
 	// would throw away a save a slower retry would file (design §6).
 	RateLimitedAttempts = 5
+
+	// TranscriptFreshFor is how long a stored transcript outcome is reused
+	// before a re-enrichment looks again (phase 7, plans/07): a month for ok,
+	// unavailable and too_large; error is retried on the next pass.
+	TranscriptFreshFor = 30 * 24 * time.Hour
 
 	// Input caps. The embedding text is title + summary + the first 2,000
 	// characters of the body: enough to place the item next to its neighbours
@@ -239,6 +245,12 @@ type VideoSource interface {
 	Metadata(ctx context.Context, url string) (youtube.Metadata, error)
 }
 
+// TranscriptSource fetches a video's captions (phase 7). Nil disables the
+// transcript step, which is what most phase-3 tests and the CLI-less paths want.
+type TranscriptSource interface {
+	FetchYouTube(ctx context.Context, videoID string) transcripts.Result
+}
+
 // Embedder is Nova's embed surface.
 type Embedder interface {
 	Embed(ctx context.Context, text string) ([]float32, error)
@@ -251,6 +263,7 @@ type Store interface {
 	ApplyEnrichment(ctx context.Context, id string, e store.Enrichment) (model.Item, store.ReanchorCounts, error)
 	ApplyVideoMetadata(ctx context.Context, id string, m store.VideoMetadata) (model.Item, error)
 	ApplyUnreadable(ctx context.Context, id string, u store.Unreadable) (model.Item, error)
+	SetTranscript(ctx context.Context, id string, t store.Transcript) (model.Item, error)
 	RecordEnrichmentFailure(ctx context.Context, id, message string, next *time.Time) (model.Item, error)
 	TagVocabulary(ctx context.Context, limit int) ([]string, error)
 }
@@ -277,6 +290,9 @@ type Enricher struct {
 
 	// Feeler asks the eight-feel cover question (phase 15). Nil disables it.
 	Feeler Feeler
+
+	// Transcripts fetches a YouTube video's captions (phase 7). Nil disables it.
+	Transcripts TranscriptSource
 }
 
 // New wires the real dependencies with the current versions.
@@ -354,8 +370,19 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	// the only place that knows which item a call belongs to (issue #52).
 	ctx = WithUsageItem(ctx, item.ID)
 
+	// A YouTube video's captions come first (phase 7): when they arrive the
+	// page fetch is skipped (the watch page is walled anyway, spike S8), and the
+	// transcript is the text the model and the embedding read. Every outcome is
+	// stored on the row; a transcript never fails the pass.
+	transcriptText := ""
+	if e.Transcripts != nil && hasURL(item) {
+		if videoID, ok := youtube.VideoID(*item.URL); ok {
+			transcriptText = e.applyTranscript(ctx, item, videoID)
+		}
+	}
+
 	var extracted *extract.Result
-	if hasURL(item) {
+	if hasURL(item) && transcriptText == "" {
 		page, err := e.Fetcher.Fetch(ctx, *item.URL)
 		if err != nil {
 			// A body over its cap is deterministic: no retry makes a 52 MB file
@@ -464,7 +491,7 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 
 	kind := item.Kind
 	if hasURL(item) && item.KindSource != model.KindSourceManual {
-		classification, err := e.Decider.Decide(ctx, e.classifyInput(item, extracted))
+		classification, err := e.Decider.Decide(ctx, e.classifyInput(item, extracted, transcriptText))
 		if err != nil {
 			return err
 		}
@@ -489,7 +516,7 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		vocabulary = nil
 	}
 
-	content, err := e.Writer.Write(ctx, e.contentInput(item, extracted, kind, vocabulary))
+	content, err := e.Writer.Write(ctx, e.contentInput(item, extracted, kind, vocabulary, transcriptText))
 	if err != nil {
 		return err
 	}
@@ -499,6 +526,9 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	}
 
 	text := extractedText(item, extracted)
+	if transcriptText != "" {
+		text = transcriptText
+	}
 	embedInput := embeddingText(firstNonEmpty(cleaned.Title, item.Title), cleaned.Summary, text)
 	vec, err := e.Embedder.Embed(ctx, embedInput)
 	if err != nil {
@@ -535,6 +565,12 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		}
 		enrichment.OGJSON = marshalOrEmpty(og)
 	}
+	if extracted == nil {
+		// The transcript path reads no page, so there is no new details_json
+		// to write: keep what the row already carries (a video's channel and
+		// still from the oEmbed pass).
+		enrichment.DetailsJSON = item.DetailsJSON
+	}
 	if !hasURL(item) {
 		enrichment.ContentText = item.Note
 	}
@@ -543,7 +579,7 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	// a failure is a warning, because the seeded fallback draws, and a colour
 	// must never cost a save its enrichment.
 	if e.Feeler != nil && hasURL(item) && drawsFeel(kind, extracted, item.OGJSON) {
-		if feel, err := e.Feeler.Feel(ctx, e.classifyInput(item, extracted)); err != nil {
+		if feel, err := e.Feeler.Feel(ctx, e.classifyInput(item, extracted, transcriptText)); err != nil {
 			e.Log.Warn("feel question failed; the seeded cover draws", "item", item.ID, "error", err)
 		} else if feel.Valid() {
 			enrichment.CoverFeel = feel
@@ -585,6 +621,61 @@ func drawsFeel(kind model.Kind, extracted *extract.Result, storedOG string) bool
 		}
 	}
 	return true
+}
+
+// applyTranscript fetches the video's captions when the stored outcome is due
+// (never looked, error, or older than TranscriptFreshFor) and returns the text
+// the pass should read. A stored ok transcript is reused without a fetch; if a
+// later refetch does not come back ok, the stored transcript stays on the row
+// (a throttle must not cost the text already there).
+func (e *Enricher) applyTranscript(ctx context.Context, item model.Item, videoID string) string {
+	storedOK := item.TranscriptState == store.TranscriptOK && item.TranscriptText != ""
+	if !transcriptDue(item, e.Now()) {
+		if storedOK {
+			return item.TranscriptText
+		}
+		return ""
+	}
+
+	result := e.Transcripts.FetchYouTube(ctx, videoID)
+	if result.State != transcripts.OK && storedOK {
+		e.Log.Warn("transcript refetch did not return text; keeping the stored one",
+			"item", item.ID, "state", result.State, "reason", result.Reason)
+		return item.TranscriptText
+	}
+	if result.State != transcripts.OK {
+		e.Log.Info("transcript not stored", "item", item.ID, "state", result.State, "reason", result.Reason)
+	}
+	if _, err := e.Store.SetTranscript(ctx, item.ID, store.Transcript{
+		Text:      result.Text,
+		State:     string(result.State),
+		Lang:      result.Lang,
+		FetchedAt: e.Now(),
+	}); err != nil {
+		// The state write is bookkeeping; the save must not fail over it.
+		e.Log.Warn("storing the transcript outcome failed", "item", item.ID, "error", err)
+	}
+	if result.State == transcripts.OK {
+		return result.Text
+	}
+	return ""
+}
+
+// transcriptDue reports whether a pass should look for a transcript again:
+// never looked and error outcomes always; ok, unavailable and too_large after
+// TranscriptFreshFor (auto-captions appear later, and a caption track can be
+// fixed, but not hourly).
+func transcriptDue(item model.Item, now time.Time) bool {
+	switch item.TranscriptState {
+	case "":
+		return true
+	case store.TranscriptError:
+		return true
+	case store.TranscriptOK, store.TranscriptUnavailable, store.TranscriptTooLarge:
+		return item.TranscriptFetchedAt == nil || now.Sub(*item.TranscriptFetchedAt) >= TranscriptFreshFor
+	default:
+		return true
+	}
 }
 
 // tryVideoMetadata files a video the page would not give up: its public
@@ -785,22 +876,23 @@ func (e *Enricher) fail(ctx context.Context, item model.Item, cause error) error
 	return cause
 }
 
-func (e *Enricher) classifyInput(item model.Item, extracted *extract.Result) ClassifyInput {
-	page := pageText(item, extracted)
+func (e *Enricher) classifyInput(item model.Item, extracted *extract.Result, transcript string) ClassifyInput {
+	page := pageText(item, extracted, transcript)
 	input := ClassifyFor(page)
 	input.IsNote = !hasURL(item)
 	return input
 }
 
-func (e *Enricher) contentInput(item model.Item, extracted *extract.Result, kind model.Kind, vocabulary []string) ContentInput {
-	input := ContentFor(pageText(item, extracted), kind)
+func (e *Enricher) contentInput(item model.Item, extracted *extract.Result, kind model.Kind, vocabulary []string, transcript string) ContentInput {
+	input := ContentFor(pageText(item, extracted, transcript), kind)
 	input.IsNote = !hasURL(item)
 	input.Vocabulary = vocabulary
 	return input
 }
 
-// pageText is the extracted page, or the note's text when there is no page.
-func pageText(item model.Item, extracted *extract.Result) PageText {
+// pageText is the extracted page, the note's text when there is no page, or the
+// transcript when a video's captions were the thing it was read from.
+func pageText(item model.Item, extracted *extract.Result, transcript string) PageText {
 	page := PageText{Title: item.Title}
 	if hasURL(item) {
 		page.URL = *item.URL
@@ -810,9 +902,14 @@ func pageText(item model.Item, extracted *extract.Result) PageText {
 		page.SiteName = extracted.SiteName
 		page.Excerpt = extracted.Excerpt
 		page.Text = extracted.Text
+	}
+	if transcript != "" {
+		page.Text = transcript
 		return page
 	}
-	page.Text = item.Note
+	if extracted == nil {
+		page.Text = item.Note
+	}
 	return page
 }
 
