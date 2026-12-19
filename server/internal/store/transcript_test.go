@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/AutumnsGrove/Harbor/server/internal/model"
 )
 
 // A transcript outcome lives on the row: its text is searchable through FTS5,
@@ -68,5 +70,67 @@ func TestSetTranscriptRejectsNonsense(t *testing.T) {
 	}
 	if after.TranscriptState != "" || after.TranscriptText != "" {
 		t.Errorf("a rejected write changed the row: %q %q", after.TranscriptState, after.TranscriptText)
+	}
+}
+
+// The oEmbed rows phase 3 filed without a model pass are the backlog phase 7's
+// transcript step re-reads: ready, prompt_version='oembed.v1', oldest first.
+// A row the model already read, a parked one and a deleted one are not queued.
+func TestQueueVideoTranscriptsRequeuesOnlyFinishedOEmbedVideos(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+	older := mustCreate(t, s, ItemInput{ID: "older", URL: ptr("https://youtu.be/HDKUEXBF3B4"), SavedAt: base.Add(-time.Hour)})
+	newer := mustCreate(t, s, ItemInput{ID: "newer", URL: ptr("https://youtu.be/94TqE7ynYWs"), SavedAt: base})
+	read := mustCreate(t, s, ItemInput{ID: "read", URL: ptr("https://youtu.be/j0ZZfIz9R1I"), SavedAt: base})
+	parked := mustCreate(t, s, ItemInput{ID: "parked", URL: ptr("https://youtu.be/wSwBy9v3eOg"), SavedAt: base})
+	deleted := mustCreate(t, s, ItemInput{ID: "deleted", URL: ptr("https://youtu.be/49U3f7eV1AI"), SavedAt: base})
+
+	oembed := func(id string) {
+		t.Helper()
+		if _, err := s.ApplyVideoMetadata(ctx, id, VideoMetadata{Title: "A video", PromptVersion: "oembed.v1"}); err != nil {
+			t.Fatalf("ApplyVideoMetadata(%s): %v", id, err)
+		}
+	}
+	for _, id := range []string{older.ID, newer.ID, deleted.ID} {
+		oembed(id)
+	}
+	if _, _, err := s.ApplyEnrichment(ctx, read.ID, Enrichment{Summary: "done", Kind: "video", PromptVersion: "tag.v1"}); err != nil {
+		t.Fatalf("ApplyEnrichment: %v", err)
+	}
+	if _, err := s.RecordEnrichmentFailure(ctx, parked.ID, "boom", nil); err != nil {
+		t.Fatalf("RecordEnrichmentFailure: %v", err)
+	}
+	if err := s.SoftDeleteItem(ctx, deleted.ID); err != nil {
+		t.Fatalf("SoftDeleteItem: %v", err)
+	}
+
+	if n, err := s.VideoTranscriptsCount(ctx); err != nil || n != 2 {
+		t.Fatalf("VideoTranscriptsCount = %d, %v; want 2", n, err)
+	}
+	queued, remaining, err := s.QueueVideoTranscripts(ctx, -1, 1)
+	if err != nil {
+		t.Fatalf("QueueVideoTranscripts: %v", err)
+	}
+	if queued != 1 || remaining != 1 {
+		t.Fatalf("queued %d, remaining %d; want 1 and 1 (oldest first)", queued, remaining)
+	}
+	got, _ := s.GetItem(ctx, older.ID)
+	if got.State != model.StateQueued {
+		t.Errorf("older state = %q, want queued", got.State)
+	}
+	untouched, _ := s.GetItem(ctx, newer.ID)
+	if untouched.State != model.StateReady {
+		t.Errorf("newer state = %q, want still ready (limited to the oldest)", untouched.State)
+	}
+	readAfter, _ := s.GetItem(ctx, read.ID)
+	if readAfter.State != model.StateReady || readAfter.PromptVersion != "tag.v1" {
+		t.Errorf("a model-read row was re-queued: state %q prompt %q", readAfter.State, readAfter.PromptVersion)
+	}
+
+	queued2, remaining2, err := s.QueueVideoTranscripts(ctx, -1, 0)
+	if err != nil || queued2 != 1 || remaining2 != 0 {
+		t.Errorf("second batch = %d queued, %d remaining, %v; want 1 and 0", queued2, remaining2, err)
 	}
 }

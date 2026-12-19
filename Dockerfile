@@ -40,8 +40,39 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 		-ldflags "-s -w -X github.com/AutumnsGrove/Harbor/server/internal/build.version=${VERSION}" \
 		-o /out/harbor ./server/cmd/harbor
 
+# ── transcript tools ────────────────────────────────────────────────────────
+# Phase 7's caption source (spike S8): yt-dlp with the web_embedded client, and
+# quickjs-ng as the JS runtime that solves YouTube's n challenge. Both are
+# pinned downloads checked against a sha256, so a yt-dlp fix for YouTube's
+# anti-bot changes rides a normal image update. yt-dlp's standalone binary
+# bundles Python and is glibc-linked; quickjs is static. The runtime stage is
+# distroless/cc for that libc. Neither is built from source here.
+FROM --platform=$BUILDPLATFORM alpine:3.20 AS transcript-tools
+ARG TARGETARCH
+RUN apk add --no-cache ca-certificates wget && mkdir -p /out
+RUN set -eu; \
+	case "${TARGETARCH}" in \
+		amd64) ytdlp=yt-dlp_linux;        ytdlp_sum=57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a; \
+		       qjs=qjs-linux-x86_64;       qjs_sum=85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d ;; \
+		arm64) ytdlp=yt-dlp_linux_aarch64; ytdlp_sum=13bfe554bc33a4c476a57f95484ddc3003a67d57381002ce2193005b84cbb81a; \
+		       qjs=qjs-linux-aarch64;      qjs_sum=2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c ;; \
+		*) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+	esac; \
+	wget -q -O /out/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/${ytdlp}"; \
+	echo "${ytdlp_sum}  /out/yt-dlp" | sha256sum -c -; \
+	wget -q -O /out/qjs "https://github.com/quickjs-ng/quickjs/releases/download/v0.18.0/${qjs}"; \
+	echo "${qjs_sum}  /out/qjs" | sha256sum -c -; \
+	chmod 755 /out/yt-dlp /out/qjs
+
+# ── runtime libraries ───────────────────────────────────────────────────────
+# distroless/cc carries glibc but not zlib, and yt-dlp's standalone binary links
+# against libz.so.1; take Debian's own copy of that one library.
+FROM debian:12-slim AS runtime-libs
+RUN dir=$(dirname "$(ls /usr/lib/*-linux-gnu/libz.so.1 | head -1)") && \
+	mkdir -p "/out$dir" && cp -L "$dir/libz.so.1" "/out$dir/libz.so.1"
+
 # ── runtime ─────────────────────────────────────────────────────────────────
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/cc-debian12:nonroot
 
 LABEL org.opencontainers.image.source="https://github.com/AutumnsGrove/Harbor" \
       org.opencontainers.image.title="Harbor" \
@@ -55,9 +86,13 @@ ENV HARBOR_DEPLOYMENT=docker \
     HARBOR_DATA_DIR=/data \
     HARBOR_UPDATE_DIR=/update-signal \
     HARBOR_PORT=8080 \
-    TMPDIR=/tmp
+    TMPDIR=/tmp \
+    PATH=/app:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+COPY --from=runtime-libs /out/usr/lib/ /usr/lib/
 COPY --from=server /out/harbor /app/harbor
+COPY --from=transcript-tools /out/yt-dlp /app/yt-dlp
+COPY --from=transcript-tools /out/qjs /app/qjs
 
 EXPOSE 8080
 

@@ -374,3 +374,30 @@ func TestLoadSimilarityThreshold(t *testing.T) {
 		}
 	}
 }
+
+// HARBOR_TRANSCRIPT_LANG is one comma list in preference order; a bad code is
+// refused at boot. Unset leaves the config nil so the fetcher's default (en)
+// applies.
+func TestLoadTranscriptLang(t *testing.T) {
+	cfg, err := Load(env(dockerEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.TranscriptLang != nil {
+		t.Errorf("TranscriptLang = %v, want nil when the env is unset", cfg.TranscriptLang)
+	}
+
+	cfg, err = Load(env(merged(dockerEnv(), map[string]string{EnvTranscriptLang: " EN , en-US,de "})))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := []string{"en", "en-us", "de"}
+	if !reflect.DeepEqual(cfg.TranscriptLang, want) {
+		t.Errorf("TranscriptLang = %v, want %v", cfg.TranscriptLang, want)
+	}
+	for _, bad := range []string{"en;rm", "en,", "english language", ","} {
+		if _, err := Load(env(merged(dockerEnv(), map[string]string{EnvTranscriptLang: bad}))); err == nil {
+			t.Errorf("%s=%q was accepted", EnvTranscriptLang, bad)
+		}
+	}
+}

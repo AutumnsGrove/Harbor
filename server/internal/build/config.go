@@ -40,6 +40,7 @@ const (
 	EnvOpenRouterAPIKey = "OPENROUTER_API_KEY"
 	EnvAIBudgetUSD      = "HARBOR_AI_BUDGET_USD"
 	EnvSimilarity       = "HARBOR_SIMILARITY_THRESHOLD"
+	EnvTranscriptLang   = "HARBOR_TRANSCRIPT_LANG"
 )
 
 // Dev defaults. They are the only defaults: docker mode insists on being told
@@ -96,6 +97,11 @@ type Config struct {
 	// SimilarityThreshold is the cosine a similar_to_item candidate must reach.
 	// Config and not UI, so a Space keeps its meaning over time.
 	SimilarityThreshold float64
+
+	// TranscriptLang is the preferred caption languages for phase 7, in order
+	// (HARBOR_TRANSCRIPT_LANG, comma list). Nil means the fetcher's own default
+	// (en) — kept nil so the rest of the config compares unchanged.
+	TranscriptLang []string
 }
 
 // Load builds a Config from getenv: os.Getenv in main, a map lookup in tests.
@@ -176,6 +182,16 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	var transcriptLang []string
+	if raw := strings.TrimSpace(getenv(EnvTranscriptLang)); raw != "" {
+		langs, err := parseLangList(raw)
+		if err != nil {
+			reject("%s: %v", EnvTranscriptLang, err)
+		} else {
+			transcriptLang = langs
+		}
+	}
+
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)
 	}
@@ -195,7 +211,31 @@ func Load(getenv func(string) string) (Config, error) {
 		OpenRouterAPIKey:    strings.TrimSpace(getenv(EnvOpenRouterAPIKey)),
 		AIBudgetUSD:         budget,
 		SimilarityThreshold: similarity,
+		TranscriptLang:      transcriptLang,
 	}, nil
+}
+
+// parseLangList reads HARBOR_TRANSCRIPT_LANG: comma-separated language codes
+// in preference order (en, en-US, de). A code is letters, digits and hyphens;
+// anything else is refused at boot rather than passing as a track name.
+func parseLangList(raw string) ([]string, error) {
+	var langs []string
+	for _, part := range strings.Split(raw, ",") {
+		code := strings.ToLower(strings.TrimSpace(part))
+		if code == "" {
+			return nil, fmt.Errorf("empty language code in %q", raw)
+		}
+		for _, r := range code {
+			if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-' {
+				return nil, fmt.Errorf("%q is not a language code", code)
+			}
+		}
+		langs = append(langs, code)
+	}
+	if len(langs) == 0 {
+		return nil, fmt.Errorf("no language codes in %q", raw)
+	}
+	return langs, nil
 }
 
 // HealthURL is the loopback address `harbor healthcheck` probes. It reads
