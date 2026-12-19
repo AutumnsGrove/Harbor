@@ -393,6 +393,48 @@ func (s *Store) UnenrichedCount(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// VideoTranscriptsCount is how many finished videos were filed from public
+// metadata without a model pass (prompt_version='oembed.v1') and are waiting to
+// be re-read with a transcript (phase 7, plans/07).
+func (s *Store) VideoTranscriptsCount(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM items
+		WHERE state = 'ready' AND prompt_version = 'oembed.v1' AND deleted_at IS NULL`).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("counting videos waiting for a transcript: %w", err)
+	}
+	return n, nil
+}
+
+// QueueVideoTranscripts re-queues finished oEmbed videos so the pipeline reads
+// their transcript and gives them a real pass, oldest saved first. It never
+// touches a row the model already read.
+func (s *Store) QueueVideoTranscripts(ctx context.Context, priority, limit int) (queued, remaining int, err error) {
+	if limit <= 0 {
+		limit = -1
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE items SET
+		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = ''
+		WHERE seq IN (
+			SELECT seq FROM items
+			WHERE state = 'ready' AND prompt_version = 'oembed.v1' AND deleted_at IS NULL
+			ORDER BY saved_at ASC, seq ASC
+			LIMIT ?
+		)`, priority, limit)
+	if err != nil {
+		return 0, 0, fmt.Errorf("queueing videos for a transcript: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return 0, 0, fmt.Errorf("queueing videos for a transcript: %w", err)
+	}
+	remaining, err = s.VideoTranscriptsCount(ctx)
+	if err != nil {
+		return int(affected), 0, err
+	}
+	return int(affected), remaining, nil
+}
+
 // VideoMetadata is the pass that files a video whose page could not be read.
 //
 // It exists because "the page is walled" is not the same as "there is nothing to

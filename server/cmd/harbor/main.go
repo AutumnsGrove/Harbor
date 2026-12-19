@@ -29,6 +29,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/search"
 	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
+	"github.com/AutumnsGrove/Harbor/server/internal/transcripts"
 	"github.com/AutumnsGrove/Harbor/server/internal/workerclient"
 	"github.com/AutumnsGrove/Harbor/server/internal/youtube"
 	"github.com/AutumnsGrove/Harbor/web"
@@ -155,6 +156,14 @@ func enrichmentProcessor(cfg build.Config, library *store.Store, log *slog.Logge
 	// filed with a title, a channel and a still. No key: the endpoint is public.
 	pipeline.Videos = youtube.New(youtube.Config{
 		UserAgent: "Harbor/" + build.Version() + " (+https://github.com/AutumnsGrove/Harbor)",
+	})
+	// Captions come from the bundled yt-dlp + quickjs-ng on PATH (spike S8,
+	// design §6). A missing binary is an error outcome on the row, never a
+	// failed save, and the fetcher serialises its calls because YouTube
+	// rate-limits per IP.
+	pipeline.Transcripts = transcripts.New(transcripts.Config{
+		Langs: cfg.TranscriptLang,
+		Log:   log,
 	})
 	return pipeline
 }
