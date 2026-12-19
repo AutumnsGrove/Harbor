@@ -18,15 +18,24 @@ import (
 // ready and never fails the pass.
 
 type fakeTranscripts struct {
-	result transcripts.Result
-	calls  int
-	lastID string
+	result        transcripts.Result
+	calls         int
+	lastID        string
+	podcastResult transcripts.Result
+	podcastCalls  int
+	lastPage      string
 }
 
 func (f *fakeTranscripts) FetchYouTube(_ context.Context, videoID string) transcripts.Result {
 	f.calls++
 	f.lastID = videoID
 	return f.result
+}
+
+func (f *fakeTranscripts) FetchPodcast(_ context.Context, pageURL string) transcripts.Result {
+	f.podcastCalls++
+	f.lastPage = pageURL
+	return f.podcastResult
 }
 
 const videoURL = "https://www.youtube.com/watch?v=HDKUEXBF3B4"
@@ -112,6 +121,55 @@ func TestProcessReadsTheTranscriptAndSkipsTheWalledPage(t *testing.T) {
 // A new YouTube save (not an oEmbed row) whose transcript is ok never reaches
 // tryVideoMetadata, so the pass asks oEmbed itself for the channel, still and
 // canonical URL, and keeps them in details_json.
+// A podcast episode classified as podcast asks the feed for a published
+// transcript once the page is read; the transcript becomes the summary and
+// embedding text, and a missing transcript never fails the pass.
+func TestProcessUsesAPodcastsPublishedTranscript(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	const episodeURL = "https://pod.example/episodes/12"
+	item := createItem(t, s, store.ItemInput{ID: "p", URL: ptr(episodeURL), Title: "Episode 12"})
+
+	f, d, w, em := happyFakes()
+	d.result = Classification{Kind: model.KindPodcast}
+	en := newTestEnricher(t, s, f, d, w, em)
+	tr := &fakeTranscripts{
+		podcastResult: transcripts.Result{State: transcripts.OK, Text: "[0:01] Welcome to the metric show."},
+	}
+	en.Transcripts = tr
+
+	if err := en.Process(ctx, item); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	if tr.podcastCalls != 1 || tr.lastPage != episodeURL {
+		t.Errorf("podcast fetches = %d for %q, want 1", tr.podcastCalls, tr.lastPage)
+	}
+	if tr.calls != 0 {
+		t.Errorf("YouTube fetch called %d time(s) for a podcast", tr.calls)
+	}
+	if !strings.Contains(w.last.Text, "metric") || !strings.Contains(em.last, "metric") {
+		t.Errorf("writer/embedding text missing the transcript: %q / %q", w.last.Text, em.last)
+	}
+	got, _ := s.GetItem(ctx, item.ID)
+	if got.TranscriptState != store.TranscriptOK || !strings.Contains(got.TranscriptText, "Welcome") {
+		t.Errorf("transcript = %q %q", got.TranscriptState, got.TranscriptText)
+	}
+	if got.ContentText == "" {
+		t.Error("the page's own text should still be stored for a podcast")
+	}
+
+	// No published transcript: recorded, and the pass still succeeds.
+	second := createItem(t, s, store.ItemInput{ID: "p2", URL: ptr("https://pod.example/episodes/13"), Title: "Episode 13"})
+	tr.podcastResult = transcripts.Result{State: transcripts.Unavailable, Reason: "no transcript in the feed"}
+	if err := en.Process(ctx, second); err != nil {
+		t.Fatalf("Process(p2): %v", err)
+	}
+	got2, _ := s.GetItem(ctx, second.ID)
+	if got2.TranscriptState != store.TranscriptUnavailable || got2.State != model.StateReady {
+		t.Errorf("p2 = transcript %q, state %q", got2.TranscriptState, got2.State)
+	}
+}
+
 func TestProcessKeepsVideoDetailsOnANewSaveWithATranscript(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()

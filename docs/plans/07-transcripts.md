@@ -1,6 +1,6 @@
 # Phase 7 — Transcripts: video and podcasts become readable
 
-**Status:** ◐ in progress — S8 passed 2026-12-18 (yt-dlp + quickjs-ng, 8/10 usable from the potato); the `transcripts` package (yt-dlp runner, throttled fetch, json3/VTT/SRT parsers) has landed, wiring/CLI/image/UI remain · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
+**Status:** ◐ built, not yet demoed — S8 passed 2026-12-18 (yt-dlp + quickjs-ng, 8/10 usable from the potato); the `transcripts` package, store + pipeline wiring, the image tools, `harbor enrich --transcripts`, the item-page transcript panel and podcasts have landed on main. The exit demo on the potato is outstanding · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
 [K4](../open-questions.md) · **Depends on:** phase 3 only (nothing here uses media) · **Gate:**
 [S8](spikes.md#s8--video-transcript-source-from-the-potatos-ip) · **Est:** 1 evening + the spike
 
@@ -141,6 +141,12 @@ Demo:
 - The transcript is the text the model pass reads for a video (classify, summary/tags and the
   embedding) when it is `ok`; the existing caps apply (8,000 chars to the write call, 2,000 to the
   embedding). It never fills `content_text`: it lives in `transcript_text`, which is indexed.
+- Podcast transcripts (2026-12-19, `transcripts.FetchPodcast`): episode page → its alternate feed link
+  → the feed item whose `<link>` or `<enclosure url>` matches the episode → that item's Podcasting 2.0
+  `<podcast:transcript url type>`. VTT/SRT/json3/text are parsed (timed paragraphs for the first
+  three); no audio or enclosure is ever fetched; no transcript in the feed is `unavailable`. The
+  pipeline asks once the page is classified `podcast`, after the page read, and the transcript becomes
+  the summary and embedding text without replacing `content_text`.
 - Re-fetch policy (2026-12-18, `enrich.applyTranscript`): an `ok`, `unavailable` or `too_large`
   outcome is reused for 30 days; `error` is retried on the next pass. A refetch that does not come
   back `ok` never replaces a stored transcript. A video with an ok transcript skips the page fetch.

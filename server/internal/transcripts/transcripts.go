@@ -49,6 +49,11 @@ const (
 	TooLarge State = "too_large"
 )
 
+// ErrTooLarge is what a Config.Get fetch reports for a payload over the cap, so
+// the podcast path records too_large for the 30-day reuse instead of an error
+// that would refetch on every pass.
+var ErrTooLarge = errors.New("transcripts: payload too large")
+
 // Caps. MaxChars trims a very long transcript to what the shape allows and
 // keeps the item ok; MaxPayloadBytes refuses a raw caption payload past the
 // cap as too_large before it is parsed or stored.
@@ -97,6 +102,9 @@ type Config struct {
 	Backoffs []time.Duration
 	// CacheTTL is how long a successful transcript is reused.
 	CacheTTL time.Duration
+	// Get fetches a URL for the podcast path: the episode page, its RSS feed
+	// and the published transcript. Nil disables podcast transcripts.
+	Get func(ctx context.Context, rawURL string) (body []byte, contentType string, err error)
 
 	run   func(ctx context.Context, name string, args []string, stdin []byte) (stdout, stderr string, err error)
 	sleep func(ctx context.Context, d time.Duration) error

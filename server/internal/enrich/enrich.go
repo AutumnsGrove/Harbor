@@ -249,6 +249,7 @@ type VideoSource interface {
 // transcript step, which is what most phase-3 tests and the CLI-less paths want.
 type TranscriptSource interface {
 	FetchYouTube(ctx context.Context, videoID string) transcripts.Result
+	FetchPodcast(ctx context.Context, pageURL string) transcripts.Result
 }
 
 // Embedder is Nova's embed surface.
@@ -377,7 +378,9 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	transcriptText := ""
 	if e.Transcripts != nil && hasURL(item) {
 		if videoID, ok := youtube.VideoID(*item.URL); ok {
-			transcriptText = e.applyTranscript(ctx, item, videoID)
+			transcriptText = e.applyTranscript(ctx, item, func(ctx context.Context) transcripts.Result {
+				return e.Transcripts.FetchYouTube(ctx, videoID)
+			})
 		}
 	}
 
@@ -519,6 +522,16 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		kind = model.KindArticle
 	}
 
+	// A podcast's published transcript lives in its feed (phase 7). Once the
+	// page is known to be a podcast episode, ask the feed for it: an ok
+	// transcript is the text the summary and the embedding read, and every
+	// outcome is stored on the row without ever failing the pass.
+	if kind == model.KindPodcast && e.Transcripts != nil && hasURL(item) && transcriptText == "" {
+		transcriptText = e.applyTranscript(ctx, item, func(ctx context.Context) transcripts.Result {
+			return e.Transcripts.FetchPodcast(ctx, *item.URL)
+		})
+	}
+
 	vocabulary, err := e.Store.TagVocabulary(ctx, 50)
 	if err != nil {
 		// A vocabulary read is a prompt hint, not a save path; enrichment is
@@ -645,12 +658,13 @@ func drawsFeel(kind model.Kind, extracted *extract.Result, storedOG string) bool
 	return true
 }
 
-// applyTranscript fetches the video's captions when the stored outcome is due
+// applyTranscript fetches the captions (or published podcast transcript) when
+// the stored outcome is due
 // (never looked, error, or older than TranscriptFreshFor) and returns the text
 // the pass should read. A stored ok transcript is reused without a fetch; if a
 // later refetch does not come back ok, the stored transcript stays on the row
 // (a throttle must not cost the text already there).
-func (e *Enricher) applyTranscript(ctx context.Context, item model.Item, videoID string) string {
+func (e *Enricher) applyTranscript(ctx context.Context, item model.Item, fetch func(context.Context) transcripts.Result) string {
 	storedOK := item.TranscriptState == store.TranscriptOK && item.TranscriptText != ""
 	if !transcriptDue(item, e.Now()) {
 		if storedOK {
@@ -659,7 +673,7 @@ func (e *Enricher) applyTranscript(ctx context.Context, item model.Item, videoID
 		return ""
 	}
 
-	result := e.Transcripts.FetchYouTube(ctx, videoID)
+	result := fetch(ctx)
 	if result.State != transcripts.OK && storedOK {
 		// A definitive "still no captions" answer advances the clock so the row
 		// is not refetched on every pass for the next 30 days; a transient
