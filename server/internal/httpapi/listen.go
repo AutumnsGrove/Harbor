@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/extract"
@@ -328,6 +329,14 @@ func (s *Server) listenAudio(w http.ResponseWriter, r *http.Request, itemID stri
 		if value := resp.Header.Get(header); value != "" {
 			w.Header().Set(header, value)
 		}
+	}
+	// The server's WriteTimeout is an absolute deadline for the whole response,
+	// which is right for JSON and wrong for a streamed file: a long chapter on a
+	// slow phone can take longer than that. Clear this response's deadline
+	// before the first byte goes out; the middleware chain unwraps, so the
+	// controller reaches the real writer.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		s.log.Debug("clearing the write deadline for audio", "error", err, "item", itemID)
 	}
 	w.WriteHeader(resp.StatusCode)
 	if r.Method == http.MethodHead {

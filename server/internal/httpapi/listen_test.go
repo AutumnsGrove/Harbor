@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -44,6 +45,7 @@ type fakeGlimmer struct {
 	lastRange     string
 	authOK        bool
 	failWith      int
+	audioDelay    time.Duration
 }
 
 const fakeAudio = "abcdefghijklmnopqrstuvwxyz0123456789"
@@ -156,6 +158,16 @@ func (f *fakeGlimmer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Length", fmt.Sprint(len(fakeAudio)))
 		w.WriteHeader(http.StatusOK)
+		if f.audioDelay > 0 {
+			half := len(fakeAudio) / 2
+			_, _ = w.Write([]byte(fakeAudio[:half]))
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			time.Sleep(f.audioDelay)
+			_, _ = w.Write([]byte(fakeAudio[half:]))
+			return
+		}
 		_, _ = w.Write([]byte(fakeAudio))
 
 	default:
@@ -491,6 +503,56 @@ func TestAFailedNarrationSaysSoWithoutLeakingTheDetail(t *testing.T) {
 	}
 	if strings.Contains(poll.Body.String(), "openrouter") || strings.Contains(poll.Body.String(), "402") {
 		t.Errorf("poll leaked the provider's detail: %s", poll.Body.String())
+	}
+}
+
+func TestLongAudioIsNotCutByTheServersWriteTimeout(t *testing.T) {
+	// The server's WriteTimeout is an absolute deadline for the whole response.
+	// A file streamed beyond it must still arrive whole, because the listen
+	// route clears its own deadline before copying.
+	fake := newFakeGlimmer(t)
+	fake.ready = true
+	fake.audioDelay = 150 * time.Millisecond
+	h, library := listenHandler(t, fake)
+	itemID, _ := articleItem(t, h, library, listenMD)
+
+	start := itemsRequest(h, http.MethodPost, "/api/items/"+itemID+"/listen", nil)
+	if start.Code != http.StatusOK {
+		t.Fatalf("POST listen = %d (%s)", start.Code, start.Body.String())
+	}
+	var ready struct {
+		Parts []struct {
+			Audio string `json:"audio"`
+		} `json:"parts"`
+	}
+	if err := json.Unmarshal(start.Body.Bytes(), &ready); err != nil {
+		t.Fatal(err)
+	}
+	if len(ready.Parts) == 0 {
+		t.Fatal("no audio part in the ready timeline")
+	}
+
+	server := httptest.NewUnstartedServer(h)
+	server.Config.WriteTimeout = 80 * time.Millisecond
+	server.Start()
+	defer server.Close()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+ready.Parts[0].Audio, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(identityHeader, "autumn@grove.place")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("audio request: %v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("reading the streamed audio: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || string(body) != fakeAudio {
+		t.Errorf("streamed audio = %d, %q; want 200 and the whole file", resp.StatusCode, body)
 	}
 }
 
