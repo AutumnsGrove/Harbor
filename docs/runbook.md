@@ -238,10 +238,13 @@ reach the browser.
 
 Two box facts to check before the first live Listen:
 
-- **Network.** Harbor's egress firewall (`deploy/docker-user-firewall.sh`) denies the tailnet,
-  loopback and private ranges, and the container resolves through `1.1.1.1`/`1.0.0.1` rather than
-  MagicDNS. For `HARBOR_GLIMMER_URL` to answer, the container needs a route and a firewall allowance
-  to Glimmer's address on the potato. That is an operator change outside this app.
+- **Network.** Glimmer listens on loopback only, so the container reaches it through Glimmer's
+  `glimmer-bridge.socket` on Harbor's Docker gateway: set
+  `HARBOR_GLIMMER_URL=http://172.31.240.1:8900` (the unit is in Glimmer's `deploy/bridge`, installed
+  by its `deploy/install.sh` when `harbor_egress` exists). The bridge forwards to Glimmer's
+  bearer-only loopback listener `127.0.0.1:8901`, which refuses the Tailscale header, so only the
+  token opens it. Harbor's egress firewall is unchanged: the gateway address is host-local
+  (`docker/security-notes.md`).
 - **Cost.** Glimmer tries the voice boxes first and falls through to the paid entry when they are
   asleep. A Listen can therefore spend about $0.05 an audio-hour.
 
