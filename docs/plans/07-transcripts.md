@@ -125,12 +125,14 @@ call per video, free tier 1,000 requests/month), and the runtime is back to
 - First a batch of 20 (approved as a batch): drained in under 2 minutes — 7 `ok`, 12 `unavailable`,
   box at load 0.5 with ~800 MB free. Then the remaining 348 (approved): drained in about 28 minutes
   at ~15–20 a minute.
-- Final: **171 videos carry a transcript (`ok`)** and a full model pass (summary, tags, embedding);
+- Final, of the 355: **170 became `ok`** and got a full model pass (summary, tags, embedding);
   **184 are `unavailable`** — 72 of them had a readable page and were summarised from the page itself,
-  112 stayed `oembed.v1` rows with no text to summarise. One video (`How We Built The ISS`) came
-  back `error` — the write call returned no summary — and the queue retried it at 18:21Z and filed
-  it `ready` from its page. One row (`deep house therapy`) still carries `transcript_state = error`
-  and is due for a transcript retry on the next `harbor enrich --transcripts`.
+  112 stayed `oembed.v1` rows with no text to summarise; **1 is `error`** (`deep house therapy`,
+  due for a transcript retry on the next `harbor enrich --transcripts`). One video
+  (`How We Built The ISS`) came back `error` — the write call returned no summary — and the queue
+  retried it at 18:21Z and filed it `ready` from its page (its transcript is `unavailable`, so it is
+  in the 72). With the one `ok` the pre-flight Tavily test had already written (Mac Miller — not part
+  of the 355, it was already `tag.v1`), **171 rows now carry a transcript**.
 - Model cost of the whole backfill: write +237 calls / +$0.094, classify +237 / +$0.009, embed +234 /
   +$0.0006; month-to-date $0.14. Tavily: ~360 of the 1,000 free monthly requests.
 
