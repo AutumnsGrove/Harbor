@@ -104,6 +104,11 @@ func (s *Store) searchFilterWhere(ctx context.Context, f SearchFilter, args *[]a
 
 // SearchFTS returns the keyword hits ordered by bm25 then id. An empty match
 // is not an error. Filters are bound, never interpolated.
+//
+// The bm25 weights follow the FTS5 column order (title, summary, content_text,
+// transcript_text, note, tags_text): a spoken transcript match ranks below a
+// match in the page's own text (phase 7, plans/07 test 5), so a phrase said in
+// a video never outranks the article that printed it.
 func (s *Store) SearchFTS(ctx context.Context, match string, f SearchFilter, limit int) ([]SearchHit, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
@@ -120,7 +125,7 @@ func (s *Store) SearchFTS(ctx context.Context, match string, f SearchFilter, lim
 	query := `SELECT i.id, snippet(items_fts, -1, '', '', ' … ', 18)
 		FROM items_fts JOIN items i ON i.seq = items_fts.rowid
 		WHERE ` + strings.Join(where, " AND ") + `
-		ORDER BY bm25(items_fts), i.id LIMIT ?`
+		ORDER BY bm25(items_fts, 1.0, 1.0, 1.0, 0.1, 1.0, 1.0), i.id LIMIT ?`
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("keyword search: %w", err)
