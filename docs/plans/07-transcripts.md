@@ -1,6 +1,6 @@
 # Phase 7 — Transcripts: video and podcasts become readable
 
-**Status:** ◐ built, not yet demoed — S8 passed 2026-12-18 (yt-dlp + quickjs-ng, 8/10 usable from the potato); the `transcripts` package, store + pipeline wiring, the image tools, `harbor enrich --transcripts`, the item-page transcript panel and podcasts have landed on main. The exit demo on the potato is outstanding · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
+**Status:** ◐ built, not yet demoed — S8 passed 2026-12-18, and the video source was replaced on 2026-12-19: the bundled yt-dlp + quickjs-ng binaries swap-thrashed the 2 GB potato into a hard lockup during the first transcript backfill, so video transcripts now come from Tavily's Extract API (`TAVILY_API_KEY`, one HTTPS call, no child processes). The `transcripts` package, store + pipeline wiring, `harbor enrich --transcripts`, the item-page transcript panel and podcasts have landed on main. The exit demo on the potato is outstanding · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
 [K4](../open-questions.md) · **Depends on:** phase 3 only (nothing here uses media) · **Gate:**
 [S8](spikes.md#s8--video-transcript-source-from-the-potatos-ip) · **Est:** 1 evening + the spike
 
@@ -60,11 +60,10 @@ web/src/routes/item/[id]/+page.svelte   transcript panel (collapsible, searchabl
 
 ## Tasks
 
-- [ ] Implement the S8 verdict: a pinned bundled `yt-dlp` (`youtube:player_client=web_embedded`,
-      `--ignore-no-formats-error`) with `quickjs-ng` as its JS runtime for the `n` challenge — both
-      downloaded by pinned version + checksum in the image build, runtime base
-      `distroless/cc-debian12` (design §6, §13; [spikes.md](spikes.md#s8--video-transcript-source-from-the-potatos-ip)).
-      No cookies, no login, no Node.
+- [x] ~~Implement the S8 verdict: a pinned bundled `yt-dlp` + `quickjs-ng`~~ — removed 2026-12-19.
+      Video transcripts come from Tavily's Extract API: one POST to `/extract` with the watch URL,
+      parse the stamped lines after the `Transcript` heading. Key `TAVILY_API_KEY`; runtime back to
+      `distroless/static-debian12` (design §6, §13). No cookies, no login, no child process, no Node.
 - [ ] **Re-enrich every `prompt_version='oembed.v1'` row**: those are the videos phase 3 could only
       file from public metadata — **359** on the potato at the first drain, not the 371 that were
       walled. Of the other 12, 11 were videos whose oEmbed refused or 404'd and one was a broken
@@ -80,8 +79,8 @@ web/src/routes/item/[id]/+page.svelte   transcript panel (collapsible, searchabl
       `transcript_state` takes `ok|unavailable|error|too_large`.
 - [ ] Language preference config (`HARBOR_TRANSCRIPT_LANG=en`, comma list).
 - [ ] Throttle as design §6 says: one transcript fetch at a time process-wide, a minimum gap between
-      fetches, 429 backoff, a short success cache — the per-IP limit outlives the burst. A player
-      answer whose caption maps are silently missing while throttled is `error`, never `unavailable`.
+      fetches, 429 backoff, a short success cache. A page with a Transcript heading but no stamped
+      lines is `unavailable`; a per-URL failure, a network error or an exhausted backoff is `error`.
       Podcast fetches use a per-host delay.
 - [ ] Cap stored transcript size and truncate rather than refusing (see build-time decisions;
       `0001` has no `transcript_truncated` column, so either a migration adds one or the cap is
@@ -111,14 +110,12 @@ Demo:
 
 ## Risks
 
-- **The caption endpoint is not a stable API.** It will break. yt-dlp is the bundled source, so the
-  fix for a YouTube change is a yt-dlp version bump in the Dockerfile (a normal image update). The
-  ladder: a clean terminal answer — no caption tracks, captions disabled, the video removed or
-  embedding disabled (S8's `z3pV6FHvcgM` and `jD3b1s-s9bk` cases) — is `unavailable`; a parse
-  failure is `unavailable`; a missing binary, a throttle (429) or an empty answer when tracks were
-  advertised is `error`, retried later; only an unexpected non-zero yt-dlp exit that is not one of
-  the terminal signals stays `error`. The feature must degrade to "no transcript" without a code
-  change overnight, and never fail the item.
+- **The transcript source is a third party's page reader.** Tavily's Extract output can change; a
+  page with a Transcript heading but no stamped lines (YouTube's "Follow along" chrome) is
+  `unavailable`, a per-URL failure, a throttle (429) or a network error is `error`, retried later.
+  The feature must degrade to "no transcript" and never fail the item. Keep one fetch to one HTTPS
+  call with a timeout and a byte cap — the yt-dlp/quickjs child processes that came before it took
+  the potato down on 2026-12-19 (OOM / swap thrash, hard lockup until a power cycle).
 - **Auto-captions have no punctuation and rolling duplicates.** Parsing must dedupe overlaps or the
   transcript is unreadable and the embedding is noisy; the fixture set covers it.
 - **Billing by transcript length.** A 4-hour video is a lot of embedding tokens; the cap is the guard.
@@ -131,12 +128,13 @@ Demo:
 
 ## Build-time decisions
 
-- Caption source: **decided by S8** — bundled yt-dlp + quickjs-ng (design §6/§13).
-- Caps (2026-12-18, `server/internal/transcripts`): a parsed transcript is trimmed to **500,000
-  runes** and kept `ok` (no `transcript_truncated` column is added); a raw caption payload over
-  **4 MB** is `too_large` before parsing. A clean "no tracks / captions disabled / video gone"
-  answer is `unavailable`; an advertised track that comes back empty, a missing binary or an
-  exhausted 429 backoff is `error`; an unparseable payload is `unavailable`. One fetch at a time
+- Caption source: **Tavily Extract API** since 2026-12-19 (`TAVILY_API_KEY`), replacing the S8
+  verdict's bundled yt-dlp + quickjs-ng after that path hung the potato during a backfill.
+- Caps (2026-12-18, `server/internal/transcripts`; source changed 2026-12-19): a parsed transcript
+  is trimmed to **500,000 runes** and kept `ok` (no `transcript_truncated` column is added); an
+  extracted page over **4 MB** is `too_large` before parsing. A page with a Transcript heading but
+  no stamped lines is `unavailable`; a per-URL failure, a missing `TAVILY_API_KEY`, a non-2xx
+  answer, an unparseable body or an exhausted 429 backoff is `error`. One fetch at a time
   process-wide, 2 s minimum gap, 429 backoffs of 8 s and 20 s, 1 h success cache.
 - The transcript is the text the model pass reads for a video (classify, summary/tags and the
   embedding) when it is `ok`; the existing caps apply (8,000 chars to the write call, 2,000 to the

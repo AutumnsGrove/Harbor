@@ -42,6 +42,7 @@ const (
 	EnvAIBudgetUSD      = "HARBOR_AI_BUDGET_USD"
 	EnvSimilarity       = "HARBOR_SIMILARITY_THRESHOLD"
 	EnvTranscriptLang   = "HARBOR_TRANSCRIPT_LANG"
+	EnvTavilyAPIKey     = "TAVILY_API_KEY"
 	EnvGlimmerURL       = "HARBOR_GLIMMER_URL"
 	EnvGlimmerToken     = "HARBOR_GLIMMER_TOKEN"
 )
@@ -92,6 +93,11 @@ type Config struct {
 	WorkerURL        string
 	WorkerToken      string
 	OpenRouterAPIKey string
+
+	// TavilyAPIKey is the Extract API key phase 7 uses to read a video's
+	// transcript. Empty is allowed: transcript fetches report an error state
+	// on the item and the rest of the save is unaffected.
+	TavilyAPIKey string
 
 	// AIBudgetUSD is what the key is allowed to spend in a calendar month. The
 	// usage panel divides by it; nothing here refuses a call.
@@ -235,6 +241,7 @@ func Load(getenv func(string) string) (Config, error) {
 		WorkerURL:           strings.TrimSpace(getenv(EnvWorkerURL)),
 		WorkerToken:         strings.TrimSpace(getenv(EnvWorkerToken)),
 		OpenRouterAPIKey:    strings.TrimSpace(getenv(EnvOpenRouterAPIKey)),
+		TavilyAPIKey:        strings.TrimSpace(getenv(EnvTavilyAPIKey)),
 		AIBudgetUSD:         budget,
 		SimilarityThreshold: similarity,
 		TranscriptLang:      transcriptLang,

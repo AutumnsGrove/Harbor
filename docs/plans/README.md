@@ -85,10 +85,8 @@ These are checked at every exit gate. A phase that violates one is reverted, not
    them, so kind/tags/summary/vectors can be recomputed without re-saving.
 7. **Every external call has a timeout, a byte cap, and a retry budget.** No unbounded read, no
    unbounded retry, no unbounded page.
-8. **One binary, one process, no Node at runtime.** The frontend is embedded at build time. The one
-   exception is the transcript helpers (spike S8, 2026-12-18): the image also carries pinned
-   `yt-dlp` and `quickjs-ng` binaries, run as child processes for transcript fetches only — the
-   service is still one Go process and Node is still absent.
+8. **One binary, one process, no Node at runtime.** The frontend is embedded at build time, and
+   transcript fetches are one HTTPS call to Tavily's Extract API, not a child process.
 9. **Remote saves are replayable.** The Worker never hard-deletes done jobs or their blobs, and any
    rollback or restore is followed by `harbor replay --since`. A save is lost only if it was made
    in-app inside a rollback window.
@@ -205,7 +203,7 @@ happened, and `make check` is green on `main`.
 
 | # | Phase | State |
 |---|---|---|
-| — | Spikes | ◐ S1, S2, S3, S5, S6, S7, S9, S10, S11, S12 answered (S7 → 8897; S3 pass 2026-12-17); S8 pass via yt-dlp + quickjs-ng (2026-12-18); S4 pending |
+| — | Spikes | ◐ S1, S2, S3, S5, S6, S7, S9, S10, S11, S12 answered (S7 → 8897; S3 pass 2026-12-17); S8 pass via yt-dlp + quickjs-ng (2026-12-18), source replaced by Tavily Extract (2026-12-19); S4 pending |
 | 0 | Foundations | ✅ deployed 2026-11-18, updated to `r56.4c93aa8` and rollback-drilled 2026-11-19 |
 | 1 | Worker intake | ✅ deployed 2026-11-19; exit demo run, and the `/presign` R2 credential is now set |
 | 2 | Core library | ◐ store, Worker ingest, items API, pending window and the library UI are in the tree and green; the potato demo ran in anger on 2026-11-23, leaving two demands unrecorded (kill mid-poll, a second `replay --since`), and the scheduler skeleton waits on phase 9 |
@@ -213,7 +211,7 @@ happened, and `make check` is green on `main`.
 | 4 | Front doors | ◐ built and merged (#112, #113); **iPhone demo 2026-12-16**: Safari → Shortcut → item, and the bot's link + note with its `saved` reply. The quick page, token rotation, the 30 MB file and the second-account checks were not run, and the Android share target is unverified (no Android device) |
 | 5 | Import | ✅ **the real library imported on the potato 2026-11-23, from Settings → Import**: 1,476 items, twice (second pass all merges), the HTML twin, and a cancelled-then-resumed pass. The two criteria that need phases 8 and 10 moved to those plans' demos |
 | 6 | Images + documents | ◐ documents first: PDF text layer read and merged (#74), S6 answered; scans wait on the OCR decision (#99), and the image half is #75, whose S12 gate is now answered |
-| 7 | Transcripts | ◐ gate open — S8 passed 2026-12-18 (yt-dlp + quickjs-ng, 8/10 usable from the potato); build starting |
+| 7 | Transcripts | ◐ built — video transcripts come from Tavily Extract since 2026-12-19 (the yt-dlp/quickjs path hung the potato); exit demo outstanding |
 | 8 | Reader + highlights | ◐ in progress — the anchor, reader renderer, highlight store/API, re-extraction hook, reader route, item-page highlight list and note preview have landed; the accessibility pass and the phone/desktop demo remain |
 | 9 | Tags + Spaces | ◐ built and merged (#121–#124, #135–#138): rules + equivalence property, tag manager, bulk actions, purge + Worker `DELETE /objects`, home chips, Settings → Spaces/Tags, item tag editor + Read later, bulk bar, nightly suggestions. The exit demo on the real library has not been run |
 | 10 | Hybrid search | ◐ built and merged (#131–#134): FTS5 + vector cache + cosine + RRF, `GET /api/search` (filters, cursor, degraded mode), `/api/items/{id}/related`, the bottom glassy search bar, related row, tag/source chips, S3 passed (memory gate revised). The weight-tuning session and the potato demo remain |

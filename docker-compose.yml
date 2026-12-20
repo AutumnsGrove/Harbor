@@ -21,6 +21,15 @@ services:
     user: '${HARBOR_UID:-1000}:${HARBOR_GID:-1000}'
     read_only: true
 
+    # House standard (homelab/docs/project-start.md §2.17): a 2 GB board cannot
+    # absorb a runaway child. Harbor's baseline is ~150 MB; 512 MiB of RAM plus
+    # 256 MiB of swap is headroom for the transcript/enrichment work and still
+    # leaves the rest of the potato alive if it leaks. The old yt-dlp + quickjs
+    # transcript path ran two ~130 MB child processes per fetch with no limit
+    # and swap-thrashed the box into a hard lockup on 2026-12-19.
+    mem_limit: 512m
+    memswap_limit: 768m
+
     # Harbor reads the open web, so it resolves through its own servers rather
     # than the host's resolver chain. The potato's 127.0.0.1 is AdGuard Home in
     # front of unbound with three million blocklist entries; a filtering answer
@@ -42,7 +51,7 @@ services:
     # tmpfs every transcript fetch dies in the loader ("failed to map segment
     # from shared object"), phase 7 / spike S8. The container still drops all
     # capabilities, sets no-new-privileges and mounts its root read-only.
-    tmpfs: ['/tmp:exec']
+    tmpfs: ['/tmp']
 
     healthcheck:
       test: ['CMD', '/app/harbor', 'healthcheck']

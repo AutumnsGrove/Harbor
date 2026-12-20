@@ -2,109 +2,13 @@ package transcripts
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"html"
-	"os"
-	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
-
-// ytDlpInfo is the subset of `yt-dlp -j` this package reads: the two caption
-// maps. Subtitles are the manual tracks; automatic_captions is YouTube's own
-// ASR output plus every auto-translated language — never all of them, only the
-// one pickTrack chooses.
-type ytDlpInfo struct {
-	Title string `json:"title"`
-	// Pointers so absent keys (a throttled player answer silently omits the
-	// maps — design §6) are distinguishable from explicit empty maps, which
-	// really do mean "no caption tracks".
-	Subtitles         *map[string][]subFormat `json:"subtitles"`
-	AutomaticCaptions *map[string][]subFormat `json:"automatic_captions"`
-}
-
-// tracks reports the two caption maps and whether the answer carried them at
-// all. A payload with neither key was not a real player answer.
-func (i ytDlpInfo) tracks() (subtitles, auto map[string][]subFormat, present bool) {
-	if i.Subtitles == nil && i.AutomaticCaptions == nil {
-		return nil, nil, false
-	}
-	if i.Subtitles != nil {
-		subtitles = *i.Subtitles
-	}
-	if i.AutomaticCaptions != nil {
-		auto = *i.AutomaticCaptions
-	}
-	return subtitles, auto, true
-}
-
-type subFormat struct {
-	Ext string `json:"ext"`
-}
-
-// pickTrack chooses the one caption track to fetch, in one order: for each
-// preferred language a manual track, then for each an auto-generated one, then
-// any manual track, then any auto track. A regional key (en-US) counts for its
-// base preference (en). The fallback order over the maps is sorted so the
-// choice does not depend on Go's map iteration.
-func pickTrack(subtitles, automatic map[string][]subFormat, langs []string) (lang string, auto bool, ok bool) {
-	for _, pref := range langs {
-		if key := matchLang(subtitles, pref); key != "" {
-			return key, false, true
-		}
-	}
-	for _, pref := range langs {
-		if key := matchLang(automatic, pref); key != "" {
-			return key, true, true
-		}
-	}
-	if key := firstSorted(subtitles); key != "" {
-		return key, false, true
-	}
-	if key := firstSorted(automatic); key != "" {
-		return key, true, true
-	}
-	return "", false, false
-}
-
-func matchLang(tracks map[string][]subFormat, pref string) string {
-	pref = strings.ToLower(strings.TrimSpace(pref))
-	if pref == "" || len(tracks) == 0 {
-		return ""
-	}
-	keys := make([]string, 0, len(tracks))
-	for key := range tracks {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if strings.ToLower(key) == pref {
-			return key
-		}
-	}
-	for _, key := range keys {
-		if strings.HasPrefix(strings.ToLower(key), pref+"-") {
-			return key
-		}
-	}
-	return ""
-}
-
-func firstSorted(tracks map[string][]subFormat) string {
-	if len(tracks) == 0 {
-		return ""
-	}
-	keys := make([]string, 0, len(tracks))
-	for key := range tracks {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys[0]
-}
 
 // Cue is one timed caption line or block, before paragraphing.
 type Cue struct {
@@ -457,24 +361,70 @@ func parseCueTime(raw string) (time.Duration, error) {
 	return time.Duration(secs * float64(time.Second)), nil
 }
 
-// firstSubtitleFile finds the one .json3 file yt-dlp wrote in its temp dir.
-func firstSubtitleFile(dir string) (string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json3") {
-			return filepath.Join(dir, entry.Name()), nil
+// tavilyStamp is one transcript line from Tavily's Extract text: a [m:ss] or
+// [h:mm:ss] marker, a space, and the spoken words for that span.
+var tavilyStamp = regexp.MustCompile(`^\[((?:\d+:)?\d{1,2}:\d{2})\]\s*(.*)$`)
+
+// parseTavilyTranscript turns the text Tavily extracts from a YouTube page
+// into the timed plain text the item page shows. The answer carries the
+// video's header, description and channel text first, then a line reading
+// "Transcript" followed by the stamped caption lines. Only stamped lines after
+// that heading are kept; the stamps become paragraph markers so the page can
+// link into the video, with paragraph breaks at the same 30 s pauses the
+// caption parser uses. A page whose Transcript heading is followed only by
+// YouTube's "Follow along using the transcript" chrome has no transcript.
+func parseTavilyTranscript(raw string) (string, bool) {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	start := -1
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "Transcript" {
+			start = i + 1
+			break
 		}
 	}
-	return "", errors.New("no subtitle file")
+	if start < 0 {
+		return "", false
+	}
+
+	var cues []Cue
+	for _, line := range lines[start:] {
+		match := tavilyStamp.FindStringSubmatch(strings.TrimSpace(line))
+		if match == nil {
+			continue
+		}
+		at, err := parseStamp(match[1])
+		if err != nil {
+			continue
+		}
+		// Keep the raw words: TimedPlain runs cleanText once. Cleaning here as
+		// well would strip on the second pass what the first pass decoded — an
+		// entity like &lt;b&gt; would decode to a tag and then vanish.
+		if strings.TrimSpace(match[2]) == "" {
+			continue
+		}
+		cues = append(cues, Cue{Start: at, End: at, Text: match[2]})
+	}
+	if len(cues) == 0 {
+		return "", false
+	}
+	text := TimedPlain(cues)
+	return text, text != ""
 }
 
-func fileSize(path string) (int64, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0, err
+// parseStamp reads the [m:ss] / [h:mm:ss] marker Tavily writes in front of a
+// transcript line.
+func parseStamp(raw string) (time.Duration, error) {
+	parts := strings.Split(strings.TrimSpace(raw), ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0, fmt.Errorf("transcripts: bad stamp %q", raw)
 	}
-	return info.Size(), nil
+	var total int
+	for _, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("transcripts: bad stamp %q", raw)
+		}
+		total = total*60 + n
+	}
+	return time.Duration(total) * time.Second, nil
 }
