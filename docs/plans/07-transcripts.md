@@ -1,6 +1,6 @@
 # Phase 7 — Transcripts: video and podcasts become readable
 
-**Status:** ◐ built and demoed on the potato 2026-12-20 (`r527.f910aa5`): the video source is Tavily's Extract API (`TAVILY_API_KEY`, one HTTPS call, no child processes — the yt-dlp + quickjs-ng path that came before it hung the potato on 2026-12-19 and was removed the same night), the `transcripts` package, store + pipeline wiring, `harbor enrich --transcripts`, the item-page transcript panel and podcasts are live, and the backfill gave 171 of 355 videos a transcript. See "What actually happened" for the demo and what did not pass · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
+**Status:** ◐ built and demoed on the potato 2026-12-20 (`r527.f910aa5`): the video source is Tavily's Extract API (`TAVILY_API_KEY`, one HTTPS call, no child processes — the yt-dlp + quickjs-ng path that came before it hung the potato on 2026-12-19 and was removed the same night), the `transcripts` package, store + pipeline wiring, `harbor enrich --transcripts`, the item-page transcript panel and podcasts are live, and the backfill gave 170 of the 355 waiting videos a transcript (171 rows with the pre-flight test). See "What actually happened" for the demo and what did not pass · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
 [K4](../open-questions.md) · **Depends on:** phase 3 only (nothing here uses media) · **Gate:**
 [S8](spikes.md#s8--video-transcript-source-from-the-potatos-ip) · **Est:** 1 evening + the spike
 
@@ -145,7 +145,7 @@ call per video, free tier 1,000 requests/month), and the runtime is back to
    other fresh YouTube links (3Blue1Brown's neural-network video, the Rick Astley video, the
    event-loop talk) → `unavailable` ("no stamped transcript in the extracted page"). So whether a
    fresh YouTube link gets a transcript depends on Tavily's extraction of that page; the library-wide
-   **171/355 (~48%)** is the real rate. This half of criterion 1 is therefore only partly met on
+   **170/355 (~48%)** is the real rate. This half of criterion 1 is therefore only partly met on
    fresh links.
 2. **Search.** "how many Stanley Cups did he win" (spoken ~90k chars into *Deep Dive into LLMs like
    ChatGPT*) finds that item with a transcript snippet. Transcript matches rank below a body-text
@@ -156,7 +156,7 @@ call per video, free tier 1,000 requests/month), and the runtime is back to
 4. **Podcast.** Covered in 1.
 5. **Re-save.** Re-saving the cozy-cabin URL merged (`merged: true`), left the row `ready`, did not
    change `transcript_fetched_at`, and the log shows no transcript fetch afterwards.
-6. **S8's numbers** stand in the spike record; the Tavily rate on the real library is the 171/355 above.
+6. **S8's numbers** stand in the spike record; the Tavily rate on the real library is the 170/355 above (171 rows in total with the pre-flight test).
 
 The fresh demo saves were removed afterwards (soft-deleted; they sit in Recently deleted until the
 30-day purge). Left open: the 112 `unavailable` `oembed.v1` rows (no text from Tavily or the page, so
