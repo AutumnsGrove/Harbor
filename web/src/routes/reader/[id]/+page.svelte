@@ -25,6 +25,7 @@
 		totalDurationMs,
 		type ReadAlong
 	} from '@autumnsgrove/readalong';
+	import { followScroll } from '#lib/reader/follow';
 
 	import Icon from '../../../lib/components/Icon.svelte';
 
@@ -249,6 +250,30 @@
 		void player?.toggle();
 	}
 
+	// The page follows the word down the screen the way Glimmer's reader follows its moving line: a word
+	// that drifts outside the middle band is brought back to the centre, a word screens away is jumped to,
+	// and a hand on the wheel or trackpad (or a live selection) holds the follow off for a few seconds so
+	// the page never fights the reader.
+	const FOLLOW_HOLD_MS = 4000;
+	let lastUserTouch = Number.NEGATIVE_INFINITY;
+
+	function noteUserScroll() {
+		lastUserTouch = performance.now();
+	}
+
+	function followWord(range: Range | null) {
+		if (!range || !playing) return;
+		if (performance.now() - lastUserTouch < FOLLOW_HOLD_MS) return;
+		const selection = window.getSelection();
+		if (selection && !selection.isCollapsed) return;
+		const move = followScroll(range.getBoundingClientRect(), window.innerHeight);
+		if (!move) return;
+		const calm =
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		window.scrollBy({ top: move.top, behavior: move.instant || calm ? 'instant' : 'smooth' });
+	}
+
 	// The overlay is positioned from the word's own DOM range through Harbor's
 	// existing source map, so the reader's DOM and its highlights are untouched.
 	function repositionWord() {
@@ -272,6 +297,7 @@
 		}
 		const range = spanRange(spanCache.mapped, data.text, activeWord.start, activeWord.end);
 		fillWordBoxes(layer, range ? boxesForRange(range, wrap) : [], 'listen-word-box');
+		followWord(range);
 	}
 
 	$effect(() => {
@@ -288,6 +314,16 @@
 		const onResize = () => repositionWord();
 		window.addEventListener('resize', onResize);
 		return () => window.removeEventListener('resize', onResize);
+	});
+
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		window.addEventListener('wheel', noteUserScroll, { passive: true });
+		window.addEventListener('touchmove', noteUserScroll, { passive: true });
+		return () => {
+			window.removeEventListener('wheel', noteUserScroll);
+			window.removeEventListener('touchmove', noteUserScroll);
+		};
 	});
 
 	onDestroy(() => {

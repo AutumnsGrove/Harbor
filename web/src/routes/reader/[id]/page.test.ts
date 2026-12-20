@@ -110,6 +110,12 @@ beforeAll(() => {
 			y: 100,
 			toJSON: () => ({})
 		}) as DOMRect;
+	// jsdom has no scrolling; the follow tests set their own spy on window.scrollBy.
+	Object.defineProperty(window, 'scrollBy', {
+		configurable: true,
+		writable: true,
+		value: vi.fn()
+	});
 	// jsdom has no audio: play dispatches the same event a real element would,
 	// and load/pause are no-ops so the Listen dock can be driven in tests.
 	Object.defineProperty(HTMLMediaElement.prototype, 'load', { configurable: true, value: () => {} });
@@ -424,6 +430,33 @@ describe('reader listen', () => {
 		await waitFor(() => expect(container.querySelector('audio')?.getAttribute('src')).toBe(parted.parts[0]!.audio));
 		container.querySelector('audio')!.dispatchEvent(new Event('ended'));
 		await waitFor(() => expect(container.querySelector('audio')?.getAttribute('src')).toBe(parted.parts[1]!.audio));
+	});
+
+	it('brings the spoken word back into the middle of the screen', async () => {
+		const scrollBy = vi.fn();
+		window.scrollBy = scrollBy;
+		stubListenFetch(LISTEN_READY);
+		const { container } = render(Page);
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy());
+		await fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+		await waitFor(() => expect(container.querySelector('.listen-word')?.getAttribute('data-word-start')).toBe('0'));
+		await waitFor(() => expect(scrollBy).toHaveBeenCalled());
+		const move = scrollBy.mock.calls[0]?.[0] as ScrollToOptions;
+		// The stubbed word rect sits at top 100, height 20, above the comfortable band of the viewport.
+		expect(move.behavior).toBe('smooth');
+		expect(move.top).toBeCloseTo(110 - window.innerHeight / 2, 0);
+	});
+
+	it('leaves the page alone while a hand is on the scroll', async () => {
+		const scrollBy = vi.fn();
+		window.scrollBy = scrollBy;
+		stubListenFetch(LISTEN_READY);
+		const { container } = render(Page);
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy());
+		window.dispatchEvent(new Event('wheel'));
+		await fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+		await waitFor(() => expect(container.querySelector('.listen-word')?.getAttribute('data-word-start')).toBe('0'));
+		expect(scrollBy).not.toHaveBeenCalled();
 	});
 
 	it('polls while narration prepares, then plays the finished audio', async () => {
