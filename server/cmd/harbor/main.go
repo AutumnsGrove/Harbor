@@ -158,15 +158,15 @@ func enrichmentProcessor(cfg build.Config, library *store.Store, log *slog.Logge
 	pipeline.Videos = youtube.New(youtube.Config{
 		UserAgent: "Harbor/" + build.Version() + " (+https://github.com/AutumnsGrove/Harbor)",
 	})
-	// Captions come from the bundled yt-dlp + quickjs-ng on PATH (spike S8,
-	// design §6). A missing binary is an error outcome on the row, never a
-	// failed save, and the fetcher serialises its calls because YouTube
-	// rate-limits per IP. Podcast transcripts fetch the episode page, its feed
-	// and the published transcript through the guarded fetcher.
+	// Captions come from Tavily's Extract API (phase 7, design §6). A missing
+	// key is an error outcome on the row, never a failed save, and the fetcher
+	// serialises its calls behind one gate. Podcast transcripts fetch the
+	// episode page, its feed and the published transcript through the guarded
+	// fetcher.
 	podcastClient := fetch.New()
 	pipeline.Transcripts = transcripts.New(transcripts.Config{
-		Langs: cfg.TranscriptLang,
-		Log:   log,
+		TavilyAPIKey: cfg.TavilyAPIKey,
+		Log:          log,
 		Get: func(ctx context.Context, rawURL string) ([]byte, string, error) {
 			page, err := podcastClient.Get(ctx, rawURL)
 			if err != nil {

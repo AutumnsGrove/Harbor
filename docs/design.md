@@ -615,15 +615,14 @@ The cap and the text-vs-scan threshold are config values, not hard-coded guesses
 
 **Video and podcast jobs** (YouTube and similar, v1):
 
-1. **Fetch the transcript on the potato**, not the Worker, with **`yt-dlp` and `quickjs-ng`** bundled
-   in the image (spike S8, 2026-12-18: the potato's plain watch-page fetch is walled 10/10 with `/sorry`
-   and the caption endpoint answers 200 with 0 bytes without a browser PO token; `yt-dlp` with
-   `--extractor-args "youtube:player_client=web_embedded"` and `--ignore-no-formats-error` got usable
-   text for 8/10, and `quickjs-ng` solves the `n` challenge without Node). No cookies, no login.
-   Extract the video id; prefer English (`HARBOR_TRANSCRIPT_LANG`), manual then auto, then any track.
-2. **Throttle the fetches.** YouTube rate-limits per IP and the block outlives the burst: one fetch
-   at a time process-wide, a minimum gap between fetches, 429 backoff, and a short cache of
-   successes. A throttled answer that silently omits the caption maps is `error`, not `unavailable`.
+1. **Fetch the transcript through Tavily's Extract API** (`TAVILY_API_KEY`), not the Worker and not
+   in a local child process. The potato's IP is walled by Google's `/sorry/` page and the caption
+   endpoint answers 200 with 0 bytes without a browser PO token (spike S8, 2026-12-18), so the page
+   is read on Tavily's side and Harbor keeps the stamped transcript lines from its answer. No
+   cookies, no login, no browser stack. Extract the video id and post the watch URL.
+2. **Throttle the fetches.** One fetch at a time process-wide, a minimum gap between fetches, 429
+   backoff, and a short cache of successes. A failed answer or a page with no stamped transcript is
+   `error` or `unavailable`, never a failed save.
 3. **Store it** in `transcript_text` (capped), `transcript_lang`, `transcript_state` and
    `transcript_fetched_at`, and feed it to FTS5 and the embedding alongside the title and
    description.
@@ -1430,22 +1429,18 @@ the first real import. Details, the milestone, and the cut list are in
 
 **Settled in the 2026-12-18 transcript pass (spike S8)**
 
-- **The transcript source is a pinned bundled `yt-dlp` with `quickjs-ng` as its JS runtime**, not a
-  hand-rolled request: YouTube's watch page and InnerTube `player` wall the potato, the caption
-  endpoint answers 200 with 0 bytes without a browser PO token (from any IP), and `yt-dlp`'s
-  `web_embedded` client plus `--ignore-no-formats-error` returned 8/10 usable transcripts
-  (spike S8 numbers). quickjs-ng (2.5 MB, static) solves the `n` challenge; node is not needed and
-  still stays out of the image. Both binaries are build-time downloads pinned by version and
-  checksum — yt-dlp's fixes to YouTube's changes ride normal image updates. `yt-dlp` is
-  glibc-linked, so the runtime base is `distroless/cc-debian12` (still no shell).
-- **Invariant 8 keeps its meaning — one Go service, one process, no Node** — with a narrow exception:
-  the image carries those two helper binaries, run as child processes for transcript fetches only.
-  The canonical invariant list in [plans/README.md](plans/README.md#invariants-that-no-phase-may-break)
-  records the same exception.
+- **The transcript source is Tavily's Extract API**, not a local browser stack (replaced 2026-12-19).
+  YouTube's watch page and InnerTube wall the potato and the caption endpoint answers 200 with 0
+  bytes without a browser PO token (spike S8 numbers, 2026-12-18), so the first build bundled
+  `yt-dlp` + `quickjs-ng` and ran them as child processes. A backfill of the video rows on the
+  2 GB potato spawned those child processes back to back, pushed the box into swap thrash and hung
+  it until a power cycle. The binaries are gone from the image: one HTTPS POST to Tavily returns the
+  page text with its stamped transcript, and the runtime is back to `distroless/static-debian12`.
+  The key is `TAVILY_API_KEY`; empty is an `error` state on the row, never a failed save.
+- **Invariant 8 stays literal — one Go service, one process, no Node, no helper binaries.**
 - **Fetches are throttled and 429s are respected:** one transcript fetch at a time process-wide, a
-  minimum gap, backoff on 429, a short success cache; the per-IP limit is real and outlives the burst
-  (observed 20+ minutes on the potato). A throttled player answer that omits the caption maps is
-  recorded as `error` (retry later), never as `unavailable`.
+  minimum gap, backoff on 429, a short success cache. One fetch is one HTTPS call with a byte cap and
+  a timeout, never an unbounded child process.
 - **No cookies, no login.** A video whose owner disabled embedding or captions, or that is gone,
   is `unavailable` and stays a usable item. Podcasts use a published transcript when one exists.
   Full plan: [`plans/07-transcripts.md`](plans/07-transcripts.md).
@@ -1496,7 +1491,7 @@ the first real import. Details, the milestone, and the cut list are in
 
 - Hybrid ranking weights (keyword vs semantic) — tune once there is real search data.
 - The remaining implementation spike: **Browser Rendering on the free plan (S4)**. S3 was answered on
-  2026-12-17 (numbers in §8) and S8 on 2026-12-18 (yt-dlp + quickjs-ng, 8/10 from the potato); S1, S2,
+  2026-12-17 (numbers in §8) and S8 on 2026-12-18 (yt-dlp + quickjs-ng, 8/10 from the potato; the source became Tavily Extract on 2026-12-19); S1, S2,
   S5, S6, S7, S9, S10, S11 and S12 were answered earlier — see
   [plans/spikes.md](plans/spikes.md). Nova's `embed` prerequisite is no longer a blocker.
 

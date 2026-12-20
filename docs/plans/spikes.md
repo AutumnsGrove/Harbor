@@ -375,6 +375,14 @@ design.md §6/§13 — a flaky transcript path must never be able to fail a save
 **Verdict (2026-12-18): pass, via option (a) — a pinned bundled `yt-dlp` with `quickjs-ng` as its
 JS runtime, and a throttle-aware fetch.**
 
+**Superseded (2026-12-19):** the bundled yt-dlp + quickjs-ng path was removed from the image after
+the first transcript backfill hung the potato: two child processes per fetch (Python + quickjs
+solving YouTube's JS challenge) swap-thrashed the 2 GB board into a hard lockup until a power
+cycle. Video transcripts now come from **Tavily's Extract API** (`TAVILY_API_KEY`): one HTTPS POST
+per video returns the page text with the transcript's `[m:ss]` lines, so Harbor runs no child
+processes and the runtime is back to `distroless/static-debian12`. The S8 numbers below remain the
+reason the potato does not read YouTube directly.
+
 **What happened:** 10 real videos from the potato's library (Ruby on Rails: The Documentary, How We
 Built The ISS, a Minecraft city, a tiny e-reader, VibeOS, "why nepos always win", Medieval Cat Laws,
 two house mixes, and a Japanese snow-camping vlog).

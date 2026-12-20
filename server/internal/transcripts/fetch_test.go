@@ -3,134 +3,113 @@ package transcripts
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
-// A fake yt-dlp: answers the info call from a canned JSON body, and on the
-// subtitle call writes a canned payload into the -o directory it was given, so
-// the real argument building and file reading are exercised.
-type fakeExec struct {
-	t          *testing.T
-	info       string
-	infoErr    string // stderr on the info call
-	infoCode   int
-	payload    string // written as the .json3 file
-	subErr     string
-	subCode    int
-	noFile     bool
-	infoCalls  int
-	subCalls   int
-	infoArgs   [][]string
-	subArgs    [][]string
-	sleeps     []time.Duration
-	now        time.Time
-	runnerErrs []error
+// fakeClock is the test clock and sleeper the fetcher accepts through its
+// unexported hooks, so cache expiry and retry backoff are deterministic.
+type fakeClock struct {
+	mu     sync.Mutex
+	now    time.Time
+	sleeps []time.Duration
 }
 
-func (f *fakeExec) run(ctx context.Context, name string, args []string, stdin []byte) (string, string, error) {
-	if ctx.Err() != nil {
-		return "", "", ctx.Err()
-	}
-	if containsArg(args, "-j") {
-		f.infoArgs = append(f.infoArgs, append([]string{name}, args...))
-		f.infoCalls++
-		if len(f.runnerErrs) > 0 {
-			err := f.runnerErrs[0]
-			f.runnerErrs = f.runnerErrs[1:]
-			if err != nil {
-				return "", f.infoErr, err
-			}
-			if f.infoCode != 0 {
-				return "", f.infoErr, errors.New("exit status 1")
-			}
-			return f.info, f.infoErr, nil
-		}
-		if f.infoCode != 0 {
-			return "", f.infoErr, errors.New("exit status 1")
-		}
-		return f.info, f.infoErr, nil
-	}
-	f.subArgs = append(f.subArgs, append([]string{name}, args...))
-	f.subCalls++
-	if f.subCode != 0 {
-		return "", f.subErr, errors.New("exit status 1")
-	}
-	if !f.noFile {
-		dir := argAfter(args, "-o")
-		dir = filepath.Dir(dir)
-		id := videoIDFromURL(args)
-		if dir == "" || id == "" {
-			return "", "bad args", errors.New("exit status 2")
-		}
-		lang := argAfter(args, "--sub-langs")
-		if err := os.WriteFile(filepath.Join(dir, id+"."+lang+".json3"), []byte(f.payload), 0o600); err != nil {
-			return "", err.Error(), err
-		}
-	}
-	return "", "", nil
+func (f *fakeClock) clock() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.now
 }
 
-func (f *fakeExec) sleep(_ context.Context, d time.Duration) error {
+func (f *fakeClock) sleep(_ context.Context, d time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.sleeps = append(f.sleeps, d)
 	return nil
 }
 
-func (f *fakeExec) clock() time.Time { return f.now }
-
-func containsArg(args []string, want string) bool {
-	for _, a := range args {
-		if a == want {
-			return true
-		}
-	}
-	return false
+func (f *fakeClock) advance(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.now = f.now.Add(d)
 }
 
-func argAfter(args []string, flag string) string {
-	for i, a := range args {
-		if a == flag && i+1 < len(args) {
-			return args[i+1]
-		}
-	}
-	return ""
+// tavilyServer serves the Extract API's envelope around one raw_content string.
+type tavilyServer struct {
+	mu     sync.Mutex
+	bodies []string
+	auths  []string
+	// status and payload, when set, replace the canned answer per call; the
+	// handler pops one entry per request, falling back to the defaults.
+	statuses []int
+	payloads []string
 }
 
-func videoIDFromURL(args []string) string {
-	for _, a := range args {
-		if strings.HasPrefix(a, "https://www.youtube.com/watch?v=") {
-			return strings.TrimPrefix(a, "https://www.youtube.com/watch?v=")
+func (s *tavilyServer) handler(t *testing.T) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
 		}
+		if ct := r.Header.Get("Content-Type"); ct != "application/json" {
+			t.Errorf("Content-Type = %q, want application/json", ct)
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("reading request body: %v", err)
+		}
+		s.mu.Lock()
+		s.bodies = append(s.bodies, string(body))
+		s.auths = append(s.auths, r.Header.Get("Authorization"))
+		status := http.StatusOK
+		payload := `{"results":[{"url":"https://www.youtube.com/watch?v=HDKUEXBF3B4","raw_content":""}],"failed_results":[]}`
+		if len(s.statuses) > 0 {
+			status = s.statuses[0]
+			s.statuses = s.statuses[1:]
+		}
+		if len(s.payloads) > 0 {
+			payload = s.payloads[0]
+			s.payloads = s.payloads[1:]
+		}
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, payload)
 	}
-	return ""
 }
 
-const manualInfo = `{
-  "title": "Ruby on Rails: The Documentary",
-  "subtitles": {"de": [{"ext": "json3"}], "en": [{"ext": "json3"}]},
-  "automatic_captions": {"en": [{"ext": "json3"}]}
-}`
+func tavilyBody(rawContent string) string {
+	answer := map[string]any{
+		"results": []map[string]any{{
+			"url":         "https://www.youtube.com/watch?v=HDKUEXBF3B4",
+			"raw_content": rawContent,
+		}},
+		"failed_results": []any{},
+	}
+	body, _ := json.Marshal(answer)
+	return string(body)
+}
 
-const json3Body = `{"events":[{"tStartMs":0,"dDurationMs":1000,"segs":[{"utf8":"Hello there,"}]},{"tStartMs":1500,"dDurationMs":1000,"segs":[{"utf8":"general Kenobi."}]}]}`
-
-func newTestFetcher(f *fakeExec, mutate func(*Config)) *Fetcher {
-	f.t.Helper()
-	f.now = time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+func newTestFetcher(t *testing.T, srv *tavilyServer, clk *fakeClock, mutate func(*Config)) *Fetcher {
+	t.Helper()
+	httpSrv := httptest.NewServer(srv.handler(t))
+	t.Cleanup(httpSrv.Close)
+	if clk == nil {
+		clk = &fakeClock{now: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)}
+	}
 	cfg := Config{
-		YtDlp:    "yt-dlp",
-		QuickJS:  "/opt/qjs",
-		Langs:    []string{"en"},
-		MinGap:   2 * time.Second,
-		Backoffs: []time.Duration{8 * time.Second, 20 * time.Second},
-		CacheTTL: time.Hour,
-		run:      f.run,
-		sleep:    f.sleep,
-		now:      f.clock,
+		TavilyAPIKey: "tvly-test-key",
+		TavilyURL:    httpSrv.URL,
+		MinGap:       2 * time.Second,
+		Backoffs:     []time.Duration{8 * time.Second, 20 * time.Second},
+		CacheTTL:     time.Hour,
+		sleep:        clk.sleep,
+		now:          clk.clock,
 	}
 	if mutate != nil {
 		mutate(&cfg)
@@ -138,191 +117,183 @@ func newTestFetcher(f *fakeExec, mutate func(*Config)) *Fetcher {
 	return New(cfg)
 }
 
-func TestFetchYouTubeGetsTheManualEnglishTrack(t *testing.T) {
-	f := &fakeExec{t: t, info: manualInfo, payload: json3Body}
-	fet := newTestFetcher(f, nil)
+const transcriptPage = `Mac Miller - 5 Dollar Pony Rides
+Channel: Mac Miller (verified)
+5.09M subscribers
+Description
+Balloonerism is out now.
+Transcript
+[0:00] Hello there,
+[0:00] general Kenobi.
+`
+
+func TestFetchYouTubeGetsTheStampedTranscript(t *testing.T) {
+	srv := &tavilyServer{payloads: []string{tavilyBody(transcriptPage)}}
+	fet := newTestFetcher(t, srv, nil, nil)
 
 	got := fet.FetchYouTube(context.Background(), "HDKUEXBF3B4")
-	if got.State != OK || got.Lang != "en" {
-		t.Fatalf("result = %+v, want ok/en", got)
+	if got.State != OK {
+		t.Fatalf("result = %+v, want ok", got)
 	}
 	if got.Text != "[0:00] Hello there, general Kenobi." {
-		t.Errorf("text = %q, want paragraphs stamped with their start time", got.Text)
+		t.Errorf("text = %q, want paragraphs stamped with their start time and free of the header", got.Text)
 	}
-	if f.infoCalls != 1 || f.subCalls != 1 {
-		t.Fatalf("calls info=%d sub=%d, want 1/1", f.infoCalls, f.subCalls)
+	if len(srv.bodies) != 1 {
+		t.Fatalf("requests = %d, want 1", len(srv.bodies))
 	}
-	info := strings.Join(f.infoArgs[0], " ")
-	for _, want := range []string{"yt-dlp", "--js-runtimes quickjs:/opt/qjs", "youtube:player_client=web_embedded", "--ignore-no-formats-error", "--skip-download", "-j", "https://www.youtube.com/watch?v=HDKUEXBF3B4"} {
-		if !strings.Contains(info, want) {
-			t.Errorf("info args %q missing %q", info, want)
-		}
+	if srv.auths[0] != "Bearer tvly-test-key" {
+		t.Errorf("Authorization = %q, want the bearer key", srv.auths[0])
 	}
-	sub := strings.Join(f.subArgs[0], " ")
-	for _, want := range []string{"--js-runtimes quickjs:/opt/qjs", "youtube:player_client=web_embedded", "--ignore-no-formats-error", "--skip-download", "--no-simulate", "--sub-langs en", "--sub-format json3", "--write-subs"} {
-		if !strings.Contains(sub, want) {
-			t.Errorf("subtitle args %q missing %q", sub, want)
-		}
+	var sent struct {
+		URLs   []string `json:"urls"`
+		Format string   `json:"format"`
 	}
-	if strings.Contains(sub, "--write-auto-sub") {
-		t.Errorf("subtitle args %q asked for auto captions for a manual track", sub)
+	if err := json.Unmarshal([]byte(srv.bodies[0]), &sent); err != nil {
+		t.Fatalf("request body is not JSON: %v (%s)", err, srv.bodies[0])
 	}
-}
-
-func TestFetchYouTubeFallsBackToAutoCaptions(t *testing.T) {
-	const autoOnly = `{"subtitles":{}, "automatic_captions":{"en":[{"ext":"json3"}]}}`
-	f := &fakeExec{t: t, info: autoOnly, payload: json3Body}
-	fet := newTestFetcher(f, nil)
-	got := fet.FetchYouTube(context.Background(), "j0ZZfIz9R1I")
-	if got.State != OK || got.Lang != "en" {
-		t.Fatalf("result = %+v", got)
+	if len(sent.URLs) != 1 || sent.URLs[0] != "https://www.youtube.com/watch?v=HDKUEXBF3B4" {
+		t.Errorf("urls = %v, want the watch URL", sent.URLs)
 	}
-	sub := strings.Join(f.subArgs[0], " ")
-	if !strings.Contains(sub, "--write-auto-sub") || strings.Contains(sub, "--write-subs") {
-		t.Errorf("subtitle args %q, want auto flag only", sub)
+	if sent.Format != "text" {
+		t.Errorf("format = %q, want text", sent.Format)
 	}
 }
 
-func TestFetchYouTubeLanguagePreference(t *testing.T) {
-	const info = `{"subtitles":{"de":[{}],"en":[{}]}, "automatic_captions":{"fr":[{}]}}`
-	f := &fakeExec{t: t, info: info, payload: json3Body}
-	fet := newTestFetcher(f, func(c *Config) { c.Langs = []string{"nl", "de"} })
-	got := fet.FetchYouTube(context.Background(), "HDKUEXBF3B4")
-	if got.State != OK || got.Lang != "de" {
-		t.Fatalf("result = %+v, want de chosen by preference", got)
+func TestFetchYouTubeTranscriptParagraphsBreakOnPauses(t *testing.T) {
+	page := "Title\nTranscript\n[0:00] first thought\n[0:10] still the first thought\n[2:00] a much later thought\n"
+	parsed, ok := parseTavilyTranscript(page)
+	if !ok {
+		t.Fatal("parseTavilyTranscript returned no text")
 	}
-	// A regional variant of a preferred language counts for it.
-	const regional = `{"subtitles":{"en-US":[{}]}, "automatic_captions":{}}`
-	f2 := &fakeExec{t: t, info: regional, payload: json3Body}
-	got = newTestFetcher(f2, nil).FetchYouTube(context.Background(), "wSwBy9v3eOg")
-	if got.State != OK || got.Lang != "en-US" {
-		t.Errorf("regional pick = %+v, want en-US", got)
+	want := "[0:00] first thought still the first thought\n\n[2:00] a much later thought"
+	if parsed != want {
+		t.Errorf("text = %q, want %q", parsed, want)
 	}
 }
 
-// plans/07 test 4: four outcomes, never a failure of the save.
 func TestFetchYouTubeStates(t *testing.T) {
-	t.Run("no caption tracks is unavailable", func(t *testing.T) {
-		f := &fakeExec{t: t, info: `{"subtitles":{}, "automatic_captions":{}}`}
-		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "jD3b1s-s9bk")
-		if got.State != Unavailable {
-			t.Errorf("state = %q (%s), want unavailable", got.State, got.Reason)
-		}
-		if f.subCalls != 0 {
-			t.Errorf("a subtitle was fetched for a video with no tracks")
-		}
-	})
-	t.Run("caption maps omitted by a throttled answer is error", func(t *testing.T) {
-		f := &fakeExec{t: t, info: `{"title":"some video"}`}
-		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
-		if got.State != Error || !strings.Contains(got.Reason, "caption maps") {
-			t.Errorf("result = %+v, want error for an answer with the maps omitted", got)
-		}
-		if f.subCalls != 0 {
-			t.Errorf("a subtitle was fetched for an answer with no caption maps")
-		}
-	})
-	t.Run("a removed video is unavailable", func(t *testing.T) {
-		f := &fakeExec{t: t, infoErr: "ERROR: [youtube] z3pV6FHvcgM: Video unavailable", infoCode: 1}
-		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "z3pV6FHvcgM")
+	t.Run("a Transcript heading with no stamped lines is unavailable", func(t *testing.T) {
+		srv := &tavilyServer{payloads: []string{tavilyBody("Title\nTranscript\nFollow along using the transcript.\nShow transcript\nImage 16 ### Channel\nVideo details\n")}}
+		got := newTestFetcher(t, srv, nil, nil).FetchYouTube(context.Background(), "7Cbsq83rJJw")
 		if got.State != Unavailable {
 			t.Errorf("state = %q (%s), want unavailable", got.State, got.Reason)
 		}
 	})
-	t.Run("unexpected failure is error", func(t *testing.T) {
-		f := &fakeExec{t: t, infoErr: "ERROR: [youtube] HDKUEXBF3B4: Unable to download webpage: connection reset", infoCode: 1}
-		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
+	t.Run("a page with no Transcript heading is unavailable", func(t *testing.T) {
+		srv := &tavilyServer{payloads: []string{tavilyBody("Title\nDescription\njust the description\n")}}
+		got := newTestFetcher(t, srv, nil, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
+		if got.State != Unavailable {
+			t.Errorf("state = %q (%s), want unavailable", got.State, got.Reason)
+		}
+	})
+	t.Run("a per-URL failure is error", func(t *testing.T) {
+		payload := `{"results":[],"failed_results":[{"url":"https://www.youtube.com/watch?v=HDKUEXBF3B4","error":"Failed to retrieve content"}]}`
+		srv := &tavilyServer{payloads: []string{payload}}
+		got := newTestFetcher(t, srv, nil, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
+		if got.State != Error || !strings.Contains(got.Reason, "Failed to retrieve content") {
+			t.Errorf("result = %+v, want error carrying the per-URL failure", got)
+		}
+	})
+	t.Run("a non-2xx answer is error", func(t *testing.T) {
+		srv := &tavilyServer{statuses: []int{http.StatusInternalServerError}, payloads: []string{"boom"}}
+		got := newTestFetcher(t, srv, nil, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
+		if got.State != Error || !strings.Contains(got.Reason, "500") {
+			t.Errorf("result = %+v, want error naming the status", got)
+		}
+	})
+	t.Run("an unparseable answer is error", func(t *testing.T) {
+		srv := &tavilyServer{payloads: []string{"not json at all"}}
+		got := newTestFetcher(t, srv, nil, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
 		if got.State != Error {
 			t.Errorf("state = %q, want error", got.State)
 		}
 	})
-	t.Run("missing binary is error", func(t *testing.T) {
-		f := &fakeExec{t: t}
-		f.runnerErrs = []error{os.ErrNotExist}
-		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
-		if got.State != Error || !strings.Contains(strings.ToLower(got.Reason), "yt-dlp") {
-			t.Errorf("result = %+v, want an error naming the missing binary", got)
+	t.Run("a missing key is an error naming the env var", func(t *testing.T) {
+		srv := &tavilyServer{}
+		fet := newTestFetcher(t, srv, nil, func(c *Config) { c.TavilyAPIKey = "" })
+		got := fet.FetchYouTube(context.Background(), "HDKUEXBF3B4")
+		if got.State != Error || !strings.Contains(got.Reason, "TAVILY_API_KEY") {
+			t.Errorf("result = %+v, want an error naming TAVILY_API_KEY", got)
 		}
-	})
-	t.Run("a subtitle the runner did not write is error", func(t *testing.T) {
-		f := &fakeExec{t: t, info: manualInfo, payload: json3Body, noFile: true}
-		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
-		if got.State != Error {
-			t.Errorf("state = %q, want error (advertised track came back empty)", got.State)
-		}
-	})
-	t.Run("an unparseable payload is unavailable", func(t *testing.T) {
-		f := &fakeExec{t: t, info: manualInfo, payload: "not json at all"}
-		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
-		if got.State != Unavailable {
-			t.Errorf("state = %q, want unavailable", got.State)
+		if len(srv.bodies) != 0 {
+			t.Errorf("made %d request(s) without a key", len(srv.bodies))
 		}
 	})
 	t.Run("a huge payload is too_large", func(t *testing.T) {
-		big := `{"events":[{"tStartMs":0,"segs":[{"utf8":"` + strings.Repeat("x", MaxPayloadBytes) + `"}]}]}`
-		f := &fakeExec{t: t, info: manualInfo, payload: big}
-		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
+		big := "Transcript\n[0:00] " + strings.Repeat("x", MaxPayloadBytes)
+		srv := &tavilyServer{payloads: []string{tavilyBody(big)}}
+		got := newTestFetcher(t, srv, nil, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
 		if got.State != TooLarge {
 			t.Errorf("state = %q, want too_large", got.State)
 		}
 	})
 	t.Run("a long transcript is capped, still ok", func(t *testing.T) {
-		events := make([]map[string]any, 0, 2000)
+		var lines []string
+		lines = append(lines, "Transcript")
 		for i := 0; i < 2000; i++ {
-			events = append(events, map[string]any{"tStartMs": i * 1000, "segs": []map[string]string{{"utf8": fmt.Sprintf("event%d ", i) + strings.Repeat("word ", 200)}}})
+			lines = append(lines, formatStamp(i*60)+" event"+strings.Repeat(" word", 200))
 		}
-		body, _ := json.Marshal(map[string]any{"events": events})
-		f := &fakeExec{t: t, info: manualInfo, payload: string(body)}
-		got := newTestFetcher(f, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
+		srv := &tavilyServer{payloads: []string{tavilyBody(strings.Join(lines, "\n"))}}
+		got := newTestFetcher(t, srv, nil, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
 		if got.State != OK {
-			t.Fatalf("state = %q, want ok", got.State)
+			t.Fatalf("state = %q (%s), want ok", got.State, got.Reason)
 		}
 		if len([]rune(got.Text)) > MaxChars {
 			t.Errorf("text is %d chars, cap %d", len([]rune(got.Text)), MaxChars)
 		}
-		if len([]rune(got.Text)) < MaxChars-1 {
+		if len([]rune(got.Text)) < MaxChars-10 {
 			t.Errorf("text is %d chars, want it capped at %d not thrown away", len([]rune(got.Text)), MaxChars)
 		}
 	})
 }
 
+// formatStamp writes a m:ss stamp the way Tavily's transcript lines carry them.
+func formatStamp(seconds int) string {
+	return "[" + cueStamp(time.Duration(seconds)*time.Second) + "]"
+}
+
 func TestFetchYouTubeRetriesA429WithBackoff(t *testing.T) {
-	const autoOnly = `{"subtitles":{}, "automatic_captions":{"en":[{"ext":"json3"}]}}`
-	f := &fakeExec{t: t, info: autoOnly, payload: json3Body}
-	// first info: 429; second info: success.
-	rateLimited := errors.New("exit status 1")
-	f.infoErr = "WARNING: Unable to download webpage: HTTP Error 429: Too Many Requests"
-	f.runnerErrs = []error{rateLimited, nil}
-	fet := newTestFetcher(f, nil)
-	got := fet.FetchYouTube(context.Background(), "94TqE7ynYWs")
+	clk := &fakeClock{now: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)}
+	srv := &tavilyServer{
+		statuses: []int{http.StatusTooManyRequests, http.StatusOK},
+		payloads: []string{"rate limited", tavilyBody(transcriptPage)},
+	}
+	fet := newTestFetcher(t, srv, clk, nil)
+	got := fet.FetchYouTube(context.Background(), "HDKUEXBF3B4")
 	if got.State != OK {
 		t.Fatalf("result = %+v, want ok after the 429 backoff", got)
 	}
-	if f.infoCalls != 2 {
-		t.Errorf("info calls = %d, want 2 (one retry)", f.infoCalls)
+	if len(srv.bodies) != 2 {
+		t.Errorf("requests = %d, want 2 (one retry)", len(srv.bodies))
 	}
-	wantBackoff := []time.Duration{8 * time.Second}
-	if len(f.sleeps) != 1 || f.sleeps[0] != wantBackoff[0] {
-		t.Errorf("sleeps = %v, want the 8s backoff", f.sleeps)
+	if len(clk.sleeps) != 1 || clk.sleeps[0] != 8*time.Second {
+		t.Errorf("sleeps = %v, want the 8s backoff", clk.sleeps)
 	}
 
 	// Rate-limited every time: error, after the backoffs are spent.
-	f2 := &fakeExec{t: t, info: autoOnly, payload: json3Body, infoErr: "HTTP Error 429: Too Many Requests"}
-	f2.runnerErrs = []error{rateLimited, rateLimited, rateLimited}
-	got = newTestFetcher(f2, nil).FetchYouTube(context.Background(), "94TqE7ynYWs")
+	srv2 := &tavilyServer{
+		statuses: []int{http.StatusTooManyRequests, http.StatusTooManyRequests, http.StatusTooManyRequests},
+		payloads: []string{"rate limited", "rate limited", "rate limited"},
+	}
+	clk2 := &fakeClock{now: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)}
+	got = newTestFetcher(t, srv2, clk2, nil).FetchYouTube(context.Background(), "HDKUEXBF3B4")
 	if got.State != Error || !strings.Contains(got.Reason, "rate") {
 		t.Errorf("result = %+v, want a rate-limited error", got)
 	}
 	want := []time.Duration{8 * time.Second, 20 * time.Second}
-	if len(f2.sleeps) != len(want) || f2.sleeps[0] != want[0] || f2.sleeps[1] != want[1] {
-		t.Errorf("sleeps = %v, want %v", f2.sleeps, want)
+	if len(clk2.sleeps) != len(want) || clk2.sleeps[0] != want[0] || clk2.sleeps[1] != want[1] {
+		t.Errorf("sleeps = %v, want %v", clk2.sleeps, want)
 	}
 }
 
 func TestFetchYouTubeCachesSuccessesAndSpacesFetches(t *testing.T) {
-	const autoOnly = `{"subtitles":{}, "automatic_captions":{"en":[{"ext":"json3"}]}}`
-	f := &fakeExec{t: t, info: autoOnly, payload: json3Body}
-	fet := newTestFetcher(f, nil)
+	clk := &fakeClock{now: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)}
+	srv := &tavilyServer{payloads: []string{
+		tavilyBody(transcriptPage),
+		tavilyBody(transcriptPage),
+		tavilyBody(transcriptPage),
+	}}
+	fet := newTestFetcher(t, srv, clk, nil)
 	first := fet.FetchYouTube(context.Background(), "94TqE7ynYWs")
 	if first.State != OK {
 		t.Fatalf("first = %+v", first)
@@ -331,22 +302,22 @@ func TestFetchYouTubeCachesSuccessesAndSpacesFetches(t *testing.T) {
 	if again.State != OK || again.Text != first.Text {
 		t.Errorf("cached result = %+v", again)
 	}
-	if f.infoCalls != 1 {
-		t.Errorf("info calls = %d, want 1 while the cache holds", f.infoCalls)
+	if len(srv.bodies) != 1 {
+		t.Errorf("requests = %d, want 1 while the cache holds", len(srv.bodies))
 	}
 	// A different video waits the minimum gap before its first call.
-	before := len(f.sleeps)
+	before := len(clk.sleeps)
 	other := fet.FetchYouTube(context.Background(), "HDKUEXBF3B4")
 	if other.State != OK {
 		t.Fatalf("other = %+v", other)
 	}
-	if len(f.sleeps) <= before || f.sleeps[len(f.sleeps)-1] != 2*time.Second {
-		t.Errorf("sleeps = %v, want a 2s gap before the second fetch", f.sleeps[before:])
+	if len(clk.sleeps) <= before || clk.sleeps[len(clk.sleeps)-1] != 2*time.Second {
+		t.Errorf("sleeps = %v, want a 2s gap before the second fetch", clk.sleeps[before:])
 	}
 	// Past the TTL the same video is fetched again.
-	f.now = f.now.Add(2 * time.Hour)
+	clk.advance(2 * time.Hour)
 	_ = fet.FetchYouTube(context.Background(), "94TqE7ynYWs")
-	if f.infoCalls != 3 {
-		t.Errorf("info calls = %d, want a refetch after the cache expired", f.infoCalls)
+	if len(srv.bodies) != 3 {
+		t.Errorf("requests = %d, want a refetch after the cache expired", len(srv.bodies))
 	}
 }
