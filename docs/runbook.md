@@ -226,7 +226,7 @@ surface for the library: the download is a presigned GET, which is the same capa
 The reader's Listen button is on only when both variables are in `~/Harbor/.env`:
 
 ```
-HARBOR_GLIMMER_URL=https://lepotato.taild95077.ts.net:8900
+HARBOR_GLIMMER_URL=http://172.31.240.1:8900
 HARBOR_GLIMMER_TOKEN=<the value of GLIMMER_TOKEN_HARBOR in ~/Glimmer/.env>
 ```
 
@@ -239,9 +239,9 @@ reach the browser.
 Two box facts to check before the first live Listen:
 
 - **Network.** Glimmer listens on loopback only, so the container reaches it through Glimmer's
-  `glimmer-bridge.socket` on Harbor's Docker gateway: set
-  `HARBOR_GLIMMER_URL=http://172.31.240.1:8900` (the unit is in Glimmer's `deploy/bridge`, installed
-  by its `deploy/install.sh` when `harbor_egress` exists). The bridge forwards to Glimmer's
+  `glimmer-bridge.socket` on Harbor's Docker gateway, which is why the URL is
+  `http://172.31.240.1:8900` (the unit is in Glimmer's `deploy/bridge`, installed by its
+  `deploy/install.sh` when `harbor_egress` exists). The bridge forwards to Glimmer's
   bearer-only loopback listener `127.0.0.1:8901`, which refuses the Tailscale header, so only the
   token opens it. Harbor's egress firewall is unchanged: the gateway address is host-local
   (`docker/security-notes.md`).
