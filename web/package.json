@@ -15,6 +15,7 @@
 		"e2e": "playwright test"
 	},
 	"devDependencies": {
+		"@autumnsgrove/readalong": "github:AutumnsGrove/Glimmer#02f8542c53f6225c6280003d9b3f4a5eb81a4a7c&path:/packages/readalong",
 		"@playwright/test": "^1.65.1",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.3.1",

@@ -1473,6 +1473,14 @@ the first real import. Details, the milestone, and the cut list are in
   clock. Failures show a host sentence in the dock, never a provider's message; the server log keeps
   the detail. Full contract: Glimmer's `docs/API.md` and `PLAN.md` D59.
 
+**Settled in the 2026-12-19 shared-client pass**
+
+- The reader's Listen control now uses `@autumnsgrove/readalong` (Glimmer D60), installed as a pnpm git
+  dependency pinned to a Glimmer commit (`packages/readalong`). The package owns the clock math, the
+  multi-part audio controller and the moving-word overlay boxes; Harbor keeps its own reader, text
+  normalisation, DOM source map, listen routes and styling, and its reader page is the host's listen flow
+  plus a thin binding to the controller.
+
 **Also settled**
 
 - Go for the potato service; SvelteKit embedded (Python loses on deployment and memory).
