@@ -1,6 +1,6 @@
 # Phase 7 — Transcripts: video and podcasts become readable
 
-**Status:** ◐ built, not yet demoed — S8 passed 2026-12-18, and the video source was replaced on 2026-12-19: the bundled yt-dlp + quickjs-ng binaries swap-thrashed the 2 GB potato into a hard lockup during the first transcript backfill, so video transcripts now come from Tavily's Extract API (`TAVILY_API_KEY`, one HTTPS call, no child processes). The `transcripts` package, store + pipeline wiring, `harbor enrich --transcripts`, the item-page transcript panel and podcasts have landed on main. The exit demo on the potato is outstanding · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
+**Status:** ◐ built and demoed on the potato 2026-12-20 (`r527.f910aa5`): the video source is Tavily's Extract API (`TAVILY_API_KEY`, one HTTPS call, no child processes — the yt-dlp + quickjs-ng path that came before it hung the potato on 2026-12-19 and was removed the same night), the `transcripts` package, store + pipeline wiring, `harbor enrich --transcripts`, the item-page transcript panel and podcasts are live, and the backfill gave 171 of 355 videos a transcript. See "What actually happened" for the demo and what did not pass · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
 [K4](../open-questions.md) · **Depends on:** phase 3 only (nothing here uses media) · **Gate:**
 [S8](spikes.md#s8--video-transcript-source-from-the-potatos-ip) · **Est:** 1 evening + the spike
 
@@ -107,6 +107,59 @@ Demo:
    nothing downloaded.
 5. Re-save the same video → no second caption fetch (assert in the log).
 6. Record the real fetch success rate over the 10-video spike set and put the number in the S8 verdict.
+
+## What actually happened (2026-12-19 – 2026-12-20)
+
+**The source changed mid-phase.** The S8 recipe (bundled yt-dlp + quickjs-ng) was built, deployed and
+started on its first backfill on 2026-12-19 — and took the potato, and the homelab with it, offline:
+two child processes per video (PyInstaller unpacking into tmpfs, quickjs solving YouTube's challenge)
+swap-thrashed the 2 GB board into a hard lockup until a power cycle. That path was removed the same
+night (#168); video transcripts now come from **Tavily's Extract API** (`TAVILY_API_KEY`, one HTTPS
+call per video, free tier 1,000 requests/month), and the runtime is back to
+`distroless/static-debian12` with no child processes.
+
+**Backfill on the real library (2026-12-20, `r527.f910aa5`):**
+
+- `harbor enrich --transcripts --dry-run` → **355 videos** waiting (the `oembed.v1` rows phase 3 filed
+  from public metadata).
+- First a batch of 20 (approved as a batch): drained in under 2 minutes — 7 `ok`, 12 `unavailable`,
+  box at load 0.5 with ~800 MB free. Then the remaining 348 (approved): drained in about 28 minutes
+  at ~15–20 a minute.
+- Final: **171 videos carry a transcript (`ok`)** and a full model pass (summary, tags, embedding);
+  **184 are `unavailable`** — 72 of them had a readable page and were summarised from the page itself,
+  112 stayed `oembed.v1` rows with no text to summarise. One video (`How We Built The ISS`) came
+  back `error` — the write call returned no summary — and the queue retried it at 18:21Z and filed
+  it `ready` from its page. One row (`deep house therapy`) still carries `transcript_state = error`
+  and is due for a transcript retry on the next `harbor enrich --transcripts`.
+- Model cost of the whole backfill: write +237 calls / +$0.094, classify +237 / +$0.009, embed +234 /
+  +$0.0006; month-to-date $0.14. Tavily: ~360 of the 1,000 free monthly requests.
+
+**Demo, on the real library:**
+
+1. **Fresh saves.** A podcast with a published SRT transcript (`podpage.com/podcasting-20/cridle-tickle/`)
+   → `ok`, 68,611 chars, timed paragraphs, summary and tags from it; a podcast without one
+   (`dwarkesh.com/p/rsiobjections`) → `unavailable`. A fresh YouTube video whose page Tavily extracts
+   with its transcript (`youtube.com/watch?v=kCc8FmEb1nY`) → `ok`, 108,989 chars, `lang=en`; three
+   other fresh YouTube links (3Blue1Brown's neural-network video, the Rick Astley video, the
+   event-loop talk) → `unavailable` ("no stamped transcript in the extracted page"). So whether a
+   fresh YouTube link gets a transcript depends on Tavily's extraction of that page; the library-wide
+   **171/355 (~48%)** is the real rate. This half of criterion 1 is therefore only partly met on
+   fresh links.
+2. **Search.** "how many Stanley Cups did he win" (spoken ~90k chars into *Deep Dive into LLMs like
+   ChatGPT*) finds that item with a transcript snippet. Transcript matches rank below a body-text
+   match (bm25 weight 0.1 on `transcript_text`, plans/07 test 5).
+3. **Panel.** Opened the item page in a real browser (Playwright against the potato) for "Building a
+   COZY CABIN IN THE WOODS": 19 timestamp links (first `?t=8s`), and the find box marks 32 hits for
+   "cabin".
+4. **Podcast.** Covered in 1.
+5. **Re-save.** Re-saving the cozy-cabin URL merged (`merged: true`), left the row `ready`, did not
+   change `transcript_fetched_at`, and the log shows no transcript fetch afterwards.
+6. **S8's numbers** stand in the spike record; the Tavily rate on the real library is the 171/355 above.
+
+The fresh demo saves were removed afterwards (soft-deleted; they sit in Recently deleted until the
+30-day purge). Left open: the 112 `unavailable` `oembed.v1` rows (no text from Tavily or the page, so
+nothing to summarise); `transcript_lang` is empty for a podcast unless its feed transcript tag carries
+a language attribute (the demo feed's did not).
 
 ## Risks
 

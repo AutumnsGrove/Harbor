@@ -46,11 +46,6 @@ services:
       - 1.0.0.1
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
-    # /tmp is executable because yt-dlp's standalone binary unpacks its bundled
-    # Python libraries there and dlopens them: with Docker's default noexec
-    # tmpfs every transcript fetch dies in the loader ("failed to map segment
-    # from shared object"), phase 7 / spike S8. The container still drops all
-    # capabilities, sets no-new-privileges and mounts its root read-only.
     tmpfs: ['/tmp']
 
     healthcheck:
