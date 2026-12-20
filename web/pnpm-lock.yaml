@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@autumnsgrove/readalong':
+        specifier: github:AutumnsGrove/Glimmer#02f8542c53f6225c6280003d9b3f4a5eb81a4a7c&path:/packages/readalong
+        version: https://codeload.github.com/AutumnsGrove/Glimmer/tar.gz/02f8542c53f6225c6280003d9b3f4a5eb81a4a7c#path:/packages/readalong
       '@playwright/test':
         specifier: ^1.65.1
         version: 1.65.1
@@ -43,6 +46,10 @@ importers:
         version: 5.1.1(jsdom@31.0.1)(vite@8.3.8)
 
 packages:
+
+  '@autumnsgrove/readalong@https://codeload.github.com/AutumnsGrove/Glimmer/tar.gz/02f8542c53f6225c6280003d9b3f4a5eb81a4a7c#path:/packages/readalong':
+    resolution: {path: /packages/readalong, tarball: https://codeload.github.com/AutumnsGrove/Glimmer/tar.gz/02f8542c53f6225c6280003d9b3f4a5eb81a4a7c}
+    version: 0.1.0
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -806,6 +813,8 @@ packages:
     resolution: {integrity: sha512-msJxIvYDYcoNL+PJsu+7qmpDWsYmAxTY+2TNYXXF0hzBzBk0BMecOqDOG/EckUoKCuKwObfbugIl8QpqHDXeFA==}
 
 snapshots:
+
+  '@autumnsgrove/readalong@https://codeload.github.com/AutumnsGrove/Glimmer/tar.gz/02f8542c53f6225c6280003d9b3f4a5eb81a4a7c#path:/packages/readalong': {}
 
   '@babel/code-frame@7.29.7':
     dependencies:

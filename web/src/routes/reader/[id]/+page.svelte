@@ -19,13 +19,12 @@
 	import { paintHighlights } from '#lib/reader/paint';
 	import {
 		boxesForRange,
-		elapsedForPart,
+		createReadAlong,
+		fillWordBoxes,
 		formatClock,
-		partStartMs,
 		totalDurationMs,
-		wordIndexAt,
-		type WordBox
-	} from '#lib/reader/listen';
+		type ReadAlong
+	} from '@autumnsgrove/readalong';
 
 	import Icon from '../../../lib/components/Icon.svelte';
 
@@ -58,8 +57,10 @@
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 	// ── Listen: Glimmer narration through Harbor's proxy ─────────────────────
-	// The host owns the reader; listening adds a moving word highlight painted
-	// as an overlay over the text (never rewriting it) and a host-styled dock.
+	// The host owns the reader; @autumnsgrove/readalong owns the clock, the
+	// audio parts and the moving-word overlay boxes. Listening adds a soft ink
+	// wash over the active word as a sibling layer, never an edit to the
+	// reader's DOM, and a host-styled dock.
 	const LISTEN_POLL_MS = 1200;
 
 	let listening = $state(false);
@@ -71,18 +72,22 @@
 	let listenTotal = $state(0);
 	let listenRun = 0;
 
-	let partIndex = $state(0);
 	let playing = $state(false);
 	let elapsedMs = $state(0);
 	let activeWord = $state<{ start: number; end: number } | null>(null);
-	let wordBoxes = $state<WordBox[]>([]);
 	let audioEl = $state<HTMLAudioElement | null>(null);
+	let overlayEl = $state<HTMLElement | null>(null);
 	let readingWrapEl = $state<HTMLElement | null>(null);
 	let spanCache: { el: HTMLElement; mapped: SpanIndex } | null = null;
-	let rafId: number | null = null;
+	let player: ReadAlong | null = null;
+	let playerAudio: HTMLAudioElement | null = null;
+
+	function listenPart(part: { audio: string; duration_ms: number }) {
+		return { audio: part.audio, durationMs: part.duration_ms };
+	}
 
 	const listenDuration = $derived(
-		listenReady ? totalDurationMs(listenReady.parts, listenReady.duration_ms) : 0
+		listenReady ? totalDurationMs(listenReady.parts.map(listenPart), listenReady.duration_ms) : 0
 	);
 	const listenShowDock = $derived(listening && reader?.listen === true);
 
@@ -108,37 +113,48 @@
 		return new Promise((resolve) => setTimeout(resolve, ms));
 	}
 
-	function stopTicking() {
-		if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-		rafId = null;
+	function bindPlayer(): ReadAlong | null {
+		const audio = audioEl;
+		if (!audio) return null;
+		if (player && playerAudio === audio) return player;
+		player?.destroy();
+		playerAudio = audio;
+		player = createReadAlong({
+			audio,
+			onWord: (word) => {
+				activeWord = word ? { start: word[0], end: word[1] } : null;
+			},
+			onTime: (ms) => {
+				elapsedMs = ms;
+			},
+			onState: (state) => {
+				playing = state === 'playing';
+				if (state === 'error') {
+					listenReady = null;
+					listenPreparing = false;
+					listenError = "Couldn't play the audio for this article. Try Listen again in a moment.";
+				}
+			}
+		});
+		return player;
 	}
 
-	function updateClock() {
-		const audio = audioEl;
-		const ready = listenReady;
-		if (!audio || !ready) return;
-		elapsedMs = elapsedForPart(ready.parts, partIndex, Math.round(audio.currentTime * 1000));
-		const index = wordIndexAt(ready.words, elapsedMs);
-		if (index < 0) {
-			activeWord = null;
+	function releasePlayer() {
+		player?.destroy();
+		player = null;
+		playerAudio = null;
+	}
+
+	// The audio element lives in the dock, so the controller is created when it
+	// mounts and torn down when the dock closes.
+	$effect(() => {
+		if (!audioEl) {
+			releasePlayer();
 			return;
 		}
-		const word = ready.words[index];
-		if (!word) return;
-		if (activeWord?.start !== word[0] || activeWord?.end !== word[1]) {
-			activeWord = { start: word[0], end: word[1] };
-		}
-	}
-
-	function startTicking() {
-		if (typeof requestAnimationFrame !== 'function') return;
-		stopTicking();
-		const step = () => {
-			updateClock();
-			rafId = requestAnimationFrame(step);
-		};
-		rafId = requestAnimationFrame(step);
-	}
+		bindPlayer();
+		return () => releasePlayer();
+	});
 
 	function stopListening() {
 		listenRun++;
@@ -150,17 +166,9 @@
 		listenDone = 0;
 		listenTotal = 0;
 		playing = false;
-		partIndex = 0;
 		elapsedMs = 0;
 		activeWord = null;
-		wordBoxes = [];
-		stopTicking();
-		const audio = audioEl;
-		if (audio) {
-			audio.pause();
-			audio.removeAttribute('src');
-			audio.load();
-		}
+		player?.stop();
 	}
 
 	function toggleListening() {
@@ -172,13 +180,19 @@
 		listenPreparing = false;
 		listenError = null;
 		listenReady = ready;
-		partIndex = 0;
 		elapsedMs = 0;
 		activeWord = null;
 		void (async () => {
 			await tick();
 			if (!listenReady) return;
-			beginPart(0, true);
+			const audio = bindPlayer();
+			if (!audio) return;
+			audio.load({
+				parts: ready.parts.map(listenPart),
+				words: ready.words,
+				durationMs: totalDurationMs(ready.parts.map(listenPart), ready.duration_ms)
+			});
+			await audio.play();
 		})();
 	}
 
@@ -186,13 +200,7 @@
 		const data = reader;
 		if (!data || !data.listen) return;
 		const run = ++listenRun;
-		const audio = audioEl;
-		if (audio) {
-			audio.pause();
-			audio.removeAttribute('src');
-			audio.load();
-		}
-		stopTicking();
+		player?.stop();
 		listening = true;
 		listenPreparing = true;
 		listenReady = null;
@@ -201,10 +209,8 @@
 		listenDone = 0;
 		listenTotal = 0;
 		playing = false;
-		partIndex = 0;
 		elapsedMs = 0;
 		activeWord = null;
-		wordBoxes = [];
 		try {
 			let answer = await api.items.listenStart(data.item.id);
 			while (true) {
@@ -239,110 +245,40 @@
 		}
 	}
 
-	function beginPart(index: number, autoplay: boolean) {
-		const ready = listenReady;
-		const audio = audioEl;
-		if (!ready || !audio) return;
-		const part = ready.parts[index];
-		if (!part) return;
-		partIndex = index;
-		elapsedMs = partStartMs(ready.parts, index);
-		audio.src = part.audio;
-		audio.load();
-		if (autoplay) void playAudio();
-	}
-
-	async function playAudio() {
-		const audio = audioEl;
-		if (!audio || !listenReady) return;
-		try {
-			await audio.play();
-			playing = true;
-		} catch {
-			// Autoplay was refused; the Play button in the dock is the way in.
-			playing = false;
-		}
-	}
-
 	function togglePlay() {
-		const audio = audioEl;
-		if (!audio || !listenReady) return;
-		if (playing) {
-			audio.pause();
-			playing = false;
-		} else {
-			const part = listenReady.parts[partIndex];
-			if (!part) return;
-			if (!audio.getAttribute('src')) {
-				beginPart(partIndex, true);
-				return;
-			}
-			void playAudio();
-		}
-	}
-
-	function onAudioPlay() {
-		playing = true;
-		updateClock();
-		startTicking();
-	}
-
-	function onAudioPause() {
-		playing = false;
-		stopTicking();
-		updateClock();
-	}
-
-	function onAudioEnded() {
-		const ready = listenReady;
-		if (!ready) return;
-		if (partIndex + 1 < ready.parts.length) {
-			beginPart(partIndex + 1, true);
-			return;
-		}
-		playing = false;
-		stopTicking();
-		elapsedMs = totalDurationMs(ready.parts, ready.duration_ms);
-		updateClock();
-	}
-
-	function onAudioError() {
-		const audio = audioEl;
-		if (!listening || !audio || !audio.getAttribute('src')) return;
-		stopTicking();
-		playing = false;
-		listenReady = null;
-		listenPreparing = false;
-		listenError = "Couldn't play the audio for this article. Try Listen again in a moment.";
+		void player?.toggle();
 	}
 
 	// The overlay is positioned from the word's own DOM range through Harbor's
 	// existing source map, so the reader's DOM and its highlights are untouched.
 	function repositionWord() {
+		const layer = overlayEl;
+		if (!layer) return;
 		const data = reader;
 		const el = articleEl;
 		const wrap = readingWrapEl;
 		if (!data || !el || !wrap || !activeWord) {
-			wordBoxes = [];
+			fillWordBoxes(layer, [], 'listen-word-box');
 			return;
 		}
 		if (!spanCache || spanCache.el !== el) {
 			const mapped = indexed(el);
 			if (mapped.text !== data.text) {
 				spanCache = null;
-				wordBoxes = [];
+				fillWordBoxes(layer, [], 'listen-word-box');
 				return;
 			}
 			spanCache = { el, mapped };
 		}
 		const range = spanRange(spanCache.mapped, data.text, activeWord.start, activeWord.end);
-		wordBoxes = range ? boxesForRange(range, wrap) : [];
+		fillWordBoxes(layer, range ? boxesForRange(range, wrap) : [], 'listen-word-box');
 	}
 
 	$effect(() => {
 		void activeWord;
 		void articleEl;
 		void readingWrapEl;
+		void overlayEl;
 		void reader?.text;
 		repositionWord();
 	});
@@ -356,12 +292,7 @@
 
 	onDestroy(() => {
 		listenRun++;
-		stopTicking();
-		const audio = audioEl;
-		if (audio) {
-			audio.pause();
-			audio.removeAttribute('src');
-		}
+		releasePlayer();
 	});
 
 	async function load(itemId: string) {
@@ -669,17 +600,8 @@
 							class="listen-word"
 							aria-hidden="true"
 							data-word-start={activeWord?.start ?? ''}
-						>
-							{#each wordBoxes as box, i (i)}
-								<span
-									class="listen-word-box"
-									style:left={`${box.left}px`}
-									style:top={`${box.top}px`}
-									style:width={`${box.width}px`}
-									style:height={`${box.height}px`}
-								></span>
-							{/each}
-						</div>
+							bind:this={overlayEl}
+						></div>
 					{/if}
 					<div class="reading" bind:this={articleEl}>
 						{@html reader.html}
@@ -852,13 +774,6 @@
 				<button class="btn sm ghost" type="button" onclick={stopListening}>Close</button>
 			{/if}
 		</div>
-		<audio
-			bind:this={audioEl}
-			preload="auto"
-			onplay={onAudioPlay}
-			onpause={onAudioPause}
-			onended={onAudioEnded}
-			onerror={onAudioError}
-		></audio>
+		<audio bind:this={audioEl} preload="auto"></audio>
 	{/if}
 </div>
