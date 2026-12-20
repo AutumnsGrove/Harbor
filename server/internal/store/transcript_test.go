@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,5 +133,36 @@ func TestQueueVideoTranscriptsRequeuesOnlyFinishedOEmbedVideos(t *testing.T) {
 	queued2, remaining2, err := s.QueueVideoTranscripts(ctx, -1, 0)
 	if err != nil || queued2 != 1 || remaining2 != 0 {
 		t.Errorf("second batch = %d queued, %d remaining, %v; want 1 and 0", queued2, remaining2, err)
+	}
+}
+
+// plans/07 test 5: a phrase in a video's transcript is findable, but it ranks
+// below the same phrase in an item's own page text (weight, not exclusion).
+func TestTranscriptMatchesRankBelowBodyText(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	body := mustCreate(t, s, ItemInput{
+		ID: "body", URL: ptr("https://example.test/zanzibar"), Title: "The protocol",
+		ContentText: "the zanzibar protocol is described here at length: " + strings.Repeat("padding words ", 40),
+	})
+	spoken := mustCreate(t, s, ItemInput{
+		ID: "spoken", URL: ptr("https://www.youtube.com/watch?v=HDKUEXBF3B4"), Title: "A talk",
+	})
+	if _, err := s.SetTranscript(ctx, spoken.ID, Transcript{
+		Text: "zanzibar", State: TranscriptOK, Lang: "en", FetchedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = body
+
+	hits, err := s.SearchFTS(ctx, `"zanzibar"`, SearchFilter{}, 10)
+	if err != nil {
+		t.Fatalf("SearchFTS: %v", err)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("hits = %+v, want both items (the transcript one must be findable)", hits)
+	}
+	if hits[0].ID != "body" {
+		t.Errorf("order = %s, %s; want the body-text match first", hits[0].ID, hits[1].ID)
 	}
 }
