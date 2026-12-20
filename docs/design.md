@@ -619,7 +619,9 @@ The cap and the text-vs-scan threshold are config values, not hard-coded guesses
    in a local child process. The potato's IP is walled by Google's `/sorry/` page and the caption
    endpoint answers 200 with 0 bytes without a browser PO token (spike S8, 2026-12-18), so the page
    is read on Tavily's side and Harbor keeps the stamped transcript lines from its answer. No
-   cookies, no login, no browser stack. Extract the video id and post the watch URL.
+   cookies, no login, no browser stack. Extract the video id and post the watch URL. Record
+   `transcript_lang` from the first `HARBOR_TRANSCRIPT_LANG` entry (default `en`); the text itself
+   is whatever transcript Tavily's page read returns.
 2. **Throttle the fetches.** One fetch at a time process-wide, a minimum gap between fetches, 429
    backoff, and a short cache of successes. A failed answer or a page with no stamped transcript is
    `error` or `unavailable`, never a failed save.

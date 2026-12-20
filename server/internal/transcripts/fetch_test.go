@@ -135,6 +135,9 @@ func TestFetchYouTubeGetsTheStampedTranscript(t *testing.T) {
 	if got.State != OK {
 		t.Fatalf("result = %+v, want ok", got)
 	}
+	if got.Lang != "en" {
+		t.Errorf("lang = %q, want the configured label en", got.Lang)
+	}
 	if got.Text != "[0:00] Hello there, general Kenobi." {
 		t.Errorf("text = %q, want paragraphs stamped with their start time and free of the header", got.Text)
 	}
@@ -156,6 +159,20 @@ func TestFetchYouTubeGetsTheStampedTranscript(t *testing.T) {
 	}
 	if sent.Format != "text" {
 		t.Errorf("format = %q, want text", sent.Format)
+	}
+}
+
+func TestFetchYouTubeTranscriptDoesNotDoubleClean(t *testing.T) {
+	// An entity that decodes to angle brackets must survive: cleaning twice
+	// would decode &lt; then strip the decoded "< ... >" as a tag.
+	page := "Title\nTranscript\n[0:00] if a &lt; b and c &gt; d then run\n"
+	parsed, ok := parseTavilyTranscript(page)
+	if !ok {
+		t.Fatal("parseTavilyTranscript returned no text")
+	}
+	want := "[0:00] if a < b and c > d then run"
+	if parsed != want {
+		t.Errorf("text = %q, want %q", parsed, want)
 	}
 }
 
@@ -210,13 +227,17 @@ func TestFetchYouTubeStates(t *testing.T) {
 	})
 	t.Run("a missing key is an error naming the env var", func(t *testing.T) {
 		srv := &tavilyServer{}
-		fet := newTestFetcher(t, srv, nil, func(c *Config) { c.TavilyAPIKey = "" })
+		clk := &fakeClock{now: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)}
+		fet := newTestFetcher(t, srv, clk, func(c *Config) { c.TavilyAPIKey = "" })
 		got := fet.FetchYouTube(context.Background(), "HDKUEXBF3B4")
 		if got.State != Error || !strings.Contains(got.Reason, "TAVILY_API_KEY") {
 			t.Errorf("result = %+v, want an error naming TAVILY_API_KEY", got)
 		}
 		if len(srv.bodies) != 0 {
 			t.Errorf("made %d request(s) without a key", len(srv.bodies))
+		}
+		if len(clk.sleeps) != 0 {
+			t.Errorf("sleeps = %v, want none for a missing key", clk.sleeps)
 		}
 	})
 	t.Run("a huge payload is too_large", func(t *testing.T) {

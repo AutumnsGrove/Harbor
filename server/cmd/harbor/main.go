@@ -164,8 +164,13 @@ func enrichmentProcessor(cfg build.Config, library *store.Store, log *slog.Logge
 	// episode page, its feed and the published transcript through the guarded
 	// fetcher.
 	podcastClient := fetch.New()
+	transcriptLang := ""
+	if len(cfg.TranscriptLang) > 0 {
+		transcriptLang = cfg.TranscriptLang[0]
+	}
 	pipeline.Transcripts = transcripts.New(transcripts.Config{
 		TavilyAPIKey: cfg.TavilyAPIKey,
+		Lang:         transcriptLang,
 		Log:          log,
 		Get: func(ctx context.Context, rawURL string) ([]byte, string, error) {
 			page, err := podcastClient.Get(ctx, rawURL)

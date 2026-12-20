@@ -96,6 +96,10 @@ type Config struct {
 	TavilyAPIKey string
 	// TavilyURL is the Extract endpoint. Default "https://api.tavily.com/extract".
 	TavilyURL string
+	// Lang is the language label recorded on a successful transcript
+	// (transcript_lang). Tavily's Extract returns the page's own transcript
+	// text; the default label is "en".
+	Lang string
 	// Log defaults to slog.Default().
 	Log *slog.Logger
 	// Timeout bounds one Extract call.
@@ -139,6 +143,9 @@ func New(cfg Config) *Fetcher {
 	if strings.TrimSpace(cfg.TavilyURL) == "" {
 		cfg.TavilyURL = defaultTavilyURL
 	}
+	if strings.TrimSpace(cfg.Lang) == "" {
+		cfg.Lang = "en"
+	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
@@ -171,6 +178,12 @@ func New(cfg Config) *Fetcher {
 // FetchYouTube gets the transcript for an eleven-character YouTube video id.
 // Every outcome is a Result; the only error path is a cancelled context.
 func (f *Fetcher) FetchYouTube(ctx context.Context, videoID string) Result {
+	// Without a key every fetch fails the same way: report it before taking
+	// the gate or spending the process-wide gap, so a backfill with no key is
+	// instant instead of 2 s per video.
+	if strings.TrimSpace(f.cfg.TavilyAPIKey) == "" {
+		return Result{State: Error, Reason: "transcript fetch is not configured: TAVILY_API_KEY is empty"}
+	}
 	if result, ok := f.cached(videoID); ok {
 		return result
 	}
@@ -189,10 +202,6 @@ func (f *Fetcher) FetchYouTube(ctx context.Context, videoID string) Result {
 		return Result{State: Error, Reason: "transcript fetch cancelled"}
 	}
 	defer f.markDone()
-
-	if strings.TrimSpace(f.cfg.TavilyAPIKey) == "" {
-		return Result{State: Error, Reason: "transcript fetch is not configured: TAVILY_API_KEY is empty"}
-	}
 
 	for attempt := 0; ; attempt++ {
 		result, rateLimited := f.once(ctx, videoID)
@@ -288,7 +297,7 @@ func (f *Fetcher) once(ctx context.Context, videoID string) (Result, bool) {
 	if runes := []rune(text); len(runes) > MaxChars {
 		text = string(runes[:MaxChars])
 	}
-	return Result{State: OK, Text: text}, false
+	return Result{State: OK, Text: text, Lang: f.cfg.Lang}, false
 }
 
 // truncate shortens an error detail for a log line and the item's reason.

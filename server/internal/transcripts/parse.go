@@ -396,11 +396,13 @@ func parseTavilyTranscript(raw string) (string, bool) {
 		if err != nil {
 			continue
 		}
-		text := collapseSpace(cleanText(match[2]))
-		if text == "" {
+		// Keep the raw words: TimedPlain runs cleanText once. Cleaning here as
+		// well would strip on the second pass what the first pass decoded — an
+		// entity like &lt;b&gt; would decode to a tag and then vanish.
+		if strings.TrimSpace(match[2]) == "" {
 			continue
 		}
-		cues = append(cues, Cue{Start: at, End: at, Text: text})
+		cues = append(cues, Cue{Start: at, End: at, Text: match[2]})
 	}
 	if len(cues) == 0 {
 		return "", false
