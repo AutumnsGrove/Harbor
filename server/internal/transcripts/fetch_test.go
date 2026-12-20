@@ -236,6 +236,13 @@ func TestFetchYouTubeStates(t *testing.T) {
 		if len(srv.bodies) != 0 {
 			t.Errorf("made %d request(s) without a key", len(srv.bodies))
 		}
+		// A second video catches a reintroduced gap: the first fetch leaves
+		// lastDone set, so waitGap would sleep 2 s before the key check if the
+		// check moved back behind it.
+		got = fet.FetchYouTube(context.Background(), "dQw4w9WgXcQ")
+		if got.State != Error || !strings.Contains(got.Reason, "TAVILY_API_KEY") {
+			t.Errorf("second result = %+v, want the missing-key error", got)
+		}
 		if len(clk.sleeps) != 0 {
 			t.Errorf("sleeps = %v, want none for a missing key", clk.sleeps)
 		}
