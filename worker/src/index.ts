@@ -502,7 +502,9 @@ route('GET', '/presign', 'potato', async (c) => {
 		// No R2 credential yet: say so instead of signing something that will 403.
 		return json({ error: 'presign is not configured' }, 503);
 	}
-	return json(await presign(c.env, key, bucketFor(c.env, scope), nowSeconds()));
+	const download = c.req.query('download') === '1';
+	if (download && scope !== 'archive') return json({ error: 'download is only allowed for archives' }, 400);
+	return json(await presign(c.env, key, bucketFor(c.env, scope), nowSeconds(), download));
 });
 
 // ── no read path, and no surprises ──────────────────────────────────────────

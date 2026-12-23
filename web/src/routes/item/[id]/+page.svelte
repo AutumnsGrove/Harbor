@@ -590,6 +590,11 @@
 					<Icon name="external-link" /> Open original
 				</a>
 			{/if}
+			{#if entry.archive && (entry.archive.html || entry.archive.screenshot)}
+				<a class="btn" href={`/archive/${entry.id}`}>
+					<Icon name="file-text" /> Archive
+				</a>
+			{/if}
 			<span class="sp"></span>
 
 			{#if entry.walled || entry.linkStatus === 'dead'}

@@ -54,6 +54,29 @@ describe('presign', () => {
 		expect(new URL(body.url).searchParams.get('X-Amz-Signature')).toBeTruthy();
 	});
 
+	it('signs an archive key for download with a content-disposition attachment', async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const key = 'archives/item-1/html';
+		await env.DB.prepare(
+			'INSERT INTO renders (r2_key, item_id, kind, url, sha256, bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+		)
+			.bind(key, 'item-1', 'html', 'https://example.test/a', 'a'.repeat(64), 10, now, now)
+			.run();
+		const res = await call('GET', `/presign?key=${encodeURIComponent(key)}&download=1`, {
+			token: TOKENS.potato,
+			env: configured(),
+		});
+		expect(res.res.status, res.text).toBe(200);
+		const url = new URL(res.json<{ url: string }>().url);
+		expect(url.searchParams.get('response-content-disposition')).toBe('attachment; filename="archive.html"');
+		// Downloads are an archive capability only, not a generic presign switch.
+		const refused = await call('GET', `/presign?key=${encodeURIComponent('backups/harbor-2026-11-24T03-10-00Z.db.zst')}&download=1`, {
+			token: TOKENS.potato,
+			env: configured(),
+		});
+		expect(refused.res.status).toBe(400);
+	});
+
 	it('signs an archive key whose item id contains dots', async () => {
 		const now = Math.floor(Date.now() / 1000);
 		const key = 'archives/a..b/html';
