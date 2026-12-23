@@ -126,7 +126,8 @@ type cacheEntry struct {
 }
 
 // Fetcher is the throttled transcript source. Safe for concurrent use: one
-// fetch runs at a time process-wide.
+// YouTube fetch runs at a time process-wide, and podcast fetches serialise and
+// space requests per host.
 type Fetcher struct {
 	cfg Config
 
@@ -135,6 +136,18 @@ type Fetcher struct {
 	mu       sync.Mutex
 	lastDone time.Time
 	cache    map[string]cacheEntry
+
+	pacerMu sync.Mutex
+	pacers  map[string]*hostPacer
+}
+
+// hostPacer is one podcast host's turnstile and the end of its last request.
+// The turnstile serialises requests to that host; `last` is read and written
+// only while holding it.
+type hostPacer struct {
+	turn chan struct{}
+	mu   sync.Mutex
+	last time.Time
 }
 
 // New builds a fetcher. It never fails; a missing key is the first call's
@@ -172,6 +185,7 @@ func New(cfg Config) *Fetcher {
 		client: &http.Client{Timeout: cfg.Timeout},
 		gate:   make(chan struct{}, 1),
 		cache:  map[string]cacheEntry{},
+		pacers: map[string]*hostPacer{},
 	}
 }
 

@@ -20,7 +20,7 @@ one gates and the pass condition that has to be met.
 | S5 | Nova `embed` live call | phase 3 smoke / phase 10 exit | 45 min | **pass** |
 | S6 | PDF text extraction in Go | phase 6 exit | 2 h | **pass** — ledongthuc/pdf + our walker; OCR split to #99 |
 | S7 | Port 8895 free | phase 0 start | 5 min | **changed-plan → 8897** |
-| S8 | Video transcript source | phase 7 exit | 90 min | **pass, via yt-dlp + quickjs** — 8/10 usable from the potato (2026-12-18); no login, direct caption endpoints dead, per-IP throttle real |
+| S8 | Video transcript source | phase 7 exit | 90 min | **pass → source changed** — yt-dlp + quickjs 8/10 from the potato (2026-12-18), then the backfill hung the potato (2026-12-19) and it was removed; transcripts come from Tavily Extract |
 | S9 | Real Raindrop export sample | phase 5 start | 30 min | **pass, plan corrected** |
 | S10 | Tailscale serve headers + Docker peer address | phase 0 start | 45 min | **pass** |
 | S11 | Nova as a dependency in CI/Docker | phase 0 exit | 45 min | **pass** |
@@ -416,10 +416,10 @@ two house mixes, and a Japanese snow-camping vlog).
 - Not re-measured: the Cloudflare Worker IP comparison. The potato's own plain fetch is already
   walled, so the verdict does not rest on it.
 
-**Consequence:** design.md §6 records yt-dlp + quickjs as the source and the throttle policy; §13
-records the decision and the narrow exception to invariant 8 (the two helper binaries live in the
-image and run as child processes for transcript fetches only — the service is still one Go process
-and Node is still absent). Phase 7 builds against it.
+**Consequence:** design.md §6 records **Tavily Extract** as the source (2026-12-19, after the yt-dlp
+path was removed); §13 records the return to `distroless/static-debian12` with no child processes.
+The S8 numbers above remain the reason Harbor never reads YouTube directly from the potato. Phase 7
+built against Tavily and is done (2026-12-23).
 
 ---
 
