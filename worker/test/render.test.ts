@@ -425,6 +425,26 @@ describe('stripActiveContent', () => {
 		expect(out).toContain('<p>kept</p>');
 	});
 
+	it('closes comments the way HTML does and removes slash-separated attributes', () => {
+		const probes: [string, string[]][] = [
+			['<!--><script>alert(1)</script>-->', ['<script', 'alert(1)']],
+			['<!---><script>alert(1)</script>', ['<script', 'alert(1)']],
+			['<svg/onload=alert(1)>', ['onload', 'alert(1)']],
+			['<a/href=javascript:alert(1)>x</a>', ['javascript:', 'alert(1)']],
+			['<img src=x" onerror=alert(1)>', ['onerror', 'alert(1)']],
+			['<img alt="a>b" onerror="x">', ['onerror']],
+			['<a href="java&#x73;cript:alert(1)">x</a>', ['javascript:', 'java&#x73;cript:']],
+			['<a href="java&#115;cript&colon;alert(1)">x</a>', ['javascript:', '&#115;']],
+		];
+		for (const [input, forbidden] of probes) {
+			const out = stripActiveContent(input);
+			for (const needle of forbidden) expect(out, input).not.toContain(needle);
+		}
+		// Ordinary comments are dropped, not copied, and normal markup survives.
+		expect(stripActiveContent('<!-- note --> <p>kept</p>')).toBe(' <p>kept</p>');
+		expect(stripActiveContent('<p>before</p><img onerror="x"')).toBe('<p>before</p>');
+	});
+
 	it('caps the accepted HTML at 20 MB (constant is cited by the route)', () => {
 		expect(ARCHIVE_HTML_MAX_BYTES).toBe(20 * 1024 * 1024);
 	});

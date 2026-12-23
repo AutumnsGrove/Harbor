@@ -256,20 +256,24 @@ function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const EVENT_ATTR = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
-const URL_ATTR = /(\s(?:href|src|xlink:href|formaction|action|poster|data)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+const EVENT_ATTR = /[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+const URL_ATTR = /([\s/]+(?:href|src|xlink:href|formaction|action|poster|data)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
 
 /** Find the closing `>` of a tag, ignoring `>` inside quoted attribute values. */
 function findTagEnd(html: string, start: number): number {
 	let quote: '"' | "'" | null = null;
 	for (let i = start; i < html.length; i++) {
-		const ch = html[i];
+		const ch = html[i]!;
 		if (quote) {
 			if (ch === quote) quote = null;
 			continue;
 		}
 		if (ch === '"' || ch === "'") {
-			quote = ch;
+			// A quote opens a value only in `name = "…"` position. In an unquoted
+			// value (`src=x"`) HTML treats it as a literal character, not a quote.
+			let j = i - 1;
+			while (j >= start && /\s/.test(html[j]!)) j--;
+			if (html[j] === '=') quote = ch;
 			continue;
 		}
 		if (ch === '>') return i;
@@ -277,11 +281,25 @@ function findTagEnd(html: string, start: number): number {
 	return -1;
 }
 
+function decodeForScheme(value: string): string {
+	const named: Record<string, string> = { colon: ':', tab: '\t', newline: '\n', nbsp: ' ' };
+	return value
+		.replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => {
+			const cp = parseInt(hex, 16);
+			return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+		})
+		.replace(/&#(\d+);?/g, (_, dec: string) => {
+			const cp = parseInt(dec, 10);
+			return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+		})
+		.replace(/&(colon|tab|newline|nbsp);/gi, (_, name: string) => named[name.toLowerCase()] ?? '');
+}
+
 function sanitizeTag(raw: string): string {
 	let out = raw.replace(EVENT_ATTR, '');
 	out = out.replace(URL_ATTR, (match, prefix: string, dq?: string, sq?: string, bare?: string) => {
 		const value = dq ?? sq ?? bare ?? '';
-		const normalised = value.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+		const normalised = decodeForScheme(value).replace(/[\u0000-\u0020]+/g, '').toLowerCase();
 		if (normalised.startsWith('javascript:') || normalised.startsWith('vbscript:')) {
 			return /(?:href|src)\s*=/.test(prefix) ? `${prefix}"#"` : '';
 		}
@@ -309,10 +327,19 @@ export function stripActiveContent(html: string): string {
 		out += html.slice(i, lt);
 		const rest = html.slice(lt);
 		if (rest.startsWith('<!--')) {
-			const endComment = html.indexOf('-->', lt + 4);
-			if (endComment === -1) break;
-			out += html.slice(lt, endComment + 3);
-			i = endComment + 3;
+			// Drop comments. HTML closes an empty comment at the first `>` (`<!-->`
+			// and `<!--->`), not only at `-->`; treating those as `-->` comments
+			// would copy a following <script> through.
+			const after = lt + 4;
+			let commentEnd = -1;
+			if (html[after] === '>') commentEnd = after;
+			else if (html.startsWith('->', after)) commentEnd = after + 1;
+			else {
+				const close = html.indexOf('-->', after);
+				if (close !== -1) commentEnd = close + 2;
+			}
+			if (commentEnd === -1) break;
+			i = commentEnd + 1;
 			continue;
 		}
 		if (!/^<(\/?[a-zA-Z]|!|\?)/.test(rest)) {
@@ -322,8 +349,8 @@ export function stripActiveContent(html: string): string {
 		}
 		const end = findTagEnd(html, lt + 1);
 		if (end === -1) {
-			// Unterminated tag: keep the remainder as text (inert without a `>`).
-			out += rest;
+			// Unterminated tag: drop the remainder rather than risk copying an
+			// attribute past a quote the tokenizer did not close.
 			break;
 		}
 		const raw = html.slice(lt, end + 1);
