@@ -558,7 +558,16 @@ export async function renderItem(env: Env, input: RenderInput, launch: RenderLau
 	try {
 		browser = await withTimeout(launch(env.BROWSER), RENDER_STAGE_TIMEOUT_MS, 'browser launch');
 	} catch (err) {
-		return { status: 502, body: { error: 'browser launch failed', detail: errorText(err) } };
+		const detail = errorText(err);
+		if (/time limit exceeded|too many requests|\b429\b/i.test(detail)) {
+			const retryAfter = secondsUntilNextUtcDay(Date.now());
+			return {
+				status: 429,
+				body: { error: 'browser time limit exceeded for today', retry_after: retryAfter },
+				headers: { 'retry-after': String(retryAfter) },
+			};
+		}
+		return { status: 502, body: { error: 'browser launch failed', detail } };
 	}
 
 	const results: Partial<Record<RenderKind, ArtifactResult>> = {};

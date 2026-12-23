@@ -1,0 +1,316 @@
+// Package archive queues and records the Worker's rendered snapshots (phase 11,
+// plans/11). The Worker does the browser work and writes bytes to R2; the
+// potato keeps one job row per item, calls /render, and stores the returned
+// keys in `archives`. An archive failure is a retryable job, never an item
+// failure: the save is already durable when this loop sees it.
+package archive
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/AutumnsGrove/Harbor/server/internal/model"
+	"github.com/AutumnsGrove/Harbor/server/internal/store"
+	"github.com/AutumnsGrove/Harbor/server/internal/workerclient"
+)
+
+const (
+	// MaxAttempts is the archive job's retry budget before it parks.
+	MaxAttempts = 3
+	// ScheduledDailyBudgetMs is 75% of the Worker free plan's 600 s/day (S4,
+	// 2026-12-23). The Worker enforces it too; the loop stops locally at the
+	// same line so a busy backfill does not keep asking for a 429.
+	ScheduledDailyBudgetMs = 450_000
+)
+
+// RetryDelay is the wait before the next archive attempt.
+func RetryDelay(attempt int) time.Duration {
+	if attempt <= 1 {
+		return 15 * time.Minute
+	}
+	return 45 * time.Minute
+}
+
+// Renderer is the Worker client's /render call. Tests use a fake.
+type Renderer interface {
+	Render(ctx context.Context, req workerclient.RenderRequest) (workerclient.RenderResult, error)
+}
+
+// Loop drains archive jobs: new saves first, then the scheduled backfill and
+// link-check re-renders within the daily scheduled budget.
+type Loop struct {
+	Store    *store.Store
+	Renderer Renderer
+	Log      *slog.Logger
+	Now      func() time.Time
+	Cadence  time.Duration
+
+	backfillDone     bool
+	day              string
+	scheduledMs      int64
+	blockedUntil     time.Time
+	hardBlockedUntil time.Time
+}
+
+func (l *Loop) now() time.Time {
+	if l.Now != nil {
+		return l.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (l *Loop) rollDay(now time.Time) {
+	day := now.Format("2006-01-02")
+	if l.day != day {
+		l.day = day
+		l.scheduledMs = 0
+		l.blockedUntil = time.Time{}
+		l.hardBlockedUntil = time.Time{}
+	}
+}
+
+func (l *Loop) scheduledAllowed(now time.Time) bool {
+	l.rollDay(now)
+	if now.Before(l.blockedUntil) {
+		return false
+	}
+	return l.scheduledMs < ScheduledDailyBudgetMs
+}
+
+func (l *Loop) addScheduled(now time.Time, ms int64) {
+	l.rollDay(now)
+	if ms > 0 {
+		l.scheduledMs += ms
+	}
+}
+
+func (l *Loop) blockScheduled(until time.Time) {
+	if until.After(l.blockedUntil) {
+		l.blockedUntil = until
+	}
+}
+
+// Pass seeds a bounded backfill batch, then works due jobs. Scheduled jobs are
+// processed one at a time per pass and only when no priority work is due, so a
+// backfill never starves a new save's archive.
+func (l *Loop) Pass(ctx context.Context) (int, error) {
+	if l.Store == nil {
+		return 0, errors.New("archive: no store")
+	}
+	if l.Renderer == nil {
+		return 0, errors.New("archive: no renderer")
+	}
+	now := l.now()
+
+	if !l.backfillDone {
+		seeded, err := l.Store.SeedArchiveBackfill(ctx, 500)
+		if err != nil {
+			return 0, err
+		}
+		if seeded < 500 {
+			l.backfillDone = true
+		}
+	}
+
+	jobs, err := l.Store.DueArchiveJobs(ctx, now, 50)
+	if err != nil {
+		return 0, err
+	}
+
+	processed := 0
+	scheduledThisPass := 0
+	for _, job := range jobs {
+		if err := ctx.Err(); err != nil {
+			return processed, err
+		}
+		if now.Before(l.hardBlockedUntil) {
+			break
+		}
+		if job.Scheduled {
+			// Due jobs order priority first, scheduled last; a blocked line
+			// means every remaining scheduled job waits for the next UTC day.
+			if !l.scheduledAllowed(now) || scheduledThisPass >= 1 {
+				break
+			}
+		}
+		req := workerclient.RenderRequest{
+			ItemID:    job.ItemID,
+			URL:       job.URL,
+			Kinds:     []string{"html", "screenshot"},
+			Scheduled: job.Scheduled,
+		}
+		res, renderErr := l.Renderer.Render(ctx, req)
+		if renderErr != nil {
+			var apiErr *workerclient.Error
+			if errors.As(renderErr, &apiErr) && apiErr.Status == 429 {
+				retry := apiErr.RetryAfter
+				if retry <= 0 {
+					retry = time.Hour
+				}
+				until := now.Add(retry)
+				message := "daily browser budget spent: " + renderErr.Error()
+				if job.Scheduled {
+					l.blockScheduled(until)
+				} else {
+					l.rollDay(now)
+					if until.After(l.hardBlockedUntil) {
+						l.hardBlockedUntil = until
+					}
+					message = "browser time limit: " + renderErr.Error()
+				}
+				_, err := l.Store.ApplyArchiveResult(ctx, job.ItemID, store.ArchiveResult{
+					Attempts:      job.Attempts,
+					State:         model.ArchiveQueued,
+					NextAttemptAt: &until,
+					LastError:     message,
+					Now:           now,
+				})
+				if err != nil {
+					return processed, err
+				}
+				processed++
+				break
+			}
+			processed++
+			if err := l.recordFailure(ctx, job, renderErr, now); err != nil {
+				return processed, err
+			}
+			continue
+		}
+		processed++
+		if job.Scheduled {
+			scheduledThisPass++
+			l.addScheduled(now, res.BrowserMS)
+		}
+		if err := l.applyResult(ctx, job, res, now); err != nil {
+			return processed, err
+		}
+	}
+	return processed, nil
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max]
+}
+
+func (l *Loop) recordFailure(ctx context.Context, job model.ArchiveJob, renderErr error, now time.Time) error {
+	attempts := job.Attempts + 1
+	message := truncate(renderErr.Error(), 1_000)
+	out := store.ArchiveResult{Attempts: attempts, LastError: message, Now: now}
+	if attempts >= MaxAttempts {
+		out.State = model.ArchiveParked
+	} else {
+		next := now.Add(RetryDelay(attempts))
+		out.NextAttemptAt = &next
+		out.State = model.ArchiveQueued
+	}
+	if _, err := l.Store.ApplyArchiveResult(ctx, job.ItemID, out); err != nil {
+		return err
+	}
+	l.log().Warn("archive render failed", "item", job.ItemID, "attempt", attempts, "state", out.State, "error", message)
+	return nil
+}
+
+func (l *Loop) applyResult(ctx context.Context, job model.ArchiveJob, res workerclient.RenderResult, now time.Time) error {
+	html := res.Results["html"]
+	shot := res.Results["screenshot"]
+	complete := html.OK && shot.OK
+
+	out := store.ArchiveResult{
+		ContentHash: res.ContentHash,
+		Attempts:    job.Attempts,
+		Now:         now,
+	}
+	var bytesTotal int64
+	if html.OK {
+		out.HTMLKey = html.Key
+		bytesTotal += html.Bytes
+	}
+	if shot.OK {
+		out.ScreenshotKey = shot.Key
+		bytesTotal += shot.Bytes
+	}
+	out.Bytes = bytesTotal
+
+	if complete {
+		out.State = model.ArchiveDone
+		if _, err := l.Store.ApplyArchiveResult(ctx, job.ItemID, out); err != nil {
+			return err
+		}
+		l.log().Debug("archive rendered", "item", job.ItemID, "browser_ms", res.BrowserMS)
+		return nil
+	}
+
+	attempts := job.Attempts + 1
+	out.Attempts = attempts
+	var reasons []string
+	if !html.OK {
+		reasons = append(reasons, "html: "+stageError(html))
+	}
+	if !shot.OK {
+		reasons = append(reasons, "screenshot: "+stageError(shot))
+	}
+	out.LastError = truncate("archive incomplete: "+strings.Join(reasons, "; "), 1_000)
+	if attempts >= MaxAttempts {
+		out.State = model.ArchiveParked
+	} else {
+		next := now.Add(RetryDelay(attempts))
+		out.NextAttemptAt = &next
+		out.State = model.ArchiveQueued
+	}
+	if _, err := l.Store.ApplyArchiveResult(ctx, job.ItemID, out); err != nil {
+		return err
+	}
+	l.log().Warn("archive render incomplete", "item", job.ItemID, "attempt", attempts, "state", out.State, "error", out.LastError)
+	return nil
+}
+
+func stageError(a workerclient.RenderArtifact) string {
+	if strings.TrimSpace(a.Error) != "" {
+		return a.Error
+	}
+	return "no artifact returned"
+}
+
+func (l *Loop) log() *slog.Logger {
+	if l.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return l.Log
+}
+
+// Run is the goroutine: every few seconds, with an immediate first pass so a
+// restart does not leave new saves waiting for their archive.
+func (l *Loop) Run(ctx context.Context) {
+	log := l.log()
+	cadence := l.Cadence
+	if cadence <= 0 {
+		cadence = 5 * time.Second
+	}
+	log.Info("archive loop started", "cadence", cadence.String())
+	defer log.Info("archive loop stopped")
+	ticker := time.NewTicker(cadence)
+	defer ticker.Stop()
+	for {
+		if processed, err := l.Pass(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Error("archive pass failed", "error", fmt.Sprintf("%v", err))
+		} else if processed > 0 {
+			log.Debug("archive pass finished", "processed", processed)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

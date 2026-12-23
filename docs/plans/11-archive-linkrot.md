@@ -3,8 +3,11 @@
 **Status:** in progress — slice 1 (2026-12-23): the Worker `/render` route (one Browser
 Rendering session per page, per-stage HTML/screenshot/PDF into `archives/<item-id>/<kind>`, scripts
 stripped, 20 MB caps), the `renders`/`browser_usage` D1 migration, archive presigning and orphan
-sweep, and the 450 s scheduled browser budget are in. The potato's `archive` job/wiring, single-file
-asset inlining, the viewer and link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
+sweep, and the 450 s scheduled browser budget are in. Slice 2 (2026-12-23): the server `archive`
+package queues every new save (priority) and the existing library backfill (scheduled) in
+`archive_jobs` (migration 0009), calls `/render` through workerclient, stores `archives` rows and
+retries 15 m / 45 m then parks; a 429 waits out Retry-After without burning an attempt. Single-file
+asset inlining, the viewer, card image preference, link badge and the link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -108,12 +111,18 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       The SQLite `archives` table already existed in 0001 (design §7); the Worker's D1 migration
       `0004_renders.sql` adds the transient `renders` proofs and `browser_usage`; `content_hash` is
       the sha256 of the stored HTML archive. 2026-12-23.
-- [ ] The render request is made right after fetch/extract and runs asynchronously; it never gates
+- [x] The render request is made right after fetch/extract and runs asynchronously; it never gates
       classify, tag, or embed (design §6 step 3). Archive failure is a retryable job, never a failed
-      item.
-- [ ] Archive backfill (settled 2026-12-23, Autumn): the existing 1,476 items get archived too,
+      item. Implemented as an `archive_jobs` row written in the save's own transaction (new save
+      priority 0, import backlog scheduled 1) and drained by `archive.Loop`; the render never touches
+      the enrichment pipeline. 2026-12-23.
+- [x] Archive backfill (settled 2026-12-23, Autumn): the existing 1,476 items get archived too,
       alongside new saves from day one. New saves render immediately; the backfill runs in the
       background from the scheduler and shares the 450 s scheduled budget, never starving new saves.
+      `SeedArchiveBackfill` queues legacy URL items in 500-row batches with scheduled=1; the loop
+      renders priority jobs first and at most one scheduled job per pass (5 s cadence), stops at
+      450 s locally and on the Worker's 429, and a priority save always bypasses that line.
+      2026-12-23.
 - [ ] Card image preference order: `og:image` → screenshot → placeholder; never a broken image.
 - [ ] Viewer route: screenshot first, "view archive" loads the sandboxed iframe on demand (it is heavy),
       "download HTML" and "download PDF".
@@ -122,7 +131,9 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
 - [ ] Link checker registered in the in-process scheduler (state in `task_runs`), staggered, capped,
       decoupled from rendering as described above, with a Status page line ("last link check", "next
       batch").
-- [ ] Re-archive on manual Refresh reuses the same path and the same content-hash rule.
+- [~] Re-archive on manual Refresh reuses the same path and the same content-hash rule.
+      `Store.QueueArchiveJob` and URL edits queue a fresh priority job; the Refresh endpoint's call
+      and the content-hash skip wait for the viewer/refresh slice.
 - [x] R2 lifecycle: old archive keys on overwrite, orphan sweep extended to `archives/` prefix. The
       fixed key `archives/<item-id>/<kind>` is overwritten in place, so there is no superseded key;
       `/objects` deletes archive keys and their `renders` proof; the daily sweep deletes
@@ -189,4 +200,8 @@ Demo:
   the fixed `archives/<item-id>/<kind>` key; `kinds` defaults to `html` + `screenshot`; `scheduled`
   is true only for the link checker and the backfill. Worker `renders` rows are transient proofs;
   the potato's `archives` row is authoritative.
+- Archive job (2026-12-23): new/re-save/URL-edit jobs queue in `archive_jobs` (priority); legacy
+  items are seeded scheduled=1. Retries 15 m then 45 m, three attempts then parked; a 429 from the
+  Worker reschedules at Retry-After without counting an attempt. A render is complete when HTML and
+  screenshot both succeed; partial successes are stored and the missing kind retried.
 - Whether screenshots are re-taken on every re-archive or only when the page changed.

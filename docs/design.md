@@ -503,9 +503,12 @@ Per job:
    ScholarlyArticle) into `details_json` — the data behind the per-kind pages. An LLM extraction
    is a fallback only for a kind that proves it needs one.
 3. **Ask the Worker to render** (asynchronously; the result is recorded when it arrives and never
-   gates steps 4–7). Every save gets a single-file **HTML** archive and a **screenshot** (used as
-   the card); **PDF is on demand**. Bytes go to R2 and the potato stores the R2 keys. Rendered
-   archives are the one blob type that skips local storage.
+   gates steps 4–7). The save's own transaction queues an `archive_jobs` row (migration 0009) and a
+   separate archive loop calls `POST /render` — priority jobs for new saves first, then the
+   scheduled backfill — so the enrichment pass never waits on a browser. Every save gets a
+   single-file **HTML** archive and a **screenshot** (used as the card); **PDF is on demand**.
+   Bytes go to R2 and the potato stores the R2 keys. Rendered archives are the one blob type that
+   skips local storage.
 4. **Classify** through Nova's `decide` with Jev (`typesafe/jev-1.16`): a `choice` question over
    the 12 kinds — **article, product, book, recipe, video, tweet, note, image, paper, podcast,
    place, movie** — plus optional `noul` checks (`is_paywalled`, `is_video`). `article` is the
@@ -1086,7 +1089,11 @@ multipart upload. The database
   failed screenshot does not lose the HTML. Worker `renders` rows are transient proof for
   `/presign` and the orphan sweep; the potato's `archives` row is authoritative. Browser time is
   counted per UTC day in `browser_usage`; scheduled renders (link checker and backfill) stop at
-  450 s (75% of the free 600 s) while new saves and PDF requests are never blocked by that line.
+  450 s (75% of the free 600 s) while new saves and PDF requests are never blocked by that line. A
+  save queues an `archive_jobs` row in its own transaction; the archive loop drains priority jobs
+  first and at most one scheduled job per pass, retries a failed or incomplete render 15 m then
+  45 m, parks after three attempts and waits out a 429's Retry-After without counting an attempt.
+  `SeedArchiveBackfill` queues existing URL items with no archive as scheduled jobs in batches.
 - **Disk guardrails:** per-file upload cap (~25 MB), a storage number in Settings, and a warning
   before the SD card gets close. The potato has room, but not infinite room.
 - **Export:** one command writes **JSON, Markdown, and Netscape HTML**, plus a `media/` folder and

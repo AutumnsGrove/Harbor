@@ -82,7 +82,7 @@ func TestEmptyDatabaseGetsEveryTableAndIndex(t *testing.T) {
 
 	tables := []string{
 		"items", "tags", "tag_aliases", "item_tags", "media", "highlights", "spaces",
-		"space_items", "space_suggestions", "archives", "items_fts", "item_embeddings",
+		"space_items", "space_suggestions", "archives", "archive_jobs", "items_fts", "item_embeddings",
 		"processed_jobs", "import_runs", "task_runs", "schema_migrations",
 	}
 	for _, name := range tables {
@@ -249,6 +249,7 @@ func TestDeletingAnItemCascadesToEveryChild(t *testing.T) {
 		exec(t, s, `INSERT INTO highlights (id, item_id, quote, anchor_json) VALUES (?, ?, 'q', '{}')`, "h-"+id, id)
 		exec(t, s, `INSERT INTO space_items (space_id, item_id) VALUES ('read-later', ?)`, id)
 		exec(t, s, `INSERT INTO archives (item_id) VALUES (?)`, id)
+		exec(t, s, `INSERT INTO archive_jobs (item_id, created_at, updated_at) VALUES (?, '2026-12-23T00:00:00Z', '2026-12-23T00:00:00Z')`, id)
 		exec(t, s, `INSERT INTO item_embeddings (item_id, model, dims, content_hash, vec) VALUES (?, 'm', 1, 'h', x'00')`, id)
 	}
 
@@ -256,7 +257,7 @@ func TestDeletingAnItemCascadesToEveryChild(t *testing.T) {
 
 	children := map[string]string{
 		"item_tags": "item_id", "media": "item_id", "highlights": "item_id",
-		"space_items": "item_id", "archives": "item_id", "item_embeddings": "item_id",
+		"space_items": "item_id", "archives": "item_id", "archive_jobs": "item_id", "item_embeddings": "item_id",
 	}
 	for table, col := range children {
 		if n := count(t, s.db, fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s = 'gone'`, table, col)); n != 0 {

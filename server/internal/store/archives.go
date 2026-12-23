@@ -1,0 +1,306 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/AutumnsGrove/Harbor/server/internal/model"
+)
+
+// ArchiveResult is what one render attempt reports back to the store: the
+// artifacts that succeeded (empty fields leave an existing key alone), the
+// HTML content hash, and the job's next state. Keeping the archive upsert and
+// the job update in one transaction means a crash cannot mark a job done
+// without storing what it produced.
+type ArchiveResult struct {
+	HTMLKey       string
+	ScreenshotKey string
+	PDFKey        string
+	ContentHash   string
+	Bytes         int64
+
+	Attempts      int
+	State         string
+	NextAttemptAt *time.Time
+	LastError     string
+	Now           time.Time
+}
+
+const archiveColumns = `item_id, html_key, screenshot_key, pdf_key, bytes, content_hash, created_at, updated_at`
+
+func scanArchive(row interface{ Scan(dest ...any) error }) (model.Archive, error) {
+	var (
+		a       model.Archive
+		created string
+		updated string
+	)
+	if err := row.Scan(&a.ItemID, &a.HTMLKey, &a.ScreenshotKey, &a.PDFKey, &a.Bytes, &a.ContentHash, &created, &updated); err != nil {
+		return model.Archive{}, err
+	}
+	var err error
+	if a.CreatedAt, err = parseStamp(created); err != nil {
+		return model.Archive{}, err
+	}
+	if a.UpdatedAt, err = parseStamp(updated); err != nil {
+		return model.Archive{}, err
+	}
+	return a, nil
+}
+
+func getArchiveTx(ctx context.Context, tx *sql.Tx, itemID string) (model.Archive, error) {
+	a, err := scanArchive(tx.QueryRowContext(ctx, `SELECT `+archiveColumns+` FROM archives WHERE item_id = ?`, itemID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Archive{}, ErrNotFound
+	}
+	if err != nil {
+		return model.Archive{}, fmt.Errorf("reading archive for %s: %w", itemID, err)
+	}
+	return a, nil
+}
+
+// ArchiveForItem returns the stored archive row, or ErrNotFound when the item
+// has not been archived yet (still queued, parked, or a note with no URL).
+func (s *Store) ArchiveForItem(ctx context.Context, itemID string) (model.Archive, error) {
+	a, err := scanArchive(s.db.QueryRowContext(ctx, `SELECT `+archiveColumns+` FROM archives WHERE item_id = ?`, itemID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Archive{}, ErrNotFound
+	}
+	if err != nil {
+		return model.Archive{}, fmt.Errorf("reading archive for %s: %w", itemID, err)
+	}
+	return a, nil
+}
+
+func scanArchiveJob(row interface{ Scan(dest ...any) error }) (model.ArchiveJob, error) {
+	var (
+		j                model.ArchiveJob
+		next             sql.NullString
+		scheduled        int
+		created, updated string
+	)
+	if err := row.Scan(&j.ItemID, &j.URL, &j.State, &j.Attempts, &next, &scheduled, &j.LastError, &created, &updated); err != nil {
+		return model.ArchiveJob{}, err
+	}
+	j.Scheduled = scheduled != 0
+	if next.Valid && strings.TrimSpace(next.String) != "" {
+		t, err := parseStamp(next.String)
+		if err != nil {
+			return model.ArchiveJob{}, err
+		}
+		j.NextAttemptAt = &t
+	}
+	var err error
+	if j.CreatedAt, err = parseStamp(created); err != nil {
+		return model.ArchiveJob{}, err
+	}
+	if j.UpdatedAt, err = parseStamp(updated); err != nil {
+		return model.ArchiveJob{}, err
+	}
+	return j, nil
+}
+
+// ArchiveJobForItem returns the job row for an item, or ErrNotFound.
+func (s *Store) ArchiveJobForItem(ctx context.Context, itemID string) (model.ArchiveJob, error) {
+	j, err := scanArchiveJob(s.db.QueryRowContext(ctx, `
+		SELECT j.item_id, i.url, j.state, j.attempts, j.next_attempt_at, j.scheduled, j.last_error, j.created_at, j.updated_at
+		FROM archive_jobs j JOIN items i ON i.id = j.item_id
+		WHERE j.item_id = ?`, itemID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.ArchiveJob{}, ErrNotFound
+	}
+	if err != nil {
+		return model.ArchiveJob{}, fmt.Errorf("reading archive job for %s: %w", itemID, err)
+	}
+	return j, nil
+}
+
+// enqueueArchiveTx queues (or re-queues) an item's archive render. It is called
+// from writeItemTx so a save and its archive job commit together: a crash
+// cannot leave a new save with no archive work, and a re-save refreshes it.
+func enqueueArchiveTx(ctx context.Context, tx *sql.Tx, itemID string, scheduled bool, now time.Time) error {
+	if strings.TrimSpace(itemID) == "" {
+		return nil
+	}
+	sched := 0
+	if scheduled {
+		sched = 1
+	}
+	stamp := Stamp(now.UTC())
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO archive_jobs (item_id, state, attempts, next_attempt_at, scheduled, last_error, created_at, updated_at)
+		VALUES (?, 'queued', 0, NULL, ?, '', ?, ?)
+		ON CONFLICT(item_id) DO UPDATE SET
+		  state = 'queued',
+		  attempts = 0,
+		  next_attempt_at = NULL,
+		  scheduled = excluded.scheduled,
+		  last_error = '',
+		  updated_at = excluded.updated_at`,
+		itemID, sched, stamp, stamp)
+	if err != nil {
+		return fmt.Errorf("queueing archive for %s: %w", itemID, err)
+	}
+	return nil
+}
+
+// QueueArchiveJob queues one item's archive outside the save path (manual
+// Refresh/re-archive, retry). A note with no URL is refused.
+func (s *Store) QueueArchiveJob(ctx context.Context, itemID string, scheduled bool) error {
+	now := time.Now().UTC()
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		var url sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT url FROM items WHERE id = ? AND deleted_at IS NULL`, itemID).Scan(&url)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !url.Valid || strings.TrimSpace(url.String) == "" {
+			return fmt.Errorf("store: item %s has no URL to archive", itemID)
+		}
+		return enqueueArchiveTx(ctx, tx, itemID, scheduled, now)
+	})
+}
+
+// SeedArchiveBackfill queues the existing library in bounded batches: URL
+// items with neither an archive nor a job yet. The backfill is scheduled work,
+// so it shares the daily budget and yields to new saves.
+func (s *Store) SeedArchiveBackfill(ctx context.Context, limit int) (int, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	stamp := Stamp(time.Now().UTC())
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO archive_jobs (item_id, state, attempts, next_attempt_at, scheduled, last_error, created_at, updated_at)
+		SELECT i.id, 'queued', 0, NULL, 1, '', ?, ?
+		FROM items i
+		LEFT JOIN archive_jobs j ON j.item_id = i.id
+		LEFT JOIN archives a ON a.item_id = i.id
+		WHERE i.deleted_at IS NULL AND i.url IS NOT NULL AND trim(i.url) <> ''
+		  AND j.item_id IS NULL AND a.item_id IS NULL
+		LIMIT ?`, stamp, stamp, limit)
+	if err != nil {
+		return 0, fmt.Errorf("seeding archive backfill: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
+}
+
+// DueArchiveJobs returns queued jobs whose retry time has arrived, priority
+// (new-save) jobs first, then scheduled work, oldest saved first.
+func (s *Store) DueArchiveJobs(ctx context.Context, now time.Time, limit int) ([]model.ArchiveJob, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT j.item_id, i.url, j.state, j.attempts, j.next_attempt_at, j.scheduled, j.last_error, j.created_at, j.updated_at
+		FROM archive_jobs j JOIN items i ON i.id = j.item_id
+		WHERE j.state = 'queued'
+		  AND i.deleted_at IS NULL AND i.url IS NOT NULL AND trim(i.url) <> ''
+		  AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)
+		ORDER BY j.scheduled ASC, j.next_attempt_at IS NULL DESC, j.next_attempt_at ASC, i.saved_at ASC, i.seq ASC
+		LIMIT ?`, Stamp(now), limit)
+	if err != nil {
+		return nil, fmt.Errorf("due archive jobs: %w", err)
+	}
+	defer rows.Close()
+	jobs := make([]model.ArchiveJob, 0, limit)
+	for rows.Next() {
+		j, err := scanArchiveJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, j)
+	}
+	return jobs, rows.Err()
+}
+
+// ApplyArchiveResult writes a render outcome: it merges the artifacts that
+// succeeded into the archive row, leaves existing keys for kinds that failed,
+// and advances the job's state in the same transaction. A repeat with the same
+// content hash and keys is a no-op (no row rewrite, updated_at unchanged).
+func (s *Store) ApplyArchiveResult(ctx context.Context, itemID string, r ArchiveResult) (model.Archive, error) {
+	now := r.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	var out model.Archive
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		existing, err := getArchiveTx(ctx, tx, itemID)
+		exists := true
+		if errors.Is(err, ErrNotFound) {
+			exists = false
+			existing = model.Archive{ItemID: itemID}
+		} else if err != nil {
+			return err
+		}
+		next := existing
+		next.ItemID = itemID
+		if r.HTMLKey != "" {
+			next.HTMLKey = r.HTMLKey
+		}
+		if r.ScreenshotKey != "" {
+			next.ScreenshotKey = r.ScreenshotKey
+		}
+		if r.PDFKey != "" {
+			next.PDFKey = r.PDFKey
+		}
+		if r.ContentHash != "" {
+			next.ContentHash = r.ContentHash
+		}
+		if r.Bytes > 0 {
+			next.Bytes = r.Bytes
+		}
+		hasArchive := next.HTMLKey != "" || next.ScreenshotKey != "" || next.PDFKey != ""
+		if hasArchive {
+			changed := !exists || next.HTMLKey != existing.HTMLKey || next.ScreenshotKey != existing.ScreenshotKey ||
+				next.PDFKey != existing.PDFKey || next.Bytes != existing.Bytes || next.ContentHash != existing.ContentHash
+			if changed {
+				stamp := Stamp(now)
+				if !exists {
+					next.CreatedAt = now
+					next.UpdatedAt = now
+					if _, err := tx.ExecContext(ctx, `
+						INSERT INTO archives (item_id, html_key, screenshot_key, pdf_key, bytes, content_hash, created_at, updated_at)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+						itemID, next.HTMLKey, next.ScreenshotKey, next.PDFKey, next.Bytes, next.ContentHash, stamp, stamp); err != nil {
+						return fmt.Errorf("inserting archive for %s: %w", itemID, err)
+					}
+				} else {
+					next.UpdatedAt = now
+					if _, err := tx.ExecContext(ctx, `
+						UPDATE archives SET html_key = ?, screenshot_key = ?, pdf_key = ?, bytes = ?, content_hash = ?, updated_at = ?
+						WHERE item_id = ?`,
+						next.HTMLKey, next.ScreenshotKey, next.PDFKey, next.Bytes, next.ContentHash, stamp, itemID); err != nil {
+						return fmt.Errorf("updating archive for %s: %w", itemID, err)
+					}
+				}
+			}
+		}
+		if r.State != "" {
+			message := r.LastError
+			if len(message) > 1_000 {
+				message = message[:1_000]
+			}
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE archive_jobs
+				SET state = ?, attempts = ?, next_attempt_at = ?, last_error = ?, updated_at = ?
+				WHERE item_id = ?`,
+				r.State, r.Attempts, nullableStamp(r.NextAttemptAt), message, Stamp(now), itemID); err != nil {
+				return fmt.Errorf("updating archive job for %s: %w", itemID, err)
+			}
+		}
+		out = next
+		return nil
+	})
+	return out, err
+}
