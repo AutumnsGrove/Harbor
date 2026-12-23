@@ -1,0 +1,49 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://harbor.local/render-result.schema.json",
+	"title": "POST /render result",
+	"description": "What one Browser Rendering session produced. Each requested kind is reported on its own: a failed stage carries `ok: false` and an error and does not hide the other artifacts. `content_hash` is the sha256 of the stored HTML archive (empty when html was not produced); every artifact result carries the key under `archives/`, its byte size and its own sha256. `browser_ms` is the session's launch-to-close wall time, the number the daily budget is spent from.",
+	"type": "object",
+	"required": ["item_id", "url", "content_hash", "browser_ms", "results"],
+	"properties": {
+		"item_id": { "type": "string", "minLength": 1 },
+		"url": { "type": "string", "minLength": 1 },
+		"content_hash": { "type": "string", "pattern": "^(?:[0-9a-f]{64})?$" },
+		"browser_ms": { "type": "integer", "minimum": 0 },
+		"results": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"html": { "$ref": "#/$defs/artifact" },
+				"screenshot": { "$ref": "#/$defs/artifact" },
+				"pdf": { "$ref": "#/$defs/artifact" }
+			}
+		}
+	},
+	"$defs": {
+		"artifact": {
+			"oneOf": [
+				{
+					"type": "object",
+					"required": ["ok", "key", "bytes", "sha256", "ms"],
+					"properties": {
+						"ok": { "const": true },
+						"key": { "type": "string", "minLength": 1 },
+						"bytes": { "type": "integer", "minimum": 0 },
+						"sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+						"ms": { "type": "integer", "minimum": 0 }
+					}
+				},
+				{
+					"type": "object",
+					"required": ["ok", "error", "ms"],
+					"properties": {
+						"ok": { "const": false },
+						"error": { "type": "string", "minLength": 1 },
+						"ms": { "type": "integer", "minimum": 0 }
+					}
+				}
+			]
+		}
+	}
+}

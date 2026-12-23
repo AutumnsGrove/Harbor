@@ -1077,6 +1077,14 @@ multipart upload. The database
   the database it is currently running on.
 - **Archive history:** one archive per item (`archives` PK is `item_id`). Scheduled re-archive
   overwrites only when `content_hash` changes, so there is no version history — latest copy only.
+- **Archive render (2026-12-23):** `POST /render` runs one Browser Rendering session per page on the
+  Worker, never the potato. It stores sanitised HTML (scripts, inline handlers and `javascript:`
+  URLs removed), a 1200×630 JPEG screenshot and an on-demand A4 PDF straight to R2 at
+  `archives/<item-id>/{html,screenshot,pdf}`, each capped at 20 MB and each stage independent so a
+  failed screenshot does not lose the HTML. Worker `renders` rows are transient proof for
+  `/presign` and the orphan sweep; the potato's `archives` row is authoritative. Browser time is
+  counted per UTC day in `browser_usage`; scheduled renders (link checker and backfill) stop at
+  450 s (75% of the free 600 s) while new saves and PDF requests are never blocked by that line.
 - **Disk guardrails:** per-file upload cap (~25 MB), a storage number in Settings, and a warning
   before the SD card gets close. The potato has room, but not infinite room.
 - **Export:** one command writes **JSON, Markdown, and Netscape HTML**, plus a `media/` folder and

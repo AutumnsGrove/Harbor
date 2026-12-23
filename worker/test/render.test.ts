@@ -1,0 +1,405 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+	ARCHIVE_HTML_MAX_BYTES,
+	SCHEDULED_BROWSER_BUDGET_MS,
+	SCREENSHOT_HEIGHT,
+	SCREENSHOT_WIDTH,
+} from '../src/constants';
+import {
+	archiveKey,
+	sha256HexBytes,
+	stripActiveContent,
+	utcDay,
+	type BrowserLike,
+	type RenderPageLike,
+} from '../src/render';
+import { validate } from '../src/validate';
+import type { Env } from '../src/types';
+import { call, env, resetAll, seedTokens, TOKENS } from './helpers';
+
+beforeEach(async () => {
+	await resetAll();
+	await seedTokens();
+});
+
+const PAGE_HTML =
+	'<!doctype html><html><head><title>Harbor</title></head><body>' +
+	'<p>At dawn the keeper walks the pier.</p>' +
+	'<script>alert("x")</script>' +
+	'<img src="https://example.test/pier.jpg" onerror="alert(1)">' +
+	'<a href="javascript:alert(2)">bad</a>' +
+	'</body></html>';
+const SCREENSHOT = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 5, 6, 7]);
+
+interface FakeOptions {
+	delayMs?: number;
+	fail?: Partial<Record<'goto' | 'content' | 'screenshot' | 'pdf', string>>;
+}
+
+class FakePage implements RenderPageLike {
+	closed = false;
+	viewport: { width: number; height: number } | null = null;
+	gotoURL = '';
+	fail: NonNullable<FakeOptions['fail']>;
+	delayMs: number;
+
+	constructor(options: FakeOptions = {}) {
+		this.fail = options.fail ?? {};
+		this.delayMs = options.delayMs ?? 0;
+	}
+
+	private pause(): Promise<void> {
+		return new Promise((resolve) => setTimeout(resolve, this.delayMs));
+	}
+
+	async setViewport(view: { width: number; height: number }): Promise<void> {
+		this.viewport = view;
+		await this.pause();
+	}
+
+	async goto(url: string): Promise<void> {
+		this.gotoURL = url;
+		await this.pause();
+		if (this.fail.goto) throw new Error(this.fail.goto);
+	}
+
+	async content(): Promise<string> {
+		await this.pause();
+		if (this.fail.content) throw new Error(this.fail.content);
+		return PAGE_HTML;
+	}
+
+	async screenshot(): Promise<Uint8Array> {
+		await this.pause();
+		if (this.fail.screenshot) throw new Error(this.fail.screenshot);
+		return SCREENSHOT;
+	}
+
+	async pdf(): Promise<Uint8Array> {
+		await this.pause();
+		if (this.fail.pdf) throw new Error(this.fail.pdf);
+		return PDF;
+	}
+
+	async close(): Promise<void> {
+		this.closed = true;
+	}
+}
+
+class FakeBrowser implements BrowserLike {
+	closed = false;
+	pages: FakePage[] = [];
+	page: FakePage;
+
+	constructor(options: FakeOptions = {}) {
+		this.page = new FakePage(options);
+	}
+
+	async newPage(): Promise<RenderPageLike> {
+		this.pages.push(this.page);
+		return this.page;
+	}
+
+	async close(): Promise<void> {
+		this.closed = true;
+	}
+}
+
+function withLauncher(fake: FakeBrowser | (() => Promise<BrowserLike>)): Env {
+	const launcher = typeof fake === 'function' ? fake : async () => fake;
+	return {
+		...(env as unknown as Env),
+		RENDER_LAUNCHER: launcher,
+	} as Env;
+}
+
+function render(body: unknown, e: Env) {
+	return call('POST', '/render', {
+		token: TOKENS.potato,
+		body: JSON.stringify(body),
+		env: e,
+	});
+}
+
+const baseBody = {
+	item_id: 'item-1',
+	url: 'https://example.test/article',
+	kinds: ['html', 'screenshot'],
+};
+
+describe('POST /render', () => {
+	it('writes HTML and screenshot to R2 and returns keys and content hashes', async () => {
+		const browser = new FakeBrowser();
+		const res = await render(baseBody, withLauncher(browser));
+		expect(res.res.status, res.text).toBe(200);
+		const body = res.json<{
+			item_id: string;
+			url: string;
+			content_hash: string;
+			browser_ms: number;
+			results: Record<string, { ok: boolean; key?: string; bytes?: number; sha256?: string; ms: number }>;
+		}>();
+
+		// The response is a contract-valid result, not just whatever the code built.
+		const validated = validate('render-result', body);
+		expect(validated.valid, JSON.stringify(validated.errors)).toBe(true);
+
+		const html = stripActiveContent(PAGE_HTML);
+		const htmlBytes = new TextEncoder().encode(html);
+		const htmlSha = await sha256HexBytes(htmlBytes);
+		const shotSha = await sha256HexBytes(SCREENSHOT);
+		expect(body.item_id).toBe('item-1');
+		expect(body.content_hash).toBe(htmlSha);
+		expect(body.results.html).toMatchObject({
+			ok: true,
+			key: archiveKey('item-1', 'html'),
+			bytes: htmlBytes.byteLength,
+			sha256: htmlSha,
+		});
+		expect(body.results.screenshot).toMatchObject({
+			ok: true,
+			key: archiveKey('item-1', 'screenshot'),
+			bytes: SCREENSHOT.byteLength,
+			sha256: shotSha,
+		});
+		expect(body.results.pdf).toBeUndefined();
+
+		const storedHTML = await (env as unknown as Env).BUCKET.get('archives/item-1/html');
+		expect(storedHTML).not.toBeNull();
+		expect(storedHTML!.httpMetadata?.contentType).toBe('text/html; charset=utf-8');
+		const storedText = await storedHTML!.text();
+		expect(storedText).toBe(html);
+		expect(storedText).not.toContain('<script');
+		expect(storedText).not.toContain('onerror');
+		expect(storedText).not.toContain('javascript:');
+		expect(storedText).toContain('At dawn the keeper walks the pier.');
+
+		const storedShot = await (env as unknown as Env).BUCKET.get('archives/item-1/screenshot');
+		expect(new Uint8Array(await storedShot!.arrayBuffer())).toEqual(SCREENSHOT);
+		expect(storedShot!.httpMetadata?.contentType).toBe('image/jpeg');
+
+		// One session, one page, viewport set to the S4 size, URL actually opened.
+		expect(browser.pages.length).toBe(1);
+		expect(browser.page.viewport).toEqual({ width: SCREENSHOT_WIDTH, height: SCREENSHOT_HEIGHT });
+		expect(browser.page.gotoURL).toBe('https://example.test/article');
+		expect(browser.page.closed).toBe(true);
+		expect(browser.closed).toBe(true);
+
+		const rows = await (env as unknown as Env).DB.prepare('SELECT * FROM renders ORDER BY r2_key').all<{
+			r2_key: string;
+			kind: string;
+			sha256: string;
+		}>();
+		expect((rows.results ?? []).map((r) => [r.r2_key, r.kind, r.sha256])).toEqual([
+			['archives/item-1/html', 'html', htmlSha],
+			['archives/item-1/screenshot', 'screenshot', shotSha],
+		]);
+	});
+
+	it('renders a partial result: a failed content stage leaves the screenshot', async () => {
+		const browser = new FakeBrowser({ fail: { content: 'content blew up' } });
+		const res = await render(baseBody, withLauncher(browser));
+		expect(res.res.status, res.text).toBe(200);
+		const body = res.json<{
+			content_hash: string;
+			results: Record<string, { ok: boolean; error?: string; key?: string }>;
+		}>();
+		expect(body.content_hash).toBe('');
+		expect(body.results.html?.ok).toBe(false);
+		expect(body.results.html?.error).toContain('content blew up');
+		expect(body.results.screenshot?.ok).toBe(true);
+		expect(body.results.screenshot?.key).toBe('archives/item-1/screenshot');
+		expect(await (env as unknown as Env).BUCKET.head('archives/item-1/html')).toBeNull();
+		expect(await (env as unknown as Env).BUCKET.head('archives/item-1/screenshot')).not.toBeNull();
+		expect(validate('render-result', body).valid).toBe(true);
+	});
+
+	it('keeps html and screenshot when the PDF stage fails', async () => {
+		const browser = new FakeBrowser({ fail: { pdf: 'pdf blew up' } });
+		const res = await render(baseBody_All(), withLauncher(browser));
+		expect(res.res.status, res.text).toBe(200);
+		const body = res.json<{
+			results: Record<string, { ok: boolean; error?: string }>;
+		}>();
+		expect(body.results.html?.ok).toBe(true);
+		expect(body.results.screenshot?.ok).toBe(true);
+		expect(body.results.pdf).toMatchObject({ ok: false, error: 'pdf blew up' });
+		expect(await (env as unknown as Env).BUCKET.head('archives/item-1/pdf')).toBeNull();
+		expect(validate('render-result', body).valid).toBe(true);
+	});
+
+	it('renders a PDF on demand into its own key', async () => {
+		const browser = new FakeBrowser();
+		const res = await render(
+			{ item_id: 'item-1', url: 'https://example.test/article', kinds: ['pdf'] },
+			withLauncher(browser),
+		);
+		expect(res.res.status, res.text).toBe(200);
+		const body = res.json<{
+			content_hash: string;
+			results: Record<string, { ok: boolean; key?: string; sha256?: string }>;
+		}>();
+		expect(body.content_hash).toBe('');
+		expect(body.results.pdf).toMatchObject({ ok: true, key: 'archives/item-1/pdf' });
+		expect(body.results.html).toBeUndefined();
+		const stored = await (env as unknown as Env).BUCKET.get('archives/item-1/pdf');
+		expect(stored!.httpMetadata?.contentType).toBe('application/pdf');
+		expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(PDF);
+	});
+
+	it('reports every requested kind failed when navigation fails, and still closes', async () => {
+		const browser = new FakeBrowser({ fail: { goto: 'net::ERR_NAME_NOT_RESOLVED' } });
+		const res = await render(baseBody, withLauncher(browser));
+		expect(res.res.status, res.text).toBe(200);
+		const body = res.json<{ results: Record<string, { ok: boolean; error?: string }> }>();
+		expect(body.results.html).toMatchObject({ ok: false });
+		expect(body.results.screenshot).toMatchObject({ ok: false });
+		expect(body.results.html?.error).toContain('navigation failed');
+		expect(browser.closed).toBe(true);
+		expect(await (env as unknown as Env).BUCKET.head('archives/item-1/html')).toBeNull();
+	});
+
+	it('answers 502 when the browser cannot launch, without writing anything', async () => {
+		let launches = 0;
+		const res = await render(
+			baseBody,
+			withLauncher(async () => {
+				launches++;
+				throw new Error('Browser time limit exceeded for today');
+			}),
+		);
+		expect(launches).toBe(1);
+		expect(res.res.status).toBe(502);
+		expect(res.json<{ error: string; detail: string }>()).toMatchObject({
+			error: 'browser launch failed',
+			detail: 'Browser time limit exceeded for today',
+		});
+		expect(await (env as unknown as Env).BUCKET.head('archives/item-1/html')).toBeNull();
+		const rows = await (env as unknown as Env).DB.prepare('SELECT COUNT(*) AS n FROM renders').first<{ n: number }>();
+		expect(rows?.n).toBe(0);
+	});
+
+	it('never blocks new saves on the scheduled budget, while scheduled work stops at 450 s', async () => {
+		const db = (env as unknown as Env).DB;
+		const day = utcDay(Date.now());
+		const now = Math.floor(Date.now() / 1000);
+		await db
+			.prepare('INSERT INTO browser_usage (day, scheduled_ms, total_ms, updated_at) VALUES (?, ?, ?, ?)')
+			.bind(day, SCHEDULED_BROWSER_BUDGET_MS, SCHEDULED_BROWSER_BUDGET_MS, now)
+			.run();
+
+		let launches = 0;
+		const blocked = await render(
+			{ ...baseBody, scheduled: true },
+			withLauncher(async () => {
+				launches++;
+				return new FakeBrowser({ delayMs: 5 });
+			}),
+		);
+		expect(blocked.res.status).toBe(429);
+		expect(launches).toBe(0);
+		expect(Number(blocked.res.headers.get('retry-after'))).toBeGreaterThan(0);
+		expect(blocked.json<{ error: string }>().error).toContain('browser budget');
+
+		// A new save (scheduled false/absent) still renders and only adds to total_ms.
+		const save = await render(
+			{ ...baseBody, item_id: 'item-2' },
+			withLauncher(async () => new FakeBrowser({ delayMs: 5 })),
+		);
+		expect(save.res.status, save.text).toBe(200);
+		expect(launches).toBe(0);
+		const row = await db
+			.prepare('SELECT scheduled_ms, total_ms FROM browser_usage WHERE day = ?')
+			.bind(day)
+			.first<{ scheduled_ms: number; total_ms: number }>();
+		expect(row?.scheduled_ms).toBe(SCHEDULED_BROWSER_BUDGET_MS);
+		expect(row?.total_ms).toBeGreaterThan(SCHEDULED_BROWSER_BUDGET_MS);
+	});
+
+	it('adds a scheduled render to both counters when under budget', async () => {
+		const db = (env as unknown as Env).DB;
+		const day = utcDay(Date.now());
+		const now = Math.floor(Date.now() / 1000);
+		await db
+			.prepare('INSERT INTO browser_usage (day, scheduled_ms, total_ms, updated_at) VALUES (?, ?, ?, ?)')
+			.bind(day, 100, 200, now)
+			.run();
+		const res = await render(
+			{ ...baseBody, item_id: 'item-3', scheduled: true },
+			withLauncher(async () => new FakeBrowser({ delayMs: 5 })),
+		);
+		expect(res.res.status, res.text).toBe(200);
+		const row = await db
+			.prepare('SELECT scheduled_ms, total_ms FROM browser_usage WHERE day = ?')
+			.bind(day)
+			.first<{ scheduled_ms: number; total_ms: number }>();
+		expect(row?.scheduled_ms).toBeGreaterThan(100);
+		expect(row?.total_ms).toBeGreaterThan(200);
+	});
+
+	it('refuses malformed bodies, bad item ids, private URLs and unknown kinds', async () => {
+		const e = withLauncher(new FakeBrowser());
+		const bad: unknown[] = [
+			{ item_id: 'item-1', url: 'ftp://example.test/a' },
+			{ item_id: '../other', url: 'https://example.test/a' },
+			{ item_id: 'item-1', url: 'https://example.test/a', kinds: ['markdown'] },
+			{ item_id: 'item-1', url: 'https://example.test/a', kinds: [] },
+			{ item_id: 'item-1' },
+		];
+		for (const body of bad) {
+			const res = await render(body, e);
+			expect(res.res.status, JSON.stringify(body)).toBe(400);
+		}
+		for (const url of ['http://127.0.0.1/x', 'http://localhost:8897/x', 'http://[::1]/', 'https://10.0.0.5/']) {
+			const res = await render({ item_id: 'item-1', url }, e);
+			expect(res.res.status, url).toBe(400);
+		}
+		expect((await render({ item_id: 'item-1', url: 'https://example.test/a' }, e)).res.status).toBe(200);
+	});
+
+	it('says so when no browser binding is configured', async () => {
+		const e = { ...(env as unknown as Env), BROWSER: undefined, RENDER_LAUNCHER: undefined } as Env;
+		const res = await render(baseBody, e);
+		expect(res.res.status).toBe(503);
+		expect(res.json<{ error: string }>().error).toContain('not configured');
+	});
+
+	it('refuses a door token with no side effects', async () => {
+		const res = await call('POST', '/render', {
+			token: TOKENS.shortcut,
+			body: JSON.stringify(baseBody),
+			env: withLauncher(new FakeBrowser()),
+		});
+		expect(res.res.status).toBe(403);
+		expect(await (env as unknown as Env).BUCKET.head('archives/item-1/html')).toBeNull();
+	});
+});
+
+function baseBody_All() {
+	return { ...baseBody, kinds: ['html', 'screenshot', 'pdf'] };
+}
+
+describe('stripActiveContent', () => {
+	it('removes scripts, event handlers and javascript: URLs but keeps content', () => {
+		const out = stripActiveContent(PAGE_HTML);
+		expect(out).toContain('<p>At dawn the keeper walks the pier.</p>');
+		expect(out).toContain('src="https://example.test/pier.jpg"');
+		expect(out).not.toMatch(/<script/i);
+		expect(out).not.toContain('alert("x")');
+		expect(out).not.toContain('onerror');
+		expect(out).not.toContain('javascript:');
+		expect(out).not.toContain('alert(2)');
+	});
+
+	it('is idempotent and leaves ordinary markup and text alone', () => {
+		const once = stripActiveContent(PAGE_HTML);
+		expect(stripActiveContent(once)).toBe(once);
+		const text = '<p>5 &lt; 6 and onerror is just a word here.</p>';
+		expect(stripActiveContent(text)).toBe(text);
+	});
+
+	it('caps the accepted HTML at 20 MB (constant is cited by the route)', () => {
+		expect(ARCHIVE_HTML_MAX_BYTES).toBe(20 * 1024 * 1024);
+	});
+});

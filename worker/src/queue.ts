@@ -225,8 +225,9 @@ export interface SweepResult {
 /**
  * The daily sweep, both directions (design.md §11):
  *
- * - an `incoming/` object with no blob row is an orphan from a failed D1 insert;
- *   delete it once it is older than the window.
+ * - an `incoming/` object with no blob row, or an `archives/` object with no
+ *   `renders` row, is an orphan from a failed D1 insert; delete it once it is
+ *   older than the window.
  * - a blob row whose object is gone is a job that cannot ever be processed;
  *   mark it failed rather than deleting anything. The reverse case is data loss.
  *
@@ -242,8 +243,11 @@ export async function sweepOrphans(
 	const referenced = new Set<string>();
 	const { results: blobRows } = await env.DB.prepare('SELECT r2_key FROM blobs').all<{ r2_key: string }>();
 	for (const row of blobRows ?? []) referenced.add(row.r2_key);
+	const { results: renderRows } = await env.DB.prepare('SELECT r2_key FROM renders').all<{ r2_key: string }>();
+	for (const row of renderRows ?? []) referenced.add(row.r2_key);
 
-	// List what is actually in the bucket, paged.
+	// List what is actually in the bucket, paged. `present` is used below for
+	// the incoming/blob consistency check only.
 	const present = new Set<string>();
 	let cursor: string | undefined;
 	do {
@@ -253,18 +257,20 @@ export async function sweepOrphans(
 	} while (cursor);
 
 	let objectsDeleted = 0;
-	let cursor2: string | undefined;
-	do {
-		const page = await env.BUCKET.list({ prefix: 'incoming/', cursor: cursor2, limit: 1000 });
-		for (const object of page.objects) {
-			const uploaded = object.uploaded instanceof Date ? object.uploaded.getTime() : Number(object.uploaded);
-			if (uploaded / 1000 > cutoff) continue;
-			if (referenced.has(object.key)) continue;
-			await env.BUCKET.delete(object.key);
-			objectsDeleted++;
-		}
-		cursor2 = page.truncated ? (page.cursor as string) : undefined;
-	} while (cursor2);
+	for (const prefix of ['incoming/', 'archives/']) {
+		let cursor2: string | undefined;
+		do {
+			const page = await env.BUCKET.list({ prefix, cursor: cursor2, limit: 1000 });
+			for (const object of page.objects) {
+				const uploaded = object.uploaded instanceof Date ? object.uploaded.getTime() : Number(object.uploaded);
+				if (uploaded / 1000 > cutoff) continue;
+				if (referenced.has(object.key)) continue;
+				await env.BUCKET.delete(object.key);
+				objectsDeleted++;
+			}
+			cursor2 = page.truncated ? (page.cursor as string) : undefined;
+		} while (cursor2);
+	}
 
 	// A live job whose blob is missing can never succeed. Fail it, loudly.
 	const { results: orphans } = await env.DB.prepare(

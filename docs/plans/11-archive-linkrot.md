@@ -1,8 +1,10 @@
 # Phase 11 — Archive and link rot
 
-**Status:** planned — S4 passed 2026-12-23 (one Browser Rendering session returns HTML + screenshot +
-PDF in 2.9–4.9 s per page; a failed stage keeps the others), so the gate is answered and phase 11
-can start · **Design refs:** [§5](../design.md#5-save-path) (archives),
+**Status:** in progress — slice 1 (2026-12-23): the Worker `/render` route (one Browser
+Rendering session per page, per-stage HTML/screenshot/PDF into `archives/<item-id>/<kind>`, scripts
+stripped, 20 MB caps), the `renders`/`browser_usage` D1 migration, archive presigning and orphan
+sweep, and the 450 s scheduled browser budget are in. The potato's `archive` job/wiring, single-file
+asset inlining, the viewer and link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -92,14 +94,26 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
 
 ## Tasks
 
-- [ ] Worker render route with S4's session shape (one session for HTML + screenshot, PDF separately if
-      needed) and per-stage timeouts.
+- [x] Worker render route with S4's session shape (one session for HTML + screenshot, PDF separately if
+      needed) and per-stage timeouts. `POST /render {item_id, url, kinds?, scheduled?}` on the
+      potato scope; HTML, 1200×630 JPEG screenshot and an on-demand A4 PDF each have their own
+      stage and timeout; one session per page; a failed stage is represented per kind and does not
+      lose the others; artifacts are written to R2 at `archives/<item-id>/<kind>` with bytes and
+      sha256 in the contract response. 2026-12-23.
 - [ ] Single-file inlining: a small, dependency-light implementation on the Worker (or `monolith` via
-      WASM if it fits the bundle budget — record the choice and size).
-- [ ] `archives` table + migration; `content_hash` computed by the Worker over the rendered HTML.
+      WASM if it fits the bundle budget — record the choice and size). Slice 1 strips `<script>`,
+      inline event handlers and `javascript:` URLs and caps the stored HTML at 20 MB; stylesheet and
+      image inlining (per-asset cap, recorded skips) is the remaining slice.
+- [x] `archives` table + migration; `content_hash` computed by the Worker over the rendered HTML.
+      The SQLite `archives` table already existed in 0001 (design §7); the Worker's D1 migration
+      `0004_renders.sql` adds the transient `renders` proofs and `browser_usage`; `content_hash` is
+      the sha256 of the stored HTML archive. 2026-12-23.
 - [ ] The render request is made right after fetch/extract and runs asynchronously; it never gates
       classify, tag, or embed (design §6 step 3). Archive failure is a retryable job, never a failed
       item.
+- [ ] Archive backfill (settled 2026-12-23, Autumn): the existing 1,476 items get archived too,
+      alongside new saves from day one. New saves render immediately; the backfill runs in the
+      background from the scheduler and shares the 450 s scheduled budget, never starving new saves.
 - [ ] Card image preference order: `og:image` → screenshot → placeholder; never a broken image.
 - [ ] Viewer route: screenshot first, "view archive" loads the sandboxed iframe on demand (it is heavy),
       "download HTML" and "download PDF".
@@ -109,7 +123,11 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       decoupled from rendering as described above, with a Status page line ("last link check", "next
       batch").
 - [ ] Re-archive on manual Refresh reuses the same path and the same content-hash rule.
-- [ ] R2 lifecycle: old archive keys on overwrite, orphan sweep extended to `archives/` prefix.
+- [x] R2 lifecycle: old archive keys on overwrite, orphan sweep extended to `archives/` prefix. The
+      fixed key `archives/<item-id>/<kind>` is overwritten in place, so there is no superseded key;
+      `/objects` deletes archive keys and their `renders` proof; the daily sweep deletes
+      `archives/` objects with no renders row. `/presign` signs an archive key only when a renders
+      row proves the Worker wrote it. 2026-12-23.
 - [ ] Update design.md §11 with the exact caps, the retention rule for superseded archives, and the
       scheduler's parameters as built.
 
@@ -167,4 +185,8 @@ Demo:
 - Scheduler parameters: age threshold, daily cap, re-check interval.
 - Daily browser budget — **settled 2026-12-23:** 450 s scheduled per UTC day (75% of the 600 s free
   allowance), 150 s left for new saves; tracked in the Worker.
+- Archive request shape (2026-12-23): `{item_id, url, kinds?, scheduled?}` — `item_id` is needed for
+  the fixed `archives/<item-id>/<kind>` key; `kinds` defaults to `html` + `screenshot`; `scheduled`
+  is true only for the link checker and the backfill. Worker `renders` rows are transient proofs;
+  the potato's `archives` row is authoritative.
 - Whether screenshots are re-taken on every re-archive or only when the page changed.

@@ -74,6 +74,43 @@ describe('presign', () => {
 		}
 	});
 
+	it('refuses an archive key no render wrote', async () => {
+		const res = await call('GET', `/presign?key=${encodeURIComponent('archives/item-1/html')}`, {
+			token: TOKENS.potato,
+			env: configured(),
+		});
+		expect(res.res.status).toBe(404);
+	});
+
+	it('signs a rendered archive key, and refuses a malformed one', async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const key = 'archives/item-1/html';
+		await env.DB.prepare(
+			'INSERT INTO renders (r2_key, item_id, kind, url, sha256, bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+		)
+			.bind(key, 'item-1', 'html', 'https://example.test/a', 'a'.repeat(64), 10, now, now)
+			.run();
+		const res = await call('GET', `/presign?key=${encodeURIComponent(key)}`, {
+			token: TOKENS.potato,
+			env: configured(),
+		});
+		expect(res.res.status, res.text).toBe(200);
+		const body = res.json<{ url: string; expires_at: number }>();
+		const url = new URL(body.url);
+		expect(url.host).toBe('abc123account.r2.cloudflarestorage.com');
+		expect(url.pathname).toBe('/harbor-intake/archives/item-1/html');
+		expect(Number(url.searchParams.get('X-Amz-Expires'))).toBeLessThanOrEqual(300);
+
+		// Only the three fixed artifact names under an item are signable.
+		for (const bad of ['archives/item-1/exe', 'archives/../item/html', 'archives/item-1/sub/html']) {
+			const refused = await call('GET', `/presign?key=${encodeURIComponent(bad)}`, {
+				token: TOKENS.potato,
+				env: configured(),
+			});
+			expect(refused.res.status, bad).toBe(400);
+		}
+	});
+
 	it('says so when the R2 credential is missing, instead of signing garbage', async () => {
 		const id = await seedJob({ kind: 'upload', withBlob: true });
 		const res = await call('GET', `/presign?key=incoming/${id}/0`, { token: TOKENS.potato });

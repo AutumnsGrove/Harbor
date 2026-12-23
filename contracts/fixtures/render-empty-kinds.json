@@ -1,0 +1,10 @@
+{
+	"schema": "render",
+	"case": "empty kinds",
+	"valid": false,
+	"body": {
+		"item_id": "item-1",
+		"url": "https://example.test/a",
+		"kinds": []
+	}
+}

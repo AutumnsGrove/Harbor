@@ -20,6 +20,29 @@ describe('object deletion', () => {
 		expect(await bucket.get('media/ab/abcdef')).toBeNull();
 	});
 
+	it('deletes an archive key and its renders proof', async () => {
+		await seedTokens();
+		const bucket = (env as unknown as Env).BUCKET;
+		const key = 'archives/item-1/html';
+		await bucket.put(key, 'archive bytes');
+		const now = Math.floor(Date.now() / 1000);
+		await (env as unknown as Env).DB.prepare(
+			'INSERT INTO renders (r2_key, item_id, kind, url, sha256, bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+		)
+			.bind(key, 'item-1', 'html', 'https://example.test/a', 'a'.repeat(64), 13, now, now)
+			.run();
+		const { res, json } = await call('DELETE', '/objects', {
+			token: TOKENS.potato,
+			body: JSON.stringify({ keys: [key] }),
+		});
+		expect(res.status, JSON.stringify(json())).toBe(200);
+		expect(await bucket.get(key)).toBeNull();
+		const row = await (env as unknown as Env).DB.prepare('SELECT 1 AS ok FROM renders WHERE r2_key = ?')
+			.bind(key)
+			.first();
+		expect(row).toBeNull();
+	});
+
 	it('refuses a door token and a missing token', async () => {
 		await seedTokens();
 		const door = await call('DELETE', '/objects', {

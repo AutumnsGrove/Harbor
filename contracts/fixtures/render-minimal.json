@@ -1,0 +1,10 @@
+{
+	"schema": "render",
+	"case": "defaults to html and screenshot",
+	"valid": true,
+	"body": {
+		"item_id": "item-1",
+		"url": "https://example.test/a"
+	},
+	"note": "kinds and scheduled may be omitted."
+}
