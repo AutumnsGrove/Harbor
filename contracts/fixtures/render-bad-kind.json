@@ -1,0 +1,12 @@
+{
+	"schema": "render",
+	"case": "unknown artifact kind",
+	"valid": false,
+	"body": {
+		"item_id": "item-1",
+		"url": "https://example.test/a",
+		"kinds": [
+			"markdown"
+		]
+	}
+}

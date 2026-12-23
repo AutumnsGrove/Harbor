@@ -50,6 +50,7 @@ embedded. Everything in `web/package.json` is a dev dependency.
 | `hono` | MIT | Routing for the Worker, where there is no `net/http` |
 | `@cfworker/json-schema` | MIT | JSON Schema validation that works inside Workers, which forbid `eval` and `new Function` (Ajv's default needs them) |
 | `aws4fetch` | MIT | Signs the R2 presigned URLs without the heavyweight AWS SDK |
+| `@cloudflare/puppeteer` | Apache-2.0 | Drives the Browser Rendering session for `/render` (one session per page for HTML, screenshot and PDF; S4 2026-12-23). Workers-only and bundled at deploy time — the Worker upload went from 863 KiB to 1,047 KiB (214 KiB gzip) |
 
 Dev only: `wrangler`, `@cloudflare/vitest-pool-workers`, `@cloudflare/workers-types`, `fast-check`,
 `vitest`, `typescript`, `vite`.

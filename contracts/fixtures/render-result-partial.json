@@ -1,0 +1,26 @@
+{
+	"schema": "render-result",
+	"case": "screenshot failed, html intact",
+	"valid": true,
+	"body": {
+		"item_id": "item-1",
+		"url": "https://example.test/a",
+		"content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"browser_ms": 2400,
+		"results": {
+			"html": {
+				"ok": true,
+				"key": "archives/item-1/html",
+				"bytes": 10,
+				"sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"ms": 20
+			},
+			"screenshot": {
+				"ok": false,
+				"error": "screenshot timed out",
+				"ms": 5000
+			}
+		}
+	},
+	"note": "A partial render is a normal result; the item is not failed."
+}

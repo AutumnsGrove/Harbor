@@ -51,7 +51,8 @@ wrangler deploy --var VERSION:r$(git rev-list --count HEAD).$(git rev-parse --sh
 - No route reads an item, because there is no item: the library is SQLite on the
   potato. `/jobs/*` and `/presign` are `potato`-scope, and a door token on any of
   them is a 403 with no side effects (there is a test that walks the router).
-- No `/objects` purge or `/render`: those arrive with phases 9 and 11 and are listed in the plan.
+- `/objects` (`potato`) deletes intake/archive keys; `/render` (`potato`) asks Browser
+  Rendering for one page's archive. There is still no route that reads the library.
 - `/backups` is upload, list and delete only — there is no route that reads a
   backup back out. A restore pulls with a presigned GET, like media, so the Worker
   never becomes a read surface for the library. The snapshots live in their own
@@ -67,3 +68,10 @@ wrangler deploy --var VERSION:r$(git rev-list --count HEAD).$(git rev-parse --sh
 `POST /upload` ≤ 25 MB, content-type allowlist, raw body only. The limit is
 checked from the declared `Content-Length` (the edge always provides one — spike
 S1) with a counting stream as defence in depth.
+
+`POST /render` launches one Browser Rendering session per page and writes
+`archives/<item-id>/<html|screenshot|pdf>` to the intake bucket: sanitised HTML
+≤ 20 MB, a 1200×630 JPEG screenshot ≤ 20 MB, and an on-demand A4 PDF ≤ 20 MB.
+Browser time is tracked per UTC day in `browser_usage`; scheduled renders
+(link checker and backfill) stop at 450 s (75% of the free 600 s allowance),
+while new-save and PDF renders are never blocked by that line.

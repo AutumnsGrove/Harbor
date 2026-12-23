@@ -21,20 +21,27 @@ export function presignConfigured(env: Env): boolean {
 }
 
 /**
- * A key is either a job blob, which D1 has to prove, or a backup, which its own
- * name proves: the bucket holds snapshots the database never saw and must not
- * need a row to be restorable (issue #60).
+ * A key is either a job blob, which D1 has to prove, an archive artifact, which
+ * the `renders` row proves (one fixed key per item and kind), or a backup, which
+ * its own name proves: the bucket holds snapshots the database never saw and
+ * must not need a row to be restorable (issue #60).
  */
-export type KeyScope = 'job' | 'backup';
+export type KeyScope = 'job' | 'backup' | 'archive';
 
 /** Only the prefixes this Worker writes, and only keys that look like them. */
 export function presignKeyScope(key: string): KeyScope | null {
 	if (!key || key.length > 512) return null;
-	if (key.includes('..') || key.startsWith('/')) return null;
+	if (key.startsWith('/') || key.includes('\\')) return null;
+	// Reject traversal segments, not any key containing dots: a contract-valid
+	// item id like `a..b` lives inside one segment and is safe.
+	if (key.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
 	if (key.startsWith('backups/')) {
 		return validName(key.slice('backups/'.length)) ? 'backup' : null;
 	}
-	return /^(incoming|media|archives)\/[A-Za-z0-9._\-/]+$/.test(key) ? 'job' : null;
+	if (key.startsWith('archives/')) {
+		return /^archives\/[A-Za-z0-9][A-Za-z0-9._-]*\/(html|screenshot|pdf)$/.test(key) ? 'archive' : null;
+	}
+	return /^(incoming|media)\/[A-Za-z0-9._\-/]+$/.test(key) ? 'job' : null;
 }
 
 /**

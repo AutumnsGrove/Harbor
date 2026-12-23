@@ -18,6 +18,7 @@ import { doorLimit, doorLimitKey, pruneDoorLimits } from './limits';
 import { handleWebhook } from './telegram';
 import { ChecksumMismatch, putMirror, validMirrorKey } from './mirror';
 import { bucketFor, presign, presignConfigured, presignKeyScope } from './presign';
+import { inputFrom, isRenderableURL, knownArchiveKey, launchBrowser, renderItem, type RenderLauncher } from './render';
 import {
 	claim,
 	insertUpload,
@@ -453,13 +454,39 @@ route('DELETE', '/objects', 'potato', async (c) => {
 	if (body.keys.length > 100) return json({ error: 'too many keys' }, 400);
 	const keys: string[] = [];
 	for (const key of body.keys) {
-		// Only the three intake prefixes are deletable this way; backups go
+		// Job blobs and archive artifacts are deletable this way; backups go
 		// through their own route so a purge can never touch a snapshot.
-		if (typeof key !== 'string' || presignKeyScope(key) !== 'job') return json({ error: 'key not allowed' }, 400);
+		if (typeof key !== 'string') return json({ error: 'key not allowed' }, 400);
+		const scope = presignKeyScope(key);
+		if (scope !== 'job' && scope !== 'archive') return json({ error: 'key not allowed' }, 400);
 		keys.push(key);
 	}
-	for (const key of keys) await c.env.BUCKET.delete(key);
+	for (const key of keys) {
+		await c.env.BUCKET.delete(key);
+		if (presignKeyScope(key) === 'archive') {
+			await c.env.DB.prepare('DELETE FROM renders WHERE r2_key = ?').bind(key).run();
+		}
+	}
 	return json({ deleted: keys.length });
+});
+
+// Phase 11: the potato asks the Worker to render one item's page. One browser
+// session produces HTML, the 1200x630 screenshot and (on demand) a PDF; bytes
+// go straight to R2 and the response carries keys, digests and a per-stage
+// result. The browser cost is tracked per UTC day; scheduled work stops at
+// 75% of the free allowance while saves and user actions are never blocked.
+route('POST', '/render', 'potato', async (c) => {
+	const body = await readJsonCapped(c.req.raw);
+	if ('response' in body) return body.response;
+	const result = validate('render', body.value);
+	if (!result.valid) return json({ error: 'invalid', errors: result.errors }, 400);
+	const input = inputFrom(body.value);
+	if (!isRenderableURL(input.url)) return json({ error: 'url is not renderable' }, 400);
+	const injected = (c.env as Env & { RENDER_LAUNCHER?: RenderLauncher }).RENDER_LAUNCHER;
+	const launcher: RenderLauncher | null = injected ?? (c.env.BROWSER ? launchBrowser : null);
+	if (!launcher) return json({ error: 'render is not configured' }, 503);
+	const outcome = await renderItem(c.env, input, launcher);
+	return json(outcome.body, outcome.status, 'headers' in outcome ? outcome.headers : {});
 });
 
 route('GET', '/presign', 'potato', async (c) => {
@@ -470,6 +497,7 @@ route('GET', '/presign', 'potato', async (c) => {
 	// its name: the snapshots have no D1 row, and adding one would make the
 	// database a prerequisite for restoring the database (issue #60).
 	if (scope === 'job' && !(await knownKey(c.env, key))) return json({ error: 'unknown key' }, 404);
+	if (scope === 'archive' && !(await knownArchiveKey(c.env, key))) return json({ error: 'unknown key' }, 404);
 	if (!presignConfigured(c.env)) {
 		// No R2 credential yet: say so instead of signing something that will 403.
 		return json({ error: 'presign is not configured' }, 503);

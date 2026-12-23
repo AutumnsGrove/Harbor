@@ -1,0 +1,34 @@
+{
+	"schema": "render-result",
+	"case": "all three artifacts",
+	"valid": true,
+	"body": {
+		"item_id": "item-1",
+		"url": "https://example.test/a",
+		"content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"browser_ms": 4200,
+		"results": {
+			"html": {
+				"ok": true,
+				"key": "archives/item-1/html",
+				"bytes": 78732,
+				"sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"ms": 152
+			},
+			"screenshot": {
+				"ok": true,
+				"key": "archives/item-1/screenshot",
+				"bytes": 50557,
+				"sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+				"ms": 72
+			},
+			"pdf": {
+				"ok": true,
+				"key": "archives/item-1/pdf",
+				"bytes": 190655,
+				"sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+				"ms": 355
+			}
+		}
+	}
+}

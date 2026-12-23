@@ -10,6 +10,27 @@ export const MAX_SAVE_BODY_BYTES = 96 * 1024;
 export const MAX_NOTE_CHARS = 65536;
 export const MAX_LINK_CHARS = 2048;
 
+// Phase 11 archives (design.md §11, plans/11). One session per page holds at most
+// one array of each kind in memory, so the caps bound Worker memory as much as
+// the R2 object.
+export const ARCHIVE_HTML_MAX_BYTES = 20 * 1024 * 1024;
+export const ARCHIVE_SCREENSHOT_MAX_BYTES = 20 * 1024 * 1024;
+export const ARCHIVE_PDF_MAX_BYTES = 20 * 1024 * 1024;
+export const SCREENSHOT_WIDTH = 1200;
+export const SCREENSHOT_HEIGHT = 630;
+export const SCREENSHOT_JPEG_QUALITY = 55;
+export const RENDER_NAV_TIMEOUT_MS = 20_000;
+export const RENDER_WAIT_AFTER_LOAD_MS = 1500;
+export const RENDER_STAGE_TIMEOUT_MS = 30_000;
+export const RENDER_CLOSE_TIMEOUT_MS = 5000;
+
+// S4 (2026-12-23): the free plan includes 10 browser-minutes a day (600 s).
+// Scheduled renders (link checker + backfill) stop at 75% of it; the remaining
+// 150 s is headroom so a new save or a user-requested render is never blocked
+// by scheduled work.
+export const FREE_DAILY_BROWSER_MS = 600_000;
+export const SCHEDULED_BROWSER_BUDGET_MS = 450_000;
+
 /** Ten minutes: a potato that dies mid-job must not strand a save. */
 export const LEASE_SECONDS = 600;
 /** How long a Telegram album is held so its later files land in the same job. */

@@ -26,6 +26,13 @@ bucket_name = "harbor-intake"
 binding = "BACKUPS"
 bucket_name = "harbor-backups"
 
+# Browser Rendering (phase 11): /render writes one page's HTML archive,
+# 1200x630 screenshot and on-demand PDF straight to the intake bucket under
+# archives/<item-id>/<kind>. S4 proved one session per page is 2.9–4.9 s on the
+# free plan (10 browser-minutes a day).
+[browser]
+binding = "BROWSER"
+
 # Lease reclaim every five minutes; the orphan sweep once a day at 03:17 UTC
 # (not on the hour: a cron that fires with everyone else's is a slower cron).
 [triggers]
