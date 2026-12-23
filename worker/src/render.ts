@@ -259,24 +259,62 @@ function sleep(ms: number): Promise<void> {
 const EVENT_ATTR = /[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
 const URL_ATTR = /([\s/]+(?:href|src|xlink:href|formaction|action|poster|data)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
 
-/** Find the closing `>` of a tag, ignoring `>` inside quoted attribute values. */
+/** Find the closing `>` of a tag using HTML attribute-state rules. */
 function findTagEnd(html: string, start: number): number {
-	let quote: '"' | "'" | null = null;
-	for (let i = start; i < html.length; i++) {
+	type State =
+		| 'tagName'
+		| 'beforeAttr'
+		| 'attrName'
+		| 'afterAttrName'
+		| 'beforeValue'
+		| 'unquoted'
+		| 'double'
+		| 'single';
+	let state: State = 'tagName';
+	let i = start;
+	if (html[i] === '/') i++;
+	for (; i < html.length; i++) {
 		const ch = html[i]!;
-		if (quote) {
-			if (ch === quote) quote = null;
-			continue;
+		switch (state) {
+			case 'tagName':
+				if (ch === '>') return i;
+				if (ch === '/' || /\s/.test(ch)) state = 'beforeAttr';
+				break;
+			case 'beforeAttr':
+				if (/\s/.test(ch) || ch === '/') break;
+				if (ch === '>') return i;
+				// '=' or any other char starts an attribute name.
+				state = 'attrName';
+				break;
+			case 'attrName':
+				if (ch === '>') return i;
+				if (/\s/.test(ch) || ch === '/') state = 'afterAttrName';
+				else if (ch === '=') state = 'beforeValue';
+				break;
+			case 'afterAttrName':
+				if (/\s/.test(ch) || ch === '/') break;
+				if (ch === '>') return i;
+				if (ch === '=') state = 'beforeValue';
+				else state = 'attrName';
+				break;
+			case 'beforeValue':
+				if (/\s/.test(ch)) break;
+				if (ch === '>') return i;
+				if (ch === '"') state = 'double';
+				else if (ch === "'") state = 'single';
+				else state = 'unquoted';
+				break;
+			case 'unquoted':
+				if (ch === '>') return i;
+				if (/\s/.test(ch)) state = 'beforeAttr';
+				break;
+			case 'double':
+				if (ch === '"') state = 'beforeAttr';
+				break;
+			case 'single':
+				if (ch === "'") state = 'beforeAttr';
+				break;
 		}
-		if (ch === '"' || ch === "'") {
-			// A quote opens a value only in `name = "…"` position. In an unquoted
-			// value (`src=x"`) HTML treats it as a literal character, not a quote.
-			let j = i - 1;
-			while (j >= start && /\s/.test(html[j]!)) j--;
-			if (html[j] === '=') quote = ch;
-			continue;
-		}
-		if (ch === '>') return i;
 	}
 	return -1;
 }
