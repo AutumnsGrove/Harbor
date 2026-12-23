@@ -38,6 +38,7 @@ embedded. Everything in `web/package.json` is a dev dependency.
 |---|---|---|
 | `svelte`, `@sveltejs/kit`, `@sveltejs/adapter-static`, `@sveltejs/vite-plugin-svelte`, `vite`, `typescript` | MIT | The app shell, built statically. Svelte 5 runes |
 | `vitest`, `jsdom`, `@testing-library/svelte`, `svelte-check` | MIT | Unit and component tests, and type-checking of `.svelte` files |
+| `@autumnsgrove/shell` | MIT | The house shell-caching service worker (homelab rule 2.16): policy, worker factory, build digest and conformance test-kit. Pinned to a shared-shell commit and bundled into the worker at build time |
 | `@autumnsgrove/readalong` | MIT | The shared read-along client (Glimmer D60): clock math, multi-part audio controller and moving-word overlay boxes, pinned to a Glimmer commit and bundled into the shell at build time |
 | `@playwright/test` | Apache-2.0 | The functional browser checks for geometry jsdom cannot see. No screenshot comparison |
 

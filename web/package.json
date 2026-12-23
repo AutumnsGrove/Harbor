@@ -16,7 +16,7 @@
 	},
 	"devDependencies": {
 		"@autumnsgrove/readalong": "github:AutumnsGrove/Glimmer#02f8542c53f6225c6280003d9b3f4a5eb81a4a7c&path:/packages/readalong",
-		"@autumnsgrove/shell": "github:AutumnsGrove/shared-shell#77e19519f74b7459225b3d783c48d8a8be281c8a",
+		"@autumnsgrove/shell": "github:AutumnsGrove/shared-shell#259026c6202020289af3dd6e18c6a0297acb268f",
 		"@playwright/test": "^1.65.1",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.3.1",
