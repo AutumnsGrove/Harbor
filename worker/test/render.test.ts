@@ -437,6 +437,8 @@ describe('stripActiveContent', () => {
 			['<a href="java&#115;cript&colon;alert(1)">x</a>', ['javascript:', '&#115;']],
 			['<img src=x="><script>alert(1)</script>" >', ['<script', 'alert(1)']],
 			['<img =" ><script>alert(1)</script>" >', ['<script', 'alert(1)']],
+			['<div foo/="><script>alert(1)</script>">', ['<script', 'alert(1)']],
+			['<div foo /="><script>alert(1)</script>">', ['<script', 'alert(1)']],
 		];
 		for (const [input, forbidden] of probes) {
 			const out = stripActiveContent(input);

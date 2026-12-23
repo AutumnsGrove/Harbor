@@ -269,50 +269,113 @@ function findTagEnd(html: string, start: number): number {
 		| 'beforeValue'
 		| 'unquoted'
 		| 'double'
-		| 'single';
+		| 'single'
+		| 'afterQuoted'
+		| 'selfClosing';
 	let state: State = 'tagName';
 	let i = start;
 	if (html[i] === '/') i++;
-	for (; i < html.length; i++) {
+	while (i < html.length) {
 		const ch = html[i]!;
+		const ws = /\s/.test(ch);
 		switch (state) {
 			case 'tagName':
 				if (ch === '>') return i;
-				if (ch === '/' || /\s/.test(ch)) state = 'beforeAttr';
+				if (ws) state = 'beforeAttr';
+				else if (ch === '/') state = 'selfClosing';
+				i++;
 				break;
 			case 'beforeAttr':
-				if (/\s/.test(ch) || ch === '/') break;
-				if (ch === '>') return i;
-				// '=' or any other char starts an attribute name.
+				if (ws) {
+					i++;
+					break;
+				}
+				if (ch === '/' || ch === '>') {
+					state = 'afterAttrName';
+					break;
+				}
+				if (ch === '=') {
+					// Unexpected '=' starts an attribute name (with '=' as its first char).
+					state = 'attrName';
+					i++;
+					break;
+				}
 				state = 'attrName';
 				break;
 			case 'attrName':
-				if (ch === '>') return i;
-				if (/\s/.test(ch) || ch === '/') state = 'afterAttrName';
-				else if (ch === '=') state = 'beforeValue';
+				if (ws || ch === '/' || ch === '>') {
+					state = 'afterAttrName';
+					break;
+				}
+				if (ch === '=') state = 'beforeValue';
+				i++;
 				break;
 			case 'afterAttrName':
-				if (/\s/.test(ch) || ch === '/') break;
+				if (ws) {
+					i++;
+					break;
+				}
+				if (ch === '/') {
+					state = 'selfClosing';
+					i++;
+					break;
+				}
+				if (ch === '=') {
+					state = 'beforeValue';
+					i++;
+					break;
+				}
 				if (ch === '>') return i;
-				if (ch === '=') state = 'beforeValue';
-				else state = 'attrName';
+				state = 'attrName';
 				break;
 			case 'beforeValue':
-				if (/\s/.test(ch)) break;
+				if (ws) {
+					i++;
+					break;
+				}
 				if (ch === '>') return i;
-				if (ch === '"') state = 'double';
-				else if (ch === "'") state = 'single';
-				else state = 'unquoted';
+				if (ch === '"') {
+					state = 'double';
+					i++;
+					break;
+				}
+				if (ch === "'") {
+					state = 'single';
+					i++;
+					break;
+				}
+				state = 'unquoted';
 				break;
 			case 'unquoted':
 				if (ch === '>') return i;
-				if (/\s/.test(ch)) state = 'beforeAttr';
+				if (ws) state = 'beforeAttr';
+				i++;
 				break;
 			case 'double':
-				if (ch === '"') state = 'beforeAttr';
+				if (ch === '"') state = 'afterQuoted';
+				i++;
 				break;
 			case 'single':
-				if (ch === "'") state = 'beforeAttr';
+				if (ch === "'") state = 'afterQuoted';
+				i++;
+				break;
+			case 'afterQuoted':
+				if (ws) {
+					state = 'beforeAttr';
+					i++;
+					break;
+				}
+				if (ch === '/') {
+					state = 'selfClosing';
+					i++;
+					break;
+				}
+				if (ch === '>') return i;
+				state = 'beforeAttr';
+				break;
+			case 'selfClosing':
+				if (ch === '>') return i;
+				state = 'beforeAttr';
 				break;
 		}
 	}
