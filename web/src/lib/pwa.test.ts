@@ -200,6 +200,8 @@ describe('the shell cache', () => {
 	it('leaves everything else to the network, including writes and ranges', () => {
 		expect(ask('/api/items', { method: 'POST' })).toBe('network');
 		expect(ask('/favicon.svg', { method: 'POST', precached: ['/favicon.svg'] })).toBe('network');
+		// A range request cannot be answered from a cache that holds only whole files, even for a precached one.
+		expect(ask('/favicon.svg', { range: true, precached: ['/favicon.svg'] })).toBe('network');
 		expect(ask('/service-worker.js')).toBe('network');
 		expect(ask('/item/42')).toBe('network');
 	});
