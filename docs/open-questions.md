@@ -4,7 +4,9 @@ The refinement agenda, worked through on 2026-11-03. Almost everything is now se
 answers are folded into [design.md](design.md) and recorded here with the reasoning that produced
 them.
 
-**Still open:** hybrid ranking weights and the remaining spike in section G (S4).
+**Still open:** hybrid ranking weights. S4 was verified on 2026-12-23 (one Browser Rendering session
+per page returns HTML + screenshot + PDF in 2.9–4.9 s; see
+[plans/spikes.md](plans/spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session));
 S5, S7, S10 and S11 were verified on 2026-11-18 (S7 changed the port to 8897), S9 on 2026-11-22
 (highlights are prose; favourites are imported), S3 on 2026-12-17, and S8 on 2026-12-18 (transcripts
 via a bundled yt-dlp + quickjs-ng; 8/10 from the potato). Everything else is decided.
@@ -216,8 +218,11 @@ Polaris opening `harbor.db` directly.
    consistency model, and what happens on duplicate delivery.
 3. **Brute-force vector cache** — measure RSS and search latency on the potato at a realistic
    library size (10k vectors × 1024 dims), and confirm the startup load time is acceptable.
-4. **Browser Rendering from a Worker on the free plan** — confirm browser hours accounting and
-   whether screenshot/PDF/HTML can be captured in one session.
+4. **Browser Rendering from a Worker on the free plan** — **verified 2026-12-23 (pass)**: one session
+   per page returned HTML, a 1200×630 screenshot and a PDF in 2.9–4.9 s across a static article, an
+   SPA and a consent wall; a failed PDF stage kept HTML and screenshot; 100 saves/month ≈ 13 s/day
+   of the 600 s free allowance, and scheduled work is capped at 450 s/day (75%). See
+   [plans/spikes.md](plans/spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session).
 5. **Nova `embed` integration** — **verified 2026-11-18 (pass)**: 1024 dims, L2 norm 5.151501,
    deterministic, 14 tokens / $0.000000056 per call; a wrong `Dims` is refused. See
    [plans/spikes.md](plans/spikes.md#s5--nova-embed-returns-what-designmd-says).

@@ -1504,10 +1504,11 @@ the first real import. Details, the milestone, and the cut list are in
 ### Still open
 
 - Hybrid ranking weights (keyword vs semantic) — tune once there is real search data.
-- The remaining implementation spike: **Browser Rendering on the free plan (S4)**. S3 was answered on
-  2026-12-17 (numbers in §8) and S8 on 2026-12-18 (yt-dlp + quickjs-ng, 8/10 from the potato; the source became Tavily Extract on 2026-12-19); S1, S2,
-  S5, S6, S7, S9, S10, S11 and S12 were answered earlier — see
-  [plans/spikes.md](plans/spikes.md). Nova's `embed` prerequisite is no longer a blocker.
+
+All twelve implementation spikes are answered as of 2026-12-23 (S4: Browser Rendering on the free
+plan; HTML + screenshot + PDF in one session at 2.9–4.9 s per page —
+[plans/spikes.md](plans/spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session)).
+Nova's `embed` prerequisite is no longer a blocker.
 
 ### How it is built (settled 2026-11-03)
 
