@@ -14,6 +14,10 @@ export default defineConfig({
 	reporter: process.env.CI ? 'line' : 'list',
 	use: {
 		baseURL: 'http://127.0.0.1:4173',
+		// The app ships a shell-caching service worker (#115). Playwright's page.route does not intercept
+		// requests a worker makes, so the API stubs below would be bypassed once the worker controls the
+		// page. This suite is about the shell's geometry, not the cache; block the worker and stub cleanly.
+		serviceWorkers: 'block',
 		trace: 'retain-on-failure'
 	},
 	webServer: {
