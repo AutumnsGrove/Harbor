@@ -165,12 +165,15 @@ func (s *Store) RetryFailed(ctx context.Context, limit int) (retried, remaining 
 
 // RetryItem puts an item back in the queue immediately: attempts reset, no
 // backoff, and the old reason cleared so a successful pass leaves no stale
-// trace. It takes a *failed* item, and also a row filed without its page — the
-// walled or dead save whose marker is a prompt_version ending in ".v1" (design
-// §6). That is how a wall that has since lifted is found out about, and why the
-// marker, the reason and a 'dead' verdict are cleared here: a page that answers
-// now is not a page that is still dead. Retrying also clears a Needs attention
-// dismissal: the failure is being asked about again.
+// trace. It takes a *failed* item, and also a row filed without its page — a
+// walled save, a dead link, or a video filed from its public listing — whose
+// marker is a prompt_version distinct from a prompt's (design §6). That is how
+// a wall that has since lifted is found out about, and why the marker, the
+// reason and a 'dead' verdict are cleared here: a page that answers now is not
+// a page that is still dead. A transcript that was not ok is made due again,
+// so a video gets another chance at its captions instead of waiting out the
+// freshness window. Retrying also clears a Needs attention dismissal: the
+// failure is being asked about again.
 //
 // An ordinary ready item, or one already queued or enriching, is left alone —
 // retrying a success would re-enrich it and overwrite a summary that already
@@ -182,9 +185,10 @@ func (s *Store) RetryItem(ctx context.Context, id string) error {
 		    prompt_version = CASE WHEN state = 'failed' THEN prompt_version ELSE '' END,
 		    extract_error = CASE WHEN state = 'failed' THEN extract_error ELSE '' END,
 		    link_status = CASE WHEN state = 'failed' THEN link_status ELSE 'ok' END,
-		    last_checked_at = CASE WHEN state = 'failed' THEN last_checked_at ELSE NULL END
+		    last_checked_at = CASE WHEN state = 'failed' THEN last_checked_at ELSE NULL END,
+		    transcript_fetched_at = CASE WHEN transcript_state <> 'ok' THEN NULL ELSE transcript_fetched_at END
 		WHERE id = ? AND deleted_at IS NULL
-		  AND (state = 'failed' OR (state = 'ready' AND (prompt_version LIKE 'wall.%' OR prompt_version LIKE 'dead.%')))`, id)
+		  AND (state = 'failed' OR (state = 'ready' AND (prompt_version LIKE 'wall.%' OR prompt_version LIKE 'dead.%' OR prompt_version LIKE 'oembed.%')))`, id)
 	if err != nil {
 		return fmt.Errorf("retrying %s: %w", id, err)
 	}

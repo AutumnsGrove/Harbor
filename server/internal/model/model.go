@@ -73,10 +73,11 @@ type Item struct {
 // page. They are not prompts — no model ran — which is the point: the API badges
 // a row by them and a manual retry clears them (design §6, issues #76, #79).
 const (
-	WallVersion     = "wall.v1"      // the site refused this client (401/403/451)
-	DeadVersion     = "dead.v1"      // the page is gone (404/410, or the host no longer resolves)
-	NoTextVersion   = "no-text.v1"   // a document was read and had no text layer, or would not open (issue #74)
-	TooLargeVersion = "too-large.v1" // the body was over its cap, which no retry changes (issue #74)
+	WallVersion          = "wall.v1"      // the site refused this client (401/403/451)
+	DeadVersion          = "dead.v1"      // the page is gone (404/410, or the host no longer resolves)
+	NoTextVersion        = "no-text.v1"   // a document was read and had no text layer, or would not open (issue #74)
+	TooLargeVersion      = "too-large.v1" // the body was over its cap, which no retry changes (issue #74)
+	VideoMetadataVersion = "oembed.v1"    // a video whose page could not be read (design §6, issue #53)
 )
 
 // Link statuses: what can be said about a URL's existence, and nothing about its
@@ -87,9 +88,13 @@ const (
 	LinkError = "error"
 )
 
-// Walled reports a row filed because the site refused this client, rather than
-// because the page could not be read. It is the card's amber badge.
-func (i Item) Walled() bool { return i.PromptVersion == WallVersion }
+// Walled reports a row filed because the site would not serve it the page —
+// refused this client, sent no readable text, or (a video whose page could not
+// be read) was filed from its public listing instead. It is the card's amber
+// badge and the item page's explanation, and a manual retry clears it.
+func (i Item) Walled() bool {
+	return i.PromptVersion == WallVersion || i.PromptVersion == VideoMetadataVersion
+}
 
 // NoText reports a document that was read and gave up nothing: a scan with no
 // text layer, or a file that would not open. It is a badge, not a failure

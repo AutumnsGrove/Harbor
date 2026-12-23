@@ -360,4 +360,88 @@ func TestCoverIsServedAsAnImageNotJSON(t *testing.T) {
 	}
 }
 
+// Issue #177: a video filed from oEmbed keeps its still in details_json, not
+// og_json. An app-saved video has no og_json at all, so without this fallback
+// its card and page wear a painted cover while the real still sits unused.
+func TestCoverReadsAVideoStillFromDetails(t *testing.T) {
+	fetcher := &stubFetcher{body: coverPNG, kind: "image/png"}
+	h, library := coverHandler(t, fetcher)
+	url := "https://youtu.be/VX3HBNP0sac"
+	if _, err := library.CreateItem(context.Background(), store.ItemInput{
+		ID:          "still",
+		URL:         &url,
+		Title:       "Google's Darkest Secret",
+		Kind:        model.KindVideo,
+		DetailsJSON: `{"author":["Hoog"],"image":"https://i.ytimg.com/vi/VX3HBNP0sac/hqdefault.jpg","thumbnailUrl":"https://i.ytimg.com/vi/VX3HBNP0sac/hqdefault.jpg"}`,
+	}); err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+
+	rec := request(h, http.MethodGet, "/api/items/still/cover", map[string]string{
+		identityHeader: "autumn@grove.place",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET cover = %d, want 200 from the video still", rec.Code)
+	}
+	if want := "https://i.ytimg.com/vi/VX3HBNP0sac/hqdefault.jpg"; fetcher.asked != want {
+		t.Errorf("fetched %q, want %q", fetcher.asked, want)
+	}
+
+	body := decode(t, request(h, http.MethodGet, "/api/items/still", map[string]string{
+		identityHeader: "autumn@grove.place",
+	}))["item"].(map[string]any)
+	if version, ok := body["cover"].(string); !ok || len(version) != 16 {
+		t.Errorf("cover = %v, want a 16-character version", body["cover"])
+	}
+}
+
+// og_json is the page's own image and stays first when both exist; a broken
+// details_json is an absent fallback, never a 500.
+func TestCoverPrefersOGAndFallsBackToThumbnailUrl(t *testing.T) {
+	fetcher := &stubFetcher{body: coverPNG, kind: "image/png"}
+	h, library := coverHandler(t, fetcher)
+	for id, item := range map[string]store.ItemInput{
+		"both": {
+			ID: "both", Title: "Both",
+			OGJSON:      `{"image":"https://example.test/og.png"}`,
+			DetailsJSON: `{"image":"https://example.test/still.png"}`,
+		},
+		"thumb": {
+			ID: "thumb", Title: "Thumb", DetailsJSON: `{"thumbnailUrl":"https://example.test/thumb.png"}`,
+		},
+	} {
+		if _, err := library.CreateItem(context.Background(), item); err != nil {
+			t.Fatalf("CreateItem(%s): %v", id, err)
+		}
+	}
+
+	for id, want := range map[string]string{
+		"both":  "https://example.test/og.png",
+		"thumb": "https://example.test/thumb.png",
+	} {
+		fetcher.asked = ""
+		rec := request(h, http.MethodGet, "/api/items/"+id+"/cover", map[string]string{
+			identityHeader: "autumn@grove.place",
+		})
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: GET cover = %d, want 200", id, rec.Code)
+		}
+		if fetcher.asked != want {
+			t.Errorf("%s: fetched %q, want %q", id, fetcher.asked, want)
+		}
+	}
+
+	if _, err := library.CreateItem(context.Background(), store.ItemInput{
+		ID: "broken", Title: "Broken", DetailsJSON: `{not json`,
+	}); err != nil {
+		t.Fatalf("CreateItem(broken): %v", err)
+	}
+	rec := request(h, http.MethodGet, "/api/items/broken/cover", map[string]string{
+		identityHeader: "autumn@grove.place",
+	})
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("malformed details: GET cover = %d, want 404", rec.Code)
+	}
+}
+
 var _ cover.Fetcher = (*stubFetcher)(nil)
