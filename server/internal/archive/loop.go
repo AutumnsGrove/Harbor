@@ -54,6 +54,7 @@ type Loop struct {
 	scheduledMs      int64
 	blockedUntil     time.Time
 	hardBlockedUntil time.Time
+	pendingCleanup   []string
 }
 
 func (l *Loop) now() time.Time {
@@ -105,6 +106,9 @@ func (l *Loop) Pass(ctx context.Context) (int, error) {
 		return 0, errors.New("archive: no renderer")
 	}
 	now := l.now()
+	if err := l.flushPendingCleanup(ctx); err != nil {
+		return 0, err
+	}
 
 	if !l.backfillDone {
 		seeded, err := l.Store.SeedArchiveBackfill(ctx, 500)
@@ -168,6 +172,7 @@ func (l *Loop) Pass(ctx context.Context) (int, error) {
 					NextAttemptAt: &until,
 					LastError:     message,
 					Now:           now,
+					Generation:    job.Generation,
 				}); err != nil {
 					return processed, err
 				}
@@ -199,34 +204,60 @@ func truncate(s string, max int) string {
 	return s[:max]
 }
 
-// applyArchive writes the result, and handles the item being purged while the
-// render was in flight: the archive row cannot be inserted, so the artifacts
-// the Worker wrote go into cleanup_queue for the purge loop's DELETE /objects
-// (which also drops their renders proof).
+// applyArchive writes the result and handles a race with another save or a
+// purge: a superseded generation is ignored, and an item purged in flight has
+// its artifact keys recorded for cleanup (atomically in the store; if that
+// write itself fails, retried from memory on the next pass).
 func (l *Loop) applyArchive(ctx context.Context, itemID string, out store.ArchiveResult) error {
 	_, err := l.Store.ApplyArchiveResult(ctx, itemID, out)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, store.ErrStaleArchive) {
+		l.log().Debug("archive result ignored: job was requeued", "item", itemID)
+		return nil
+	}
 	if errors.Is(err, store.ErrItemGone) {
-		var keys []string
-		for _, key := range []string{out.HTMLKey, out.ScreenshotKey, out.PDFKey} {
-			if key != "" {
-				keys = append(keys, key)
-			}
+		keys := archiveKeys(out)
+		if len(keys) == 0 {
+			return nil
 		}
-		if len(keys) > 0 {
-			if _, qerr := l.Store.QueueR2Cleanup(ctx, keys); qerr != nil {
-				return qerr
-			}
-			l.log().Info("item purged while rendering; archive keys queued for cleanup", "item", itemID, "keys", len(keys))
+		if _, qerr := l.Store.QueueR2Cleanup(ctx, keys); qerr != nil {
+			l.pendingCleanup = append(l.pendingCleanup, keys...)
+			l.log().Warn("archive cleanup deferred to the next pass", "item", itemID, "keys", len(keys), "error", qerr)
+			return nil
 		}
+		l.log().Info("item purged while rendering; archive keys queued for cleanup", "item", itemID, "keys", len(keys))
 		return nil
 	}
 	return err
 }
 
+func archiveKeys(out store.ArchiveResult) []string {
+	var keys []string
+	for _, key := range []string{out.HTMLKey, out.ScreenshotKey, out.PDFKey} {
+		if key != "" {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+func (l *Loop) flushPendingCleanup(ctx context.Context) error {
+	if len(l.pendingCleanup) == 0 {
+		return nil
+	}
+	if _, err := l.Store.QueueR2Cleanup(ctx, l.pendingCleanup); err != nil {
+		return err
+	}
+	l.pendingCleanup = nil
+	return nil
+}
+
 func (l *Loop) recordFailure(ctx context.Context, job model.ArchiveJob, renderErr error, now time.Time) error {
 	attempts := job.Attempts + 1
 	message := truncate(renderErr.Error(), 1_000)
-	out := store.ArchiveResult{Attempts: attempts, LastError: message, Now: now}
+	out := store.ArchiveResult{Attempts: attempts, LastError: message, Now: now, Generation: job.Generation}
 	if attempts >= MaxAttempts {
 		out.State = model.ArchiveParked
 	} else {
@@ -255,6 +286,7 @@ func (l *Loop) applyResult(ctx context.Context, job model.ArchiveJob, res worker
 		ContentHash: res.ContentHash,
 		Attempts:    job.Attempts,
 		Now:         now,
+		Generation:  job.Generation,
 	}
 	if html.OK && html.Key != "" {
 		out.HTMLKey = html.Key

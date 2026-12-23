@@ -16,6 +16,11 @@ import (
 // cleanup; the job row is already gone with the item.
 var ErrItemGone = errors.New("store: item no longer exists")
 
+// ErrStaleArchive is returned when a render result belongs to a superseded job
+// generation (a re-save or URL edit requeued the item while /render was in
+// flight). The result is ignored rather than marking the fresh cycle done.
+var ErrStaleArchive = errors.New("store: archive job was requeued")
+
 // ArchiveResult is what one render attempt reports back to the store: the
 // artifacts that succeeded (empty fields leave an existing key alone), the
 // HTML content hash, and the job's next state. Keeping the archive upsert and
@@ -35,6 +40,7 @@ type ArchiveResult struct {
 	NextAttemptAt *time.Time
 	LastError     string
 	Now           time.Time
+	Generation    int64
 }
 
 const archiveColumns = `item_id, html_key, screenshot_key, pdf_key, bytes, html_bytes, screenshot_bytes, pdf_bytes, content_hash, created_at, updated_at`
@@ -82,7 +88,7 @@ func (s *Store) ArchiveForItem(ctx context.Context, itemID string) (model.Archiv
 	return a, nil
 }
 
-const archiveJobColumns = `j.item_id, i.url, j.state, j.attempts, j.next_attempt_at, j.scheduled, j.last_error, j.html_rendered, j.screenshot_rendered, j.created_at, j.updated_at`
+const archiveJobColumns = `j.item_id, i.url, j.state, j.attempts, j.next_attempt_at, j.scheduled, j.generation, j.last_error, j.html_rendered, j.screenshot_rendered, j.created_at, j.updated_at`
 
 func scanArchiveJob(row interface{ Scan(dest ...any) error }) (model.ArchiveJob, error) {
 	var (
@@ -93,7 +99,7 @@ func scanArchiveJob(row interface{ Scan(dest ...any) error }) (model.ArchiveJob,
 		screenshotRendered int
 		created, updated   string
 	)
-	if err := row.Scan(&j.ItemID, &j.URL, &j.State, &j.Attempts, &next, &scheduled, &j.LastError, &htmlRendered, &screenshotRendered, &created, &updated); err != nil {
+	if err := row.Scan(&j.ItemID, &j.URL, &j.State, &j.Attempts, &next, &scheduled, &j.Generation, &j.LastError, &htmlRendered, &screenshotRendered, &created, &updated); err != nil {
 		return model.ArchiveJob{}, err
 	}
 	j.Scheduled = scheduled != 0
@@ -151,6 +157,7 @@ func enqueueArchiveTx(ctx context.Context, tx *sql.Tx, itemID string, scheduled 
 		  attempts = 0,
 		  next_attempt_at = NULL,
 		  scheduled = excluded.scheduled,
+		  generation = generation + 1,
 		  last_error = '',
 		  html_rendered = 0,
 		  screenshot_rendered = 0,
@@ -249,12 +256,31 @@ func (s *Store) ApplyArchiveResult(ctx context.Context, itemID string, r Archive
 	}
 	now = now.UTC()
 	var out model.Archive
+	gone := false
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		var present int
 		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM items WHERE id = ?`, itemID).Scan(&present); errors.Is(err, sql.ErrNoRows) {
-			return ErrItemGone
+			// The item was purged while /render was in flight. Queue its artifact
+			// keys here, in this transaction, so a crash or failed second write
+			// cannot drop them; the committed ErrItemGone tells the loop cleanup
+			// is already recorded.
+			gone = true
+			if qerr := queueR2CleanupTx(ctx, tx, []string{r.HTMLKey, r.ScreenshotKey, r.PDFKey}, now); qerr != nil {
+				return fmt.Errorf("%w: %v", ErrItemGone, qerr)
+			}
+			return nil
 		} else if err != nil {
 			return fmt.Errorf("checking item %s for archive: %w", itemID, err)
+		}
+		var currentGeneration int64
+		if err := tx.QueryRowContext(ctx, `SELECT generation FROM archive_jobs WHERE item_id = ?`, itemID).Scan(&currentGeneration); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrStaleArchive
+			}
+			return fmt.Errorf("checking archive job %s: %w", itemID, err)
+		}
+		if currentGeneration != r.Generation {
+			return ErrStaleArchive
 		}
 		existing, err := getArchiveTx(ctx, tx, itemID)
 		exists := true
@@ -327,16 +353,37 @@ func (s *Store) ApplyArchiveResult(ctx context.Context, itemID string, r Archive
 				SET state = ?, attempts = ?, next_attempt_at = ?, last_error = ?, updated_at = ?,
 				  html_rendered = CASE WHEN ? THEN 1 ELSE html_rendered END,
 				  screenshot_rendered = CASE WHEN ? THEN 1 ELSE screenshot_rendered END
-				WHERE item_id = ?`,
+				WHERE item_id = ? AND generation = ?`,
 				r.State, r.Attempts, nullableStamp(r.NextAttemptAt), message, Stamp(now),
-				r.HTMLKey != "", r.ScreenshotKey != "", itemID); err != nil {
+				r.HTMLKey != "", r.ScreenshotKey != "", itemID, r.Generation); err != nil {
 				return fmt.Errorf("updating archive job for %s: %w", itemID, err)
 			}
 		}
 		out = next
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return model.Archive{}, err
+	}
+	if gone {
+		return model.Archive{}, ErrItemGone
+	}
+	return out, nil
+}
+
+func queueR2CleanupTx(ctx context.Context, tx *sql.Tx, keys []string, now time.Time) error {
+	stamp := Stamp(now)
+	for _, key := range keys {
+		if key == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO cleanup_queue (kind, ref, created_at) VALUES ('r2', ?, ?)
+			 ON CONFLICT(kind, ref) DO NOTHING`, key, stamp); err != nil {
+			return fmt.Errorf("queueing r2 cleanup %q: %w", key, err)
+		}
+	}
+	return nil
 }
 
 // QueueR2Cleanup records R2 keys that must be deleted when their item is

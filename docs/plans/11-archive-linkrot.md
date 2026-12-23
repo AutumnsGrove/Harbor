@@ -205,8 +205,10 @@ Demo:
   Worker reschedules at Retry-After without counting an attempt. A render is complete when HTML and
   screenshot both succeed (judged against the current archive cycle's flags on `archive_jobs`, so
   alternating partial retries complete while a requeued job never inherits the previous archive row);
-  partial successes are stored and the missing kind retried. `archives` keeps per-kind byte sizes
-  (0009) so the total is the sum of kept keys, and BulkPurge queues archive keys for R2 deletion
-  through `/objects`. A purge while a render is in flight queues the Worker's returned keys into
-  `cleanup_queue` instead of failing on the gone item's foreign key.
+  each requeue bumps `archive_jobs.generation` and results from an older generation are ignored; partial
+  successes are stored and the missing kind retried. `archives` keeps per-kind byte sizes (0009) so
+  the total is the sum of kept keys, and BulkPurge queues archive keys for R2 deletion through `/objects`.
+  A purge while a render is in flight queues the Worker's returned keys into `cleanup_queue` inside
+  the same transaction that detects the missing item; if that write fails the loop retries the
+  keys from memory on the next pass.
 - Whether screenshots are re-taken on every re-archive or only when the page changed.

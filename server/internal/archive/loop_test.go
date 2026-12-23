@@ -368,6 +368,50 @@ func TestPurgeWhileRenderInFlightQueuesItsArtifacts(t *testing.T) {
 	}
 }
 
+func TestRequeueDuringRenderIgnoresTheStaleResult(t *testing.T) {
+	s := openArchiveStore(t)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	addItem(t, s, "item-1", "https://example.test/a", 0)
+	ctx := context.Background()
+	call := 0
+	fake := &fakeRenderer{respond: func(req workerclient.RenderRequest, _ int) (workerclient.RenderResult, error) {
+		call++
+		if call == 1 {
+			// The user edits the URL while /render for the old URL is in flight.
+			newURL := "https://example.test/b"
+			if _, err := s.UpdateItem(ctx, "item-1", store.ItemPatch{URL: &newURL, URLOriginal: newURL}); err != nil {
+				t.Errorf("UpdateItem inside render: %v", err)
+			}
+		}
+		return completeResult(req), nil
+	}}
+	loop := newTestLoop(s, fake, &now)
+	if _, err := loop.Pass(ctx); err != nil {
+		t.Fatalf("first pass: %v", err)
+	}
+	job, err := s.ArchiveJobForItem(ctx, "item-1")
+	if err != nil {
+		t.Fatalf("job: %v", err)
+	}
+	if job.State != model.ArchiveQueued || job.Generation != 1 || job.URL != "https://example.test/b" {
+		t.Errorf("job after stale result = %+v, want the fresh queued generation", job)
+	}
+	if _, err := s.ArchiveForItem(ctx, "item-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("stale render wrote an archive row: %v", err)
+	}
+	// The next pass renders the new URL and only that result completes the job.
+	if _, err := loop.Pass(ctx); err != nil {
+		t.Fatalf("second pass: %v", err)
+	}
+	job, _ = s.ArchiveJobForItem(ctx, "item-1")
+	if job.State != model.ArchiveDone {
+		t.Errorf("job after fresh render = %+v, want done", job)
+	}
+	if len(fake.calls) != 2 || fake.calls[1].URL != "https://example.test/b" {
+		t.Errorf("calls = %+v, want the new URL on the second render", fake.calls)
+	}
+}
+
 func TestAlternatingPartialRetriesCompleteFromTheMergedArchive(t *testing.T) {
 	s := openArchiveStore(t)
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)

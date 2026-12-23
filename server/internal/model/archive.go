@@ -37,6 +37,7 @@ type ArchiveJob struct {
 	Attempts           int
 	NextAttemptAt      *time.Time
 	Scheduled          bool
+	Generation         int64
 	LastError          string
 	HTMLRendered       bool
 	ScreenshotRendered bool

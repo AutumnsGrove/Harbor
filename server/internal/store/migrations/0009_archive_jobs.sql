@@ -11,6 +11,7 @@ CREATE TABLE archive_jobs (
   attempts        INTEGER NOT NULL DEFAULT 0,
   next_attempt_at DATETIME,
   scheduled       INTEGER NOT NULL DEFAULT 0,
+  generation      INTEGER NOT NULL DEFAULT 0, -- bumped on every requeue; guards in-flight results
   last_error      TEXT NOT NULL DEFAULT '',
   created_at      DATETIME NOT NULL,
   updated_at      DATETIME NOT NULL

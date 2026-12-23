@@ -192,6 +192,34 @@ func TestBulkPurgeQueuesArchiveKeysForR2Deletion(t *testing.T) {
 	}
 }
 
+func TestApplyArchiveResultQueuesCleanupWhenTheItemIsGone(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	archiveTestItem(t, s, "gone", "https://example.test/gone", 0)
+	if _, err := s.BulkPurge(ctx, []string{"gone"}); err != nil {
+		t.Fatalf("BulkPurge: %v", err)
+	}
+	_, err := s.ApplyArchiveResult(ctx, "gone", ArchiveResult{
+		HTMLKey: "archives/gone/html", ScreenshotKey: "archives/gone/screenshot",
+		HTMLBytes: 10, ScreenshotBytes: 20, ContentHash: "h", State: model.ArchiveDone,
+		Now: time.Date(2026, 12, 23, 2, 0, 0, 0, time.UTC),
+	})
+	if !errors.Is(err, ErrItemGone) {
+		t.Fatalf("ApplyArchiveResult err = %v, want ErrItemGone", err)
+	}
+	_, keys, err := s.PendingCleanup(ctx)
+	if err != nil {
+		t.Fatalf("PendingCleanup: %v", err)
+	}
+	want := map[string]bool{"archives/gone/html": true, "archives/gone/screenshot": true}
+	for _, key := range keys {
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Errorf("gone item's artifacts were not queued atomically: %v (queued %v)", want, keys)
+	}
+}
+
 func TestApplyArchiveResultKeepsUnchangedRowAndPreservesKeys(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
