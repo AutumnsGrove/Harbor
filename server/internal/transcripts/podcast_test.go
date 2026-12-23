@@ -96,6 +96,67 @@ func TestFetchPodcastUsesThePublishedTranscript(t *testing.T) {
 	}
 }
 
+// Podcast fetches use a per-host minimum gap: the episode page and its feed on
+// the same host are spaced, a transcript on another host is not, and a host
+// never reused inside one episode pays no wait. Plans/07 throttle task.
+func TestFetchPodcastSpacesRequestsPerHost(t *testing.T) {
+	t.Run("page and feed on one host get one gap", func(t *testing.T) {
+		clk := &fakeClock{now: time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)}
+		h := podcastHTTP(t, podcastVTT)
+		f := New(Config{Get: h.get, MinGap: 2 * time.Second, sleep: clk.sleep, now: clk.clock})
+		got := f.FetchPodcast(context.Background(), "https://pod.example/episodes/12")
+		if got.State != OK {
+			t.Fatalf("result = %+v, want ok", got)
+		}
+		if len(clk.sleeps) != 1 || clk.sleeps[0] != 2*time.Second {
+			t.Errorf("sleeps = %v, want one 2s per-host gap", clk.sleeps)
+		}
+	})
+
+	t.Run("different hosts pay nothing", func(t *testing.T) {
+		clk := &fakeClock{now: time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)}
+		h := podcastHTTP(t, podcastVTT)
+		h.pages["https://pod.example/episodes/12"] = struct {
+			body string
+			typ  string
+		}{strings.Replace(podcastPage, "/feed.xml", "https://feeds.example/feed.xml", 1), "text/html"}
+		h.pages["https://feeds.example/feed.xml"] = h.pages["https://pod.example/feed.xml"]
+		delete(h.pages, "https://pod.example/feed.xml")
+		f := New(Config{Get: h.get, MinGap: 2 * time.Second, sleep: clk.sleep, now: clk.clock})
+		got := f.FetchPodcast(context.Background(), "https://pod.example/episodes/12")
+		if got.State != OK {
+			t.Fatalf("result = %+v, want ok", got)
+		}
+		if len(clk.sleeps) != 0 {
+			t.Errorf("sleeps = %v, want none across three hosts", clk.sleeps)
+		}
+	})
+
+	t.Run("returning to a host spaces it again", func(t *testing.T) {
+		clk := &fakeClock{now: time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)}
+		h := podcastHTTP(t, podcastVTT)
+		// The feed is on another host; the transcript URL then goes back to pod.example.
+		h.pages["https://pod.example/episodes/12"] = struct {
+			body string
+			typ  string
+		}{strings.Replace(podcastPage, "/feed.xml", "https://feeds.example/feed.xml", 1), "text/html"}
+		h.pages["https://feeds.example/feed.xml"] = struct {
+			body string
+			typ  string
+		}{strings.Replace(podcastFeed, "https://cdn.example/12.vtt", "https://pod.example/12.vtt", 1), "application/rss+xml"}
+		h.pages["https://pod.example/12.vtt"] = h.pages["https://cdn.example/12.vtt"]
+		delete(h.pages, "https://pod.example/feed.xml")
+		f := New(Config{Get: h.get, MinGap: 2 * time.Second, sleep: clk.sleep, now: clk.clock})
+		got := f.FetchPodcast(context.Background(), "https://pod.example/episodes/12")
+		if got.State != OK {
+			t.Fatalf("result = %+v, want ok", got)
+		}
+		if len(clk.sleeps) != 1 || clk.sleeps[0] != 2*time.Second {
+			t.Errorf("sleeps = %v, want one 2s gap before the transcript on pod.example", clk.sleeps)
+		}
+	})
+}
+
 // A Podcasting 2.0 item commonly lists several transcripts; the JSON schema is
 // not caption events, so the VTT beside it must still be used, and a tag with
 // no URL must not hide the next one.

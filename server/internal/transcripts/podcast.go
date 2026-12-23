@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -22,7 +23,7 @@ func (f *Fetcher) FetchPodcast(ctx context.Context, pageURL string) Result {
 	if f.cfg.Get == nil {
 		return Result{State: Unavailable, Reason: "no HTTP fetcher is configured for podcast transcripts"}
 	}
-	page, _, err := f.cfg.Get(ctx, pageURL)
+	page, _, err := f.getPodcast(ctx, pageURL)
 	if err != nil {
 		return fetchFailure("fetching the episode page", err)
 	}
@@ -33,7 +34,7 @@ func (f *Fetcher) FetchPodcast(ctx context.Context, pageURL string) Result {
 	if feedURL == "" {
 		return Result{State: Unavailable, Reason: "the page links no podcast feed"}
 	}
-	feed, _, err := f.cfg.Get(ctx, feedURL)
+	feed, _, err := f.getPodcast(ctx, feedURL)
 	if err != nil {
 		return fetchFailure("fetching the podcast feed", err)
 	}
@@ -50,7 +51,7 @@ func (f *Fetcher) FetchPodcast(ctx context.Context, pageURL string) Result {
 	sawError, sawTooLarge := false, false
 	reason := "the published transcript was empty"
 	for _, candidate := range candidates {
-		body, contentType, err := f.cfg.Get(ctx, candidate.url)
+		body, contentType, err := f.getPodcast(ctx, candidate.url)
 		if err != nil {
 			if errors.Is(err, ErrTooLarge) {
 				sawTooLarge = true
@@ -84,6 +85,55 @@ func (f *Fetcher) FetchPodcast(ctx context.Context, pageURL string) Result {
 	default:
 		return Result{State: Unavailable, Reason: reason}
 	}
+}
+
+// getPodcast fetches one podcast URL through Config.Get with a per-host
+// minimum gap. The episode page, its feed and the transcript often share a
+// host, and a publisher must not get back-to-back requests. Requests to the
+// same host serialise and wait MinGap after the previous one finished; other
+// hosts do not wait on each other.
+func (f *Fetcher) getPodcast(ctx context.Context, rawURL string) ([]byte, string, error) {
+	if f.cfg.Get == nil {
+		return nil, "", errors.New("no HTTP fetcher is configured for podcast transcripts")
+	}
+	host := ""
+	if u, err := url.Parse(rawURL); err == nil {
+		host = strings.ToLower(u.Host)
+	}
+	if host == "" {
+		return f.cfg.Get(ctx, rawURL)
+	}
+
+	f.pacerMu.Lock()
+	p := f.pacers[host]
+	if p == nil {
+		p = &hostPacer{turn: make(chan struct{}, 1)}
+		f.pacers[host] = p
+	}
+	f.pacerMu.Unlock()
+
+	select {
+	case p.turn <- struct{}{}:
+	case <-ctx.Done():
+		return nil, "", ctx.Err()
+	}
+	defer func() { <-p.turn }()
+
+	p.mu.Lock()
+	last := p.last
+	p.mu.Unlock()
+	if !last.IsZero() {
+		if wait := f.cfg.MinGap - f.cfg.now().Sub(last); wait > 0 {
+			if err := f.cfg.sleep(ctx, wait); err != nil {
+				return nil, "", err
+			}
+		}
+	}
+	body, contentType, err := f.cfg.Get(ctx, rawURL)
+	p.mu.Lock()
+	p.last = f.cfg.now()
+	p.mu.Unlock()
+	return body, contentType, err
 }
 
 // fetchFailure maps a Config.Get error to the outcome: over the cap is

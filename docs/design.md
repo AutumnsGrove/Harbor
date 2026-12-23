@@ -622,19 +622,25 @@ The cap and the text-vs-scan threshold are config values, not hard-coded guesses
    cookies, no login, no browser stack. Extract the video id and post the watch URL. Record
    `transcript_lang` from the first `HARBOR_TRANSCRIPT_LANG` entry (default `en`); the text itself
    is whatever transcript Tavily's page read returns.
-2. **Throttle the fetches.** One fetch at a time process-wide, a minimum gap between fetches, 429
-   backoff, and a short cache of successes. A failed answer or a page with no stamped transcript is
-   `error` or `unavailable`, never a failed save.
-3. **Store it** in `transcript_text` (capped), `transcript_lang`, `transcript_state` and
-   `transcript_fetched_at`, and feed it to FTS5 and the embedding alongside the title and
-   description.
+2. **Throttle the fetches.** One video fetch at a time process-wide, a 2 s minimum gap between
+   fetches, 429 backoffs of 8 s and 20 s, and a 1 h cache of successes. Podcast fetches (the episode
+   page, its feed and the published transcript) serialise and take a 2 s minimum gap per host. A
+   failed answer or a page with no stamped transcript is `error` or `unavailable`, never a failed
+   save.
+3. **Store it** in `transcript_text` (trimmed at 500,000 runes and kept `ok`; an extracted page
+   over 4 MB is `too_large`), `transcript_lang`, `transcript_state` and `transcript_fetched_at`,
+   and feed it to FTS5 and the embedding alongside the title and description.
 4. **If no captions exist**, mark the item `transcript_state = 'unavailable'` and keep it — a
    missing transcript must never fail the save or the enrichment.
-5. **Podcasts** are best-effort the same way: use a published transcript if one exists; otherwise
-   leave the field empty rather than transcribing audio in v1.
+5. **Podcasts** are best-effort the same way: follow the episode page to its feed and use a
+   published `<podcast:transcript>` link (Podcasting 2.0) if one exists; otherwise leave the state
+   `unavailable` rather than transcribing audio in v1. No audio or enclosure URL is ever fetched.
+6. **Reuse and retry.** An `ok`, `unavailable` or `too_large` outcome is reused for 30 days; `error`
+   is retried on the next pass. A refetch that does not come back `ok` never replaces a stored
+   transcript, and a video with an `ok` transcript skips the page fetch.
 
-The source is not a stable public API, so the implementation needs a fallback and must degrade
-quietly: the transcript is a child process and a stored column, never a reason a save fails. See
+The source is not a stable public API, so the implementation must degrade
+quietly: the transcript is a stored column and a retryable fetch, never a reason a save fails. See
 [plans/spikes.md](plans/spikes.md) S8 for the numbers.
 
 Failures: retry **3× with backoff over ~an hour** — tracked on the item (`attempts`,
@@ -1440,9 +1446,10 @@ the first real import. Details, the milestone, and the cut list are in
   page text with its stamped transcript, and the runtime is back to `distroless/static-debian12`.
   The key is `TAVILY_API_KEY`; empty is an `error` state on the row, never a failed save.
 - **Invariant 8 stays literal — one Go service, one process, no Node, no helper binaries.**
-- **Fetches are throttled and 429s are respected:** one transcript fetch at a time process-wide, a
-  minimum gap, backoff on 429, a short success cache. One fetch is one HTTPS call with a byte cap and
-  a timeout, never an unbounded child process.
+- **Fetches are throttled and 429s are respected:** one video transcript fetch at a time
+  process-wide, a minimum gap, a per-host gap for podcast fetches, backoff on 429, a short success
+  cache. One fetch is one HTTPS call with a byte cap and a timeout, never an unbounded child
+  process.
 - **No cookies, no login.** A video whose owner disabled embedding or captions, or that is gone,
   is `unavailable` and stays a usable item. Podcasts use a published transcript when one exists.
   Full plan: [`plans/07-transcripts.md`](plans/07-transcripts.md).
