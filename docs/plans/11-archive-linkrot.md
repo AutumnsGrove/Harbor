@@ -1,6 +1,8 @@
 # Phase 11 — Archive and link rot
 
-**Status:** planned · **Design refs:** [§5](../design.md#5-save-path) (archives),
+**Status:** planned — S4 passed 2026-12-23 (one Browser Rendering session returns HTML + screenshot +
+PDF in 2.9–4.9 s per page; a failed stage keeps the others), so the gate is answered and phase 11
+can start · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -54,6 +56,12 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
 - **PDF:** generated on demand for the item page's "save as PDF" action; cached; 20 MB cap.
 - **Never on the potato.** The Workers render; the potato asks and stores keys. The potato's egress is
   for fetching text and captions, not Chromium.
+- **Daily browser budget (2026-12-23):** scheduled renders (link-check re-archives and backfills)
+  stop at **450 s of browser time a UTC day — 75% of the free plan's 600 s**; the remaining 150 s is
+  headroom for new saves and user-requested renders, which are never blocked by the 450 s line. The
+  Worker tracks browser time per UTC day; at ~4 s/page 450 s is ~110 renders (the link-check cap is
+  50). At the free hard cap an archive job simply retries later — the save still commits. A
+  1,476-item backfill is ~98 min, about two weeks at 7.5 min/day.
 - **Failure is a job, not an item state.** A failed render leaves the item `ready` with no archive and
   a badge; retried 3× then parked.
 
@@ -130,8 +138,12 @@ Demo:
 
 - **Browser Rendering cost/limits.** The free plan is 10 browser-minutes a day and 3 concurrent
   browsers. That is why the link checker fetches and hashes on the potato and renders only on change.
-  S4's arithmetic is the budget; if it is tighter than assumed, the archive becomes weekly rather
-  than per-save for low-value kinds, or screenshot-only. Record the decision in design.md.
+  S4 (2026-12-23) measured 2.9–4.9 s wall per page in one session (HTML + screenshot + PDF); ~100
+  saves/month spread over 30 days ≈ 13 s/day (~2% of the 600 s allowance), and a failed stage keeps
+  the others. An initial backfill of the existing 1,476 items would be ~98 minutes (~10 daily
+  allowances): batch it or limit it to chosen kinds, never queue it in one run. If the budget is
+  tighter than assumed, the archive becomes weekly rather than per-save for low-value kinds, or
+  screenshot-only. Record the decision in design.md.
 - **Single-file HTML is a trap for size.** Inline images can explode the 20 MB cap; cap per-asset
   inlining (e.g. ≤200 KB each) and skip the rest, recording how many were skipped.
 - **Sandbox escape** is the security boundary of this phase. No `allow-same-origin` with
@@ -153,4 +165,6 @@ Demo:
 - Per-asset inline cap and total archive cap.
 - Superseded-archive retention (delete immediately vs 30-day sweep).
 - Scheduler parameters: age threshold, daily cap, re-check interval.
+- Daily browser budget — **settled 2026-12-23:** 450 s scheduled per UTC day (75% of the 600 s free
+  allowance), 150 s left for new saves; tracked in the Worker.
 - Whether screenshots are re-taken on every re-archive or only when the page changed.

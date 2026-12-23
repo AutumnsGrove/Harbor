@@ -1105,7 +1105,11 @@ multipart upload. The database
 - **Link checking / re-archive:** a daily scheduler picks a **staggered slice** of older items
   (aged >30 days, capped ~50/day) and re-fetches them **on the potato** (cheap), hashing the
   extracted text. Only a changed hash asks the Worker to re-render, because Browser Rendering's
-  free plan is 10 browser-minutes a day and 50 renders would eat most of it. It records
+  free plan is 10 browser-minutes a day: S4 measured 2.9–4.9 s wall per page in one session
+  (~4 s typical), so new saves (~13 s/day for 100/month) and occasional changed pages fit
+  comfortably, while 50 changed renders would use ~3.3 of the 10 minutes and a bulk archive
+  backfill must be batched (see plans/11). Scheduled renders stop at **450 s a UTC day (75% of the
+  free 600 s)**, leaving 150 s for new saves, which are never blocked by that line. It records
   `link_status` and `last_checked_at`. A 404/410 sets `dead` and keeps the last archive; a
   transient error sets `error` and retries later. Re-archive only writes when the archive
   `content_hash` changes, to limit churn.
@@ -1509,10 +1513,11 @@ the first real import. Details, the milestone, and the cut list are in
 ### Still open
 
 - Hybrid ranking weights (keyword vs semantic) — tune once there is real search data.
-- The remaining implementation spike: **Browser Rendering on the free plan (S4)**. S3 was answered on
-  2026-12-17 (numbers in §8) and S8 on 2026-12-18 (yt-dlp + quickjs-ng, 8/10 from the potato; the source became Tavily Extract on 2026-12-19); S1, S2,
-  S5, S6, S7, S9, S10, S11 and S12 were answered earlier — see
-  [plans/spikes.md](plans/spikes.md). Nova's `embed` prerequisite is no longer a blocker.
+
+All twelve implementation spikes are answered as of 2026-12-23 (S4: Browser Rendering on the free
+plan; HTML + screenshot + PDF in one session at 2.9–4.9 s per page —
+[plans/spikes.md](plans/spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session)).
+Nova's `embed` prerequisite is no longer a blocker.
 
 ### How it is built (settled 2026-11-03)
 

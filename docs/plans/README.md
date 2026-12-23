@@ -203,7 +203,7 @@ happened, and `make check` is green on `main`.
 
 | # | Phase | State |
 |---|---|---|
-| — | Spikes | ◐ S1, S2, S3, S5, S6, S7, S9, S10, S11, S12 answered (S7 → 8897; S3 pass 2026-12-17); S8 pass via yt-dlp + quickjs-ng (2026-12-18), source replaced by Tavily Extract (2026-12-19); S4 pending |
+| — | Spikes | ✅ all answered — S1, S2, S3, S5, S6, S7, S9, S10, S11, S12 (S7 → 8897; S3 pass 2026-12-17; S4 pass 2026-12-23: Browser Rendering HTML + screenshot + PDF in one session, 2.9–4.9 s/page on the free plan); S8 pass via yt-dlp + quickjs-ng (2026-12-18), source replaced by Tavily Extract (2026-12-19) |
 | 0 | Foundations | ✅ deployed 2026-11-18, updated to `r56.4c93aa8` and rollback-drilled 2026-11-19 |
 | 1 | Worker intake | ✅ deployed 2026-11-19; exit demo run, and the `/presign` R2 credential is now set |
 | 2 | Core library | ◐ store, Worker ingest, items API, pending window and the library UI are in the tree and green; the potato demo ran in anger on 2026-11-23, leaving two demands unrecorded (kill mid-poll, a second `replay --since`), and the scheduler skeleton waits on phase 9 |
@@ -215,7 +215,7 @@ happened, and `make check` is green on `main`.
 | 8 | Reader + highlights | ◐ in progress — the anchor, reader renderer, highlight store/API, re-extraction hook, reader route, item-page highlight list and note preview have landed; the accessibility pass and the phone/desktop demo remain |
 | 9 | Tags + Spaces | ◐ built and merged (#121–#124, #135–#138): rules + equivalence property, tag manager, bulk actions, purge + Worker `DELETE /objects`, home chips, Settings → Spaces/Tags, item tag editor + Read later, bulk bar, nightly suggestions. The exit demo on the real library has not been run |
 | 10 | Hybrid search | ◐ built and merged (#131–#134): FTS5 + vector cache + cosine + RRF, `GET /api/search` (filters, cursor, degraded mode), `/api/items/{id}/related`, the bottom glassy search bar, related row, tag/source chips, S3 passed (memory gate revised). The weight-tuning session and the potato demo remain |
-| 11 | Archive + link rot | ☐ |
+| 11 | Archive + link rot | ☐ S4 passed 2026-12-23 (gate answered) — ready to build |
 | 12a | Backup, restore drill, export (before first real import) | ◐ code complete and merged; **the real drill ran on the potato 2026-11-23** (1,476 saves, backup → restore → identical counts); the clean-box-from-R2 half is unblocked — presign signs `backups/` and the Worker holds the R2 credential — and needs only the drill run |
 | 12b | Status page, maintenance, runbook | ☐ |
 | 13 | Browser extension (post-v1) | ☐ planned, [#129](https://github.com/AutumnsGrove/Harbor/issues/129) |
