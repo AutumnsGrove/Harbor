@@ -16,11 +16,13 @@
 	},
 	"devDependencies": {
 		"@autumnsgrove/readalong": "github:AutumnsGrove/Glimmer#02f8542c53f6225c6280003d9b3f4a5eb81a4a7c&path:/packages/readalong",
+		"@autumnsgrove/shell": "github:AutumnsGrove/shared-shell#259026c6202020289af3dd6e18c6a0297acb268f",
 		"@playwright/test": "^1.65.1",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.3.1",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@testing-library/svelte": "^5.4.2",
+		"@types/node": "^26.6.12",
 		"jsdom": "^31.0.1",
 		"svelte": "^5.58.0",
 		"svelte-check": "^4.7.8",
