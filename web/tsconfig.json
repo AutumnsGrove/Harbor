@@ -5,9 +5,12 @@
 		"noUncheckedIndexedAccess": true,
 		"moduleResolution": "bundler"
 	},
+	// The worker has its own tsconfig (src/service-worker/tsconfig.json) with the WebWorker lib instead of
+	// DOM, and its own `tsc` pass in `pnpm run check`.
 	"include": [
 		"src",
 		"vite.config.ts",
 		"vitest.config.ts"
-	]
+	],
+	"exclude": ["src/service-worker"]
 }

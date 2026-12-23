@@ -4,12 +4,14 @@ import manifestText from '../../static/manifest.webmanifest?raw';
 import appHtml from '../app.html?raw';
 import masterSvg from '../../../design/icon/harbor.svg?raw';
 import maskableSvg from '../../../design/icon/harbor-maskable.svg?raw';
+import { CACHE_PREFIX, SHELL, cacheName, precachePaths, route, staleCaches } from './shell';
 
 // plans/04 test 8 — the manifest is installable and carries the Android share
-// target, and nothing registers a service worker. The icon half is the house
-// rule from homelab project-start §2.16 (#114): every icon the manifest names
-// exists at the size it claims, maskable art has its own entries, and the one
-// file iOS reads for the Home Screen is linked from the head.
+// target; the shell cache and its icon half are the house rule from homelab
+// project-start §2.16 (#114, #115): every icon the manifest names exists at the
+// size it claims, maskable art has its own entries, the one file iOS reads for
+// the Home Screen is linked from the head, and the shell is precached while
+// every answer stays a live round trip.
 
 const manifest = JSON.parse(manifestText) as {
 	name: string;
@@ -114,26 +116,98 @@ describe('the web manifest', () => {
 	});
 });
 
-describe('service workers', () => {
-	// A service worker would need a decision about offline and cache invalidation;
-	// design.md §9 says there is none, so adding one "for offline" must fail here.
+interface Options {
+	method?: string;
+	navigate?: boolean;
+	range?: boolean;
+	precached?: string[];
+}
+
+function ask(pathname: string, options: Options = {}) {
+	return route({
+		method: options.method ?? 'GET',
+		pathname,
+		navigate: options.navigate ?? false,
+		range: options.range ?? false,
+		precached: new Set(options.precached ?? [])
+	});
+}
+
+// The house rule (homelab project-start §2.16, #115): the shell is precached and served
+// cache-first, and data is never cached. The worker imports these decisions, so pinning them
+// here pins the worker.
+const shellWorker = Object.values(
+	import.meta.glob('../service-worker/index.ts', { query: '?raw', import: 'default', eager: true })
+)[0] as string;
+
+describe('the shell cache', () => {
 	const sources = import.meta.glob(['/src/**/*.{ts,svelte,html}', '!/src/**/*.test.ts'], {
 		query: '?raw',
 		import: 'default',
 		eager: true
 	}) as Record<string, string>;
 
-	it('are not registered anywhere in the source', () => {
+	it('has the one worker SvelteKit registers, and no second registration of its own', () => {
 		const files = Object.entries(sources);
 		expect(files.length).toBeGreaterThan(10);
 		for (const [file, text] of files) {
-			expect(text, file).not.toMatch(/serviceWorker/);
+			expect(text, file).not.toMatch(/serviceWorker\.register/);
+		}
+		expect(Object.keys(sources)).toContain('/src/service-worker/index.ts');
+	});
+
+	it('holds the shell, every hashed file and every static file, once each', () => {
+		const paths = precachePaths(
+			['/_app/immutable/a.js'],
+			['/favicon.svg', '/_app/immutable/a.js']
+		);
+		expect(paths).toEqual([SHELL, '/_app/immutable/a.js', '/favicon.svg']);
+	});
+
+	it('is versioned by the build, so a release gets a new cache and drops the old one', () => {
+		expect(cacheName('build-a')).toBe(`${CACHE_PREFIX}build-a`);
+		expect(cacheName('build-a')).not.toBe(cacheName('build-b'));
+	});
+
+	it('activation deletes only old shells, leaving anything else in the origin alone', () => {
+		const current = cacheName('new');
+		const old = cacheName('old');
+		expect(staleCaches([current, old, 'another-app-cache'], current)).toEqual([old]);
+	});
+
+	it('serves the shell for any navigation, however deep the route', () => {
+		expect(ask('/', { navigate: true })).toBe('shell');
+		expect(ask('/item/42', { navigate: true })).toBe('shell');
+		expect(ask('/quick', { navigate: true })).toBe('shell');
+	});
+
+	it('serves the precached build files from the cache', () => {
+		expect(ask('/favicon.svg', { precached: ['/favicon.svg'] })).toBe('asset');
+		expect(
+			ask('/_app/immutable/chunks/a.js', { precached: ['/_app/immutable/chunks/a.js'] }),
+		).toBe('asset');
+	});
+
+	it('never caches the API or the health probe, so the library stays a live round trip', () => {
+		for (const path of ['/api', '/api/items', '/api/items/42', '/healthz']) {
+			expect(ask(path)).toBe('network');
+			expect(ask(path, { navigate: true })).toBe('network');
+			// Even a future mistake that puts one of them in the precache list cannot turn it into cache-first.
+			expect(ask(path, { precached: [path] })).toBe('network');
 		}
 	});
 
-	it('have no file in the source or static directories', () => {
-		const names = [...Object.keys(staticFiles), ...Object.keys(sources)];
-		expect(names.filter((name) => /service-worker|sw\.js/.test(name))).toEqual([]);
+	it('leaves everything else to the network, including writes and ranges', () => {
+		expect(ask('/api/items', { method: 'POST' })).toBe('network');
+		expect(ask('/favicon.svg', { method: 'POST', precached: ['/favicon.svg'] })).toBe('network');
+		expect(ask('/service-worker.js')).toBe('network');
+		expect(ask('/item/42')).toBe('network');
+	});
+
+	it('precaches the build lists and the shell, and never writes a response into a cache', () => {
+		expect(shellWorker).toMatch(/\$app\/manifest/);
+		expect(shellWorker).toMatch(/precachePaths\(/);
+		expect(shellWorker).not.toMatch(/\.put\(/);
 	});
 });
 
@@ -141,6 +215,17 @@ describe('service workers', () => {
 const appCss = Object.values(
 	import.meta.glob('../app.css', { query: '?raw', import: 'default', eager: true })
 )[0] as string;
+
+describe('the first paint', () => {
+	it('is the theme colour before the stylesheet arrives', () => {
+		// The inline background on <html> is the one paint a cold launch is guaranteed: it must be the theme
+		// colour, so a stalled first load shows the app's own field rather than the browser's white.
+		const declared = appHtml.match(/<meta name="theme-color" content="([^"]+)"/)?.[1];
+		expect(declared).toBeTruthy();
+		const inline = appHtml.match(/<html[^>]*style="background:\s*([^";]+)/)?.[1];
+		expect(inline).toBe(declared);
+	});
+});
 
 describe('the installed app on a phone', () => {
 	it('runs under the status bar and says so', () => {

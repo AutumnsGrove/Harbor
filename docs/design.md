@@ -993,11 +993,13 @@ pattern with a floating glass bar.
 - Tokens: [`design/mockup/css/tokens.css`](../design/mockup/css/tokens.css) is the source of truth.
 
 **PWA:** installable (manifest, icons, full-screen) and an Android `share_target` — which is
-tailnet-only (it posts to the potato; iOS has no `share_target`, the Shortcut covers iOS) — with
-**no service worker and no offline cache**. The tailnet is assumed up; offline reading is not a v1 promise.
-This is the house opt-out from the shell-cache rule (homelab project-start §2.16), kept on purpose:
-every answer Harbor gives needs a live round trip to the potato, and the share target posts there
-too, so a cached shell would paint a library it cannot reach.
+tailnet-only (it posts to the potato; iOS has no `share_target`, the Shortcut covers iOS). A **shell
+service worker** precaches this build's own files and serves the shell cache-first (homelab project-start
+§2.16, #115), so a Home Screen launch paints immediately on a slow tailnet instead of staring at a black
+screen. **No data is ever cached**: `/api/*` and `/healthz` go to the network untouched, the library stays a
+live round trip to the potato, and offline reading is not a v1 promise. The shell is not one of Harbor's
+answers — it is the same bytes for every user and every library — which is why caching it is safe and
+caching the library is not.
 
 ---
 
@@ -1300,7 +1302,7 @@ the first real import. Details, the milestone, and the cut list are in
   built in `design/mockup/` and is the reference for the SvelteKit app.
 - The composer takes a URL, a Markdown note and up to **10 images** per save (Telegram albums included).
 - Recently deleted lives in Settings. Highlights have four colours. Desktop has keyboard shortcuts.
-- PWA is installable with a share target; no service worker, no offline cache.
+- PWA is installable with a share target and a shell-caching service worker; data is never cached.
 - No extra backup encryption: private R2 bucket + server-side encryption is the accepted risk.
 - Video/podcast transcripts are v1, fetched on the potato, best-effort, never allowed to fail a
   save.
