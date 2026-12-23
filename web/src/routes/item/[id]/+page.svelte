@@ -556,7 +556,9 @@
 				<Icon name="alert" size={15} />
 				<span>
 					{entry.walled
-						? 'This site would not serve the page to Harbor, so there is no summary or tags. The title and your note are kept.'
+						? entry.kind === 'video'
+							? 'This site would not serve the video’s page to Harbor, so there is no summary or tags. Its title is kept, plus its channel and picture when the site offers them publicly.'
+							: 'This site would not serve the page to Harbor, so there is no summary or tags. The title and your note are kept.'
 						: 'The page is gone, so there is no summary or tags. The title, your note and the link are kept.'}
 				</span>
 			</p>

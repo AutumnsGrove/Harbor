@@ -56,6 +56,9 @@ function stubFetch(item: Item, highlights: Highlight[]) {
 			if (path === '/api/items/item-1') return json({ item });
 			if (path === '/api/items/item-1/related') return json({ items: [] });
 			if (path === '/api/items/item-1/highlights') return json({ highlights });
+			if (path === '/api/items/item-1/retry' && method === 'POST') {
+				return json({ item: { ...item, state: 'queued' } });
+			}
 			if (path === '/api/notes/preview' && method === 'POST') {
 				const note = (body as { note: string }).note;
 				// An empty note renders empty, like the real sanitiser does.
@@ -88,6 +91,24 @@ describe('item page highlights', () => {
 		render(Page);
 		await screen.findByRole('heading', { name: 'The Harbor at Dusk' }).catch(() => undefined);
 		await waitFor(() => expect(screen.queryByRole('link', { name: /Read/ })).toBeNull());
+	});
+
+	it('explains a video filed from its public listing and offers Try again', async () => {
+		const calls = stubFetch(
+			itemFixture({ kind: 'video', walled: true, summary: '' }),
+			[]
+		);
+		render(Page);
+		const callout = await screen.findByText(/would not serve the video’s page/);
+		expect(callout.textContent).toContain('no summary or tags');
+		expect(callout.textContent).toContain('title is kept');
+		const retry = screen.getByRole('button', { name: /Try again/ });
+		await fireEvent.click(retry);
+		await waitFor(() =>
+			expect(calls.some((c) => c.path === '/api/items/item-1/retry' && c.method === 'POST')).toBe(
+				true
+			)
+		);
 	});
 
 	it('lists the highlights and links each to the reader', async () => {

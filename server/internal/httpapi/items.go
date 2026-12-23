@@ -824,6 +824,33 @@ func imageURL(ogJSON, pageURL string) string {
 			break
 		}
 	}
+	return resolveImageURL(raw, pageURL)
+}
+
+// stillURL reads the video's still out of details_json, where the oEmbed pass
+// stored it when the page could not be read (issue #177). An app-saved video
+// has no og_json at all, so without this fallback it wears a painted cover
+// while its real thumbnail sits unused on the row.
+func stillURL(detailsJSON, pageURL string) string {
+	if strings.TrimSpace(detailsJSON) == "" {
+		return ""
+	}
+	var details map[string]any
+	if err := json.Unmarshal([]byte(detailsJSON), &details); err != nil {
+		return ""
+	}
+
+	for _, key := range []string{"image", "thumbnailUrl"} {
+		if value, ok := details[key].(string); ok && strings.TrimSpace(value) != "" {
+			return resolveImageURL(strings.TrimSpace(value), pageURL)
+		}
+	}
+	return ""
+}
+
+// resolveImageURL turns a page image into something fetch can ask for.
+func resolveImageURL(raw, pageURL string) string {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
@@ -849,7 +876,7 @@ func imageURL(ogJSON, pageURL string) string {
 }
 
 // coverRef is the cover-store ref the card wears: the person's own picture, the
-// page's image, or "" when they removed it and the painted cover shows.
+// page's image, the video's still, or "" when the painted cover shows.
 func coverRef(item model.Item) string {
 	switch item.CoverSource {
 	case store.CoverNone:
@@ -861,7 +888,10 @@ func coverRef(item model.Item) string {
 	if item.URL != nil {
 		page = *item.URL
 	}
-	return imageURL(item.OGJSON, page)
+	if pageImage := imageURL(item.OGJSON, page); pageImage != "" {
+		return pageImage
+	}
+	return stillURL(item.DetailsJSON, page)
 }
 
 // coverVersion is the short content-address the card asks for, or "" when the

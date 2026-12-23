@@ -532,7 +532,9 @@ placeholder), `kind=video`, the channel as `author` and the still in `details_js
 and `prompt_version='oembed.v1'`. **No model call and no tags**: there is no text to read, and
 inventing either would be a lie the UI cannot take back. Phase 7 finds those rows by that marker and
 gives them a transcript and a real pass. Anything that is not a video URL keeps the normal failure
-path.
+path. These rows wear the same amber walled badge and explanation as a refused page (`Walled()`
+matches both markers), their cover falls back to the still in `details_json` when `og_json` has none,
+and Try again requeues them — clearing the marker and making a non-ok transcript due again.
 
 **A refusal is not an absence.** oEmbed answers 401 or 403 for a video whose owner disabled
 embedding, or which is behind a sign-in — a video that plays perfectly well in a browser. Those are

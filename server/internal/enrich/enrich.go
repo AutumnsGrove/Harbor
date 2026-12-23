@@ -34,24 +34,19 @@ import (
 // prompt_version is stored per item so the scored set can tell which prompt
 // produced a row (design.md §6).
 const (
-	// VideoMetadataVersion is what a video's row records when the page could not
-	// be read and its public metadata was used instead. It is not a prompt, and
-	// saying so is the point: phase 7 finds these rows by it and gives them a
-	// transcript and a real pass.
-	VideoMetadataVersion = "oembed.v1"
-
 	DefaultPromptVersion  = "tag.v1"
 	DefaultExtractVersion = "extract.v1"
 
-	// WallVersion and DeadVersion are what a row records when the page would not
-	// be read: a site that refuses this client, and a page that is gone. They are
-	// not prompts — no model ran — which is the point: the API badges a row by
-	// them and a manual retry clears them (design §6, issues #76, #79). The
-	// values live in model, because the badge is decided there too.
-	WallVersion     = model.WallVersion
-	DeadVersion     = model.DeadVersion
-	NoTextVersion   = model.NoTextVersion
-	TooLargeVersion = model.TooLargeVersion
+	// VideoMetadataVersion, WallVersion, DeadVersion, NoTextVersion and
+	// TooLargeVersion are what a row records when the page would not be read.
+	// They are not prompts — no model ran — which is the point: the API badges a
+	// row by them, a manual retry clears them, and the values live in model
+	// because the badge is decided there too (design §6, issues #53, #76, #79).
+	VideoMetadataVersion = model.VideoMetadataVersion
+	WallVersion          = model.WallVersion
+	DeadVersion          = model.DeadVersion
+	NoTextVersion        = model.NoTextVersion
+	TooLargeVersion      = model.TooLargeVersion
 
 	// EmbeddingDims is pplx-embed-v1-0.6b's dimension (spike S5). A different
 	// model means changing this deliberately, not silently accepting a vector
