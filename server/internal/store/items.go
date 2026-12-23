@@ -284,6 +284,11 @@ func writeItemTx(ctx context.Context, tx *sql.Tx, in ItemInput, merge bool) (mod
 			if err := ftsInsert(ctx, tx, stored); err != nil {
 				return err
 			}
+			if hasURL(in) {
+				if err := enqueueArchiveTx(ctx, tx, stored.ID, in.Priority < 0, now); err != nil {
+					return err
+				}
+			}
 			out = stored
 			return nil
 		}
@@ -357,6 +362,11 @@ func writeItemTx(ctx context.Context, tx *sql.Tx, in ItemInput, merge bool) (mod
 		}
 		if err := ftsInsert(ctx, tx, fresh); err != nil {
 			return err
+		}
+		if hasURL(in) {
+			if err := enqueueArchiveTx(ctx, tx, fresh.ID, in.Priority < 0, now); err != nil {
+				return err
+			}
 		}
 		out = fresh
 		return nil
@@ -526,6 +536,11 @@ func (s *Store) UpdateItem(ctx context.Context, id string, p ItemPatch) (model.I
 		}
 		if err := updateItemRow(ctx, tx, item); err != nil {
 			return err
+		}
+		if p.URL != nil && item.DeletedAt == nil && item.URL != nil && strings.TrimSpace(*item.URL) != "" {
+			if err := enqueueArchiveTx(ctx, tx, item.ID, false, now); err != nil {
+				return err
+			}
 		}
 		if p.Tags != nil {
 			if _, err := replaceTagsTx(ctx, tx, item.ID, *p.Tags, model.TagSourceManual); err != nil {

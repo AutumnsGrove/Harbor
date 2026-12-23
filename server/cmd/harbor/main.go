@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AutumnsGrove/Harbor/server/internal/archive"
 	"github.com/AutumnsGrove/Harbor/server/internal/build"
 	"github.com/AutumnsGrove/Harbor/server/internal/cover"
 	"github.com/AutumnsGrove/Harbor/server/internal/datalock"
@@ -280,6 +281,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		doors = client
 		objects = client
 		go queue.NewLoop(queue.NewIngestor(client, library, log)).Run(workCtx)
+		go (&archive.Loop{Store: library, Renderer: client, Log: log}).Run(workCtx)
 	}
 
 	go (&purge.Loop{Store: library, DataDir: cfg.DataDir, Objects: objects, Log: log}).Run(workCtx)

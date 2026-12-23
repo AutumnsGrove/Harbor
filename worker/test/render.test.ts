@@ -266,18 +266,30 @@ describe('POST /render', () => {
 			baseBody,
 			withLauncher(async () => {
 				launches++;
-				throw new Error('Browser time limit exceeded for today');
+				throw new Error('connection refused');
 			}),
 		);
 		expect(launches).toBe(1);
 		expect(res.res.status).toBe(502);
 		expect(res.json<{ error: string; detail: string }>()).toMatchObject({
 			error: 'browser launch failed',
-			detail: 'Browser time limit exceeded for today',
+			detail: 'connection refused',
 		});
 		expect(await (env as unknown as Env).BUCKET.head('archives/item-1/html')).toBeNull();
 		const rows = await (env as unknown as Env).DB.prepare('SELECT COUNT(*) AS n FROM renders').first<{ n: number }>();
 		expect(rows?.n).toBe(0);
+	});
+
+	it('maps the free plan time limit to 429 with a retry-after', async () => {
+		const res = await render(
+			baseBody,
+			withLauncher(async () => {
+				throw new Error('Browser time limit exceeded for today');
+			}),
+		);
+		expect(res.res.status).toBe(429);
+		expect(Number(res.res.headers.get('retry-after'))).toBeGreaterThan(0);
+		expect(res.json<{ error: string }>().error).toContain('time limit exceeded');
 	});
 
 	it('never blocks new saves on the scheduled budget, while scheduled work stops at 450 s', async () => {
