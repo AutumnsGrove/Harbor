@@ -2,7 +2,7 @@
 
 **Status:** in progress — the anchor, the reader renderer, the highlight store and API, the
 re-extraction hook, the reader route, the item page's highlight list and the note preview have
-landed; the accessibility pass and the phone/desktop demo are outstanding ·
+landed; the accessibility pass is in (#178, 2026-12-23) and the phone/desktop demo remains ·
 **Design refs:** [§9](../design.md#9-ui-sveltekit-embedded) (Reader, highlights),
 [A3](../open-questions.md), [H2](../open-questions.md), [L1/L3](../open-questions.md)
 **Depends on:** phase 3 (extraction) · **Gate:** none · **Est:** a weekend
@@ -127,9 +127,13 @@ pass, and mark any that fail as detached — with a one-line explanation, not an
       shipped a plain textarea); `FuzzMarkdownNote` covers both the note path and the reader.
       `POST /api/notes/preview` renders what the editor holds (a pure render, no library needed);
       the item page's toggle switches the textarea for the sanitised preview.
-- [ ] Accessibility: selecting text with the keyboard (shift+arrows) works; the toolbar is reachable;
+- [x] Accessibility: selecting text with the keyboard (shift+arrows) works; the toolbar is reachable;
       the focus ring is magenta and visible; highlight colours have text/shape indicators, not colour
-      alone.
+      alone. Tab from a live selection lands on the toolbar without dropping the anchor, arrows move
+      along the colours and Escape dismisses; painted marks carry an accessible name with the colour
+      and a per-colour underline shape, list rows name the colour (hidden text + shaped dot), and
+      the global `:focus-visible` ring stays `--acc` (magenta). Tests in the reader and item page
+      suites. 2026-12-23.
 - [x] Reader is the default view for an article item; the archive link (phase 11) sits beside it.
       Settled by Autumn (2026-12-17): cards and search hits still open the item page, whose primary
       Read button opens the reader; the reader has an "Open original page" link beside the text

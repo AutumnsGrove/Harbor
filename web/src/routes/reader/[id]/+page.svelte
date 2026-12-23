@@ -16,6 +16,7 @@
 		type ReaderResponse
 	} from '#lib/api';
 	import { anchorFromSelection, indexed, spanRange, type SelectionAnchor, type SpanIndex } from '#lib/reader/text';
+	import { colorName } from '#lib/reader/colors';
 	import { paintHighlights } from '#lib/reader/paint';
 	import {
 		boxesForRange,
@@ -397,6 +398,69 @@
 		return range;
 	}
 
+	function toolbarButtons(): HTMLButtonElement[] {
+		if (!toolbarEl) return [];
+		return Array.from(toolbarEl.querySelectorAll<HTMLButtonElement>('.hl-pick'));
+	}
+
+	function focusToolbarButton(index: number) {
+		const buttons = toolbarButtons();
+		const at = Math.max(0, Math.min(index, buttons.length - 1));
+		buttons[at]?.focus();
+	}
+
+	function clearSelection() {
+		selection = null;
+		window.getSelection()?.removeAllRanges();
+	}
+
+	function onToolbarFocusout(event: FocusEvent) {
+		const next = event.relatedTarget as Node | null;
+		if (!next || toolbarEl?.contains(next)) return;
+		selection = null;
+	}
+
+	// The selection toolbar is reachable from the keyboard: Tab from a live
+	// selection lands on the first colour (Shift+Tab on the last) without
+	// dropping the anchor; arrows move along the colours; Escape dismisses it.
+	// Leaving the toolbar then collapses the selection as usual.
+	function onWindowKeydown(event: KeyboardEvent) {
+		if (!selection || editing) return;
+		const buttons = toolbarButtons();
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			clearSelection();
+			return;
+		}
+		const inToolbar = !!toolbarEl && toolbarEl.contains(document.activeElement);
+		if (event.key === 'Tab' && !inToolbar) {
+			if (buttons.length === 0) return;
+			event.preventDefault();
+			focusToolbarButton(event.shiftKey ? buttons.length - 1 : 0);
+			return;
+		}
+		if (!inToolbar || buttons.length === 0) return;
+		const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+		if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+			event.preventDefault();
+			focusToolbarButton(at < 0 ? 0 : (at + 1) % buttons.length);
+		} else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+			event.preventDefault();
+			focusToolbarButton(at < 0 ? buttons.length - 1 : (at - 1 + buttons.length) % buttons.length);
+		} else if (event.key === 'Home') {
+			event.preventDefault();
+			focusToolbarButton(0);
+		} else if (event.key === 'End') {
+			event.preventDefault();
+			focusToolbarButton(buttons.length - 1);
+		}
+	}
+
+	$effect(() => {
+		document.addEventListener('keydown', onWindowKeydown);
+		return () => document.removeEventListener('keydown', onWindowKeydown);
+	});
+
 	function onSelectionChange() {
 		const data = reader;
 		const el = articleEl;
@@ -654,6 +718,7 @@
 				style:left={`${toolbarAt.left}px`}
 				role="toolbar"
 				aria-label="Highlight this selection"
+				onfocusout={onToolbarFocusout}
 			>
 				{#each highlightColors as color (color)}
 					<button
@@ -681,7 +746,10 @@
 							aria-hidden="true"
 						></span>
 						<span class="hl-row-text">
-							<span class="hl-quote">{hl.quote}</span>
+							<span class="hl-quote"
+								>{#if !hl.imported}<span class="sr-only">{colorName(hl.color)} highlight: </span
+									>{/if}{hl.quote}</span
+							>
 							{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
 							{#if hl.imported}<span class="hl-meta">Kept from your import</span>{/if}
 						</span>
@@ -698,7 +766,10 @@
 					<div class="hl-row">
 						<span class="hl-dot hl-{hl.color}" aria-hidden="true"></span>
 						<span class="hl-row-text">
-							<span class="hl-quote">{hl.quote}</span>
+							<span class="hl-quote"
+								>{#if !hl.imported}<span class="sr-only">{colorName(hl.color)} highlight: </span
+									>{/if}{hl.quote}</span
+							>
 							{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
 							<span class="hl-meta hl-reason">{hl.reason || 'The original text changed.'}</span>
 						</span>

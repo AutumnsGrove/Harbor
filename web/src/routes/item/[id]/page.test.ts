@@ -97,6 +97,7 @@ describe('item page highlights', () => {
 		const link = container.querySelector('a.hl-row');
 		expect(link?.getAttribute('href')).toBe('/reader/item-1');
 		expect(link?.textContent).toContain('the lamp is lit.');
+		expect(link?.textContent).toContain('Amber highlight');
 		expect(link?.querySelector('.hl-dot.hl-amber')).toBeTruthy();
 	});
 
@@ -139,6 +140,7 @@ describe('item page highlights', () => {
 		const { container } = render(Page);
 		await waitFor(() => expect(container.textContent).toContain('kept from raindrop'));
 		expect(container.textContent).toContain('Kept from your import');
+		expect(container.textContent).not.toContain('Amber highlight');
 		expect(container.querySelector('.hl-dot.hl-imported')).not.toBeNull();
 	});
 
@@ -149,6 +151,7 @@ describe('item page highlights', () => {
 		const { container } = render(Page);
 		await waitFor(() => expect(container.textContent).toContain("Couldn't place these"));
 		expect(container.textContent).toContain('the original text is gone');
+		expect(container.textContent).toContain('Amber highlight');
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete highlight: a line that is gone' }));
 		expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
