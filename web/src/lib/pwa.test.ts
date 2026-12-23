@@ -4,7 +4,15 @@ import manifestText from '../../static/manifest.webmanifest?raw';
 import appHtml from '../app.html?raw';
 import masterSvg from '../../../design/icon/harbor.svg?raw';
 import maskableSvg from '../../../design/icon/harbor-maskable.svg?raw';
-import { CACHE_PREFIX, SHELL, cacheName, precachePaths, route, staleCaches } from './shell';
+import {
+	CACHE_PREFIX,
+	SHELL,
+	cacheName,
+	fallbackCaches,
+	precachePaths,
+	route,
+	staleCaches
+} from './shell';
 
 // plans/04 test 8 — the manifest is installable and carries the Android share
 // target; the shell cache and its icon half are the house rule from homelab
@@ -169,10 +177,18 @@ describe('the shell cache', () => {
 		expect(cacheName('build-a')).not.toBe(cacheName('build-b'));
 	});
 
-	it('activation deletes only old shells, leaving anything else in the origin alone', () => {
+	it('activation keeps the previous shell for still-open pages, and drops older ones', () => {
+		// caches.keys() is in creation order, so the last other shell is the previous build's.
 		const current = cacheName('new');
-		const old = cacheName('old');
-		expect(staleCaches([current, old, 'another-app-cache'], current)).toEqual([old]);
+		const previous = cacheName('previous');
+		const oldest = cacheName('oldest');
+		expect(staleCaches([oldest, previous, current, 'another-app-cache'], current)).toEqual([oldest]);
+	});
+
+	it('serves a miss from the previous shell, never from a foreign cache', () => {
+		expect(
+			fallbackCaches(['other-app-cache', cacheName('previous'), cacheName('new')], cacheName('new'))
+		).toEqual([cacheName('previous')]);
 	});
 
 	it('serves the shell for any navigation, however deep the route', () => {
@@ -210,6 +226,10 @@ describe('the shell cache', () => {
 		expect(shellWorker).toMatch(/\$app\/manifest/);
 		expect(shellWorker).toMatch(/precachePaths\(/);
 		expect(shellWorker).not.toMatch(/\.put\(/);
+	});
+
+	it('keeps the previous cache for open old-build pages and falls back to it on a miss', () => {
+		expect(shellWorker).toMatch(/fallbackCaches\(/);
 	});
 });
 

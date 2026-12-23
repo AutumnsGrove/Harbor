@@ -17,7 +17,15 @@
 import { self } from '$app/service-worker';
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
-import { SHELL, cacheName, precachePaths, route, staleCaches, type Route } from '../lib/shell.ts';
+import {
+	SHELL,
+	cacheName,
+	fallbackCaches,
+	precachePaths,
+	route,
+	staleCaches,
+	type Route,
+} from '../lib/shell.ts';
 
 // Both build lists are relative to the base path. The app is served at the root (no base in vite.config.ts),
 // so an absolute pathname is one leading slash in front.
@@ -69,14 +77,22 @@ self.addEventListener('fetch', (event) => {
 	event.respondWith(fromCache(decision, event.request, url.pathname));
 });
 
-// Cache-first for the precache list and the shell. A miss falls through to the network and is not written
-// back: only the build's own files belong in a cache.
+// Cache-first for the precache list and the shell. A miss looks in the previous build's cache before the
+// network — a page still open from that build asks for chunks this build does not have — and nothing from
+// the network is ever written into a cache: only the build's own files belong there.
 async function fromCache(
 	decision: Exclude<Route, 'network'>,
 	request: Request,
 	pathname: string,
 ): Promise<Response> {
+	const key = decision === 'shell' ? SHELL : pathname;
 	const cache = await caches.open(CACHE);
-	const hit = await cache.match(decision === 'shell' ? SHELL : pathname);
-	return hit ?? fetch(request);
+	const hit = await cache.match(key);
+	if (hit) return hit;
+	for (const name of fallbackCaches(await caches.keys(), CACHE)) {
+		const older = await caches.open(name);
+		const old = await older.match(key);
+		if (old) return old;
+	}
+	return fetch(request);
 }

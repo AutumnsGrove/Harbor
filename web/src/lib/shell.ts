@@ -25,9 +25,23 @@ export function precachePaths(immutable: readonly string[], assets: readonly str
 	return [...new Set([SHELL, ...immutable, ...assets])];
 }
 
-/** Old cache names this build's activation should delete, leaving anything that is not ours alone. */
+/**
+ * Cache names this build's activation should delete.
+ *
+ * The newest previous build's cache is kept, not deleted: a page that is still open from the build before
+ * this one lazily imports its own hashed chunks, and those files are not in this build's cache — deleting
+ * the old cache out from under it turns that import into a 404 until the page reloads. `keys` is in
+ * creation order (CacheStorage guarantees it), so the last other shell cache is the previous build's and
+ * anything older than that is dropped. `fallbackCaches` is what serves those old chunks.
+ */
 export function staleCaches(keys: readonly string[], current: string): string[] {
-	return keys.filter((key) => key !== current && key.startsWith(CACHE_PREFIX));
+	const ours = keys.filter((key) => key !== current && key.startsWith(CACHE_PREFIX));
+	return ours.slice(0, Math.max(0, ours.length - 1));
+}
+
+/** The other shell caches a miss may be answered from: the previous build's, newest first. */
+export function fallbackCaches(keys: readonly string[], current: string): string[] {
+	return keys.filter((key) => key !== current && key.startsWith(CACHE_PREFIX)).reverse();
 }
 
 export interface Ask {
