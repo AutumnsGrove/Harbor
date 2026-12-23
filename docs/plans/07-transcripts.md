@@ -1,6 +1,6 @@
 # Phase 7 — Transcripts: video and podcasts become readable
 
-**Status:** ◐ built and demoed on the potato 2026-12-20 (`r527.f910aa5`): the video source is Tavily's Extract API (`TAVILY_API_KEY`, one HTTPS call, no child processes — the yt-dlp + quickjs-ng path that came before it hung the potato on 2026-12-19 and was removed the same night), the `transcripts` package, store + pipeline wiring, `harbor enrich --transcripts`, the item-page transcript panel and podcasts are live, and the backfill gave 170 of the 355 waiting videos a transcript (171 rows with the pre-flight test). See "What actually happened" for the demo and what did not pass · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
+**Status:** done — built and demoed on the potato 2026-12-20 (`r527.f910aa5`), ticked 2026-12-23: the video source is Tavily's Extract API (`TAVILY_API_KEY`, one HTTPS call, no child processes — the yt-dlp + quickjs-ng path that came before it hung the potato on 2026-12-19 and was removed the same night), the `transcripts` package, store + pipeline wiring, `harbor enrich --transcripts`, the item-page transcript panel and podcasts are live, and the backfill gave 170 of the 355 waiting videos a transcript (171 rows with the pre-flight test). See "What actually happened" for the demo. The fresh-link rate depends on Tavily's page extraction (1 of 4 fresh YouTube links; the library-wide 170/355 is the real number) · **Design refs:** [§6](../design.md#6-enrichment-pipeline) (video/podcast jobs),
 [K4](../open-questions.md) · **Depends on:** phase 3 only (nothing here uses media) · **Gate:**
 [S8](spikes.md#s8--video-transcript-source-from-the-potatos-ip) · **Est:** 1 evening + the spike
 
@@ -64,7 +64,7 @@ web/src/routes/item/[id]/+page.svelte   transcript panel (collapsible, searchabl
       Video transcripts come from Tavily's Extract API: one POST to `/extract` with the watch URL,
       parse the stamped lines after the `Transcript` heading. Key `TAVILY_API_KEY`; runtime back to
       `distroless/static-debian12` (design §6, §13). No cookies, no login, no child process, no Node.
-- [ ] **Re-enrich every `prompt_version='oembed.v1'` row**: those are the videos phase 3 could only
+- [x] **Re-enrich every `prompt_version='oembed.v1'` row** (done 2026-12-20: 355 waiting → 170 `ok`, 184 `unavailable`, 1 `error` due on the next `--transcripts`): those are the videos phase 3 could only
       file from public metadata — **359** on the potato at the first drain, not the 371 that were
       walled. Of the other 12, 11 were videos whose oEmbed refused or 404'd and one was a broken
       affiliate redirect; none of them got an `oembed.v1` row then. Issue #79 has since filed five of
@@ -72,24 +72,23 @@ web/src/routes/item/[id]/+page.svelte   transcript panel (collapsible, searchabl
       play in a browser, so they are rows this task re-enriches too, 364 once #79 has run — leaving
       six genuinely gone. The transcript is what they are missing, and a `harbor enrich` after this
       phase is what fills them — the fallback wrote no summary and no tags on purpose.
-- [ ] `transcripts` behind an interface, with a fake that serves the fixtures, so the pipeline tests are
-      offline.
-- [ ] The transcript columns (`transcript_text`, `transcript_state`, `transcript_lang`,
+- [x] `transcripts` behind an interface, with a fake that serves the fixtures, so the pipeline tests are
+      offline. (`enrich.TranscriptSource`.)
+- [x] The transcript columns (`transcript_text`, `transcript_state`, `transcript_lang`,
       `transcript_fetched_at`) already exist from `0001` (design §7), so no migration is needed;
       `transcript_state` takes `ok|unavailable|error|too_large`.
-- [ ] Language preference config (`HARBOR_TRANSCRIPT_LANG=en`, comma list).
-- [ ] Throttle as design §6 says: one transcript fetch at a time process-wide, a minimum gap between
+- [x] Language preference config (`HARBOR_TRANSCRIPT_LANG=en`, comma list).
+- [x] Throttle as design §6 says: one transcript fetch at a time process-wide, a minimum gap between
       fetches, 429 backoff, a short success cache. A page with a Transcript heading but no stamped
       lines is `unavailable`; a per-URL failure, a network error or an exhausted backoff is `error`.
       Podcast fetches use a per-host delay.
-- [ ] Cap stored transcript size and truncate rather than refusing (see build-time decisions;
-      `0001` has no `transcript_truncated` column, so either a migration adds one or the cap is
-      recorded in prose).
-- [ ] Item layout: transcript panel, collapsible, with a "find in transcript" box that highlights
+- [x] Cap stored transcript size and truncate rather than refusing (500,000 runes; an extracted page
+      over 4 MB is `too_large` — recorded in the build-time decisions below).
+- [x] Item layout: transcript panel, collapsible, with a "find in transcript" box that highlights
       matches, and timestamps linking to `?t=`. Empty state explains what's missing in one line.
-- [ ] Re-fetch policy: `transcript_state='ok'` is not re-fetched on re-save unless older than 30 days;
+- [x] Re-fetch policy: `transcript_state='ok'` is not re-fetched on re-save unless older than 30 days;
       `unavailable` is retried at most once a month (auto-captions appear later on some videos).
-- [ ] Update design.md §6 with the chosen source, the cap, and the retry policy.
+- [x] Update design.md §6 with the chosen source, the cap, and the retry policy.
 
 ## Exit criteria
 
