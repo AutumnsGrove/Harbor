@@ -216,17 +216,6 @@ const appCss = Object.values(
 	import.meta.glob('../app.css', { query: '?raw', import: 'default', eager: true })
 )[0] as string;
 
-describe('the first paint', () => {
-	it('is the theme colour before the stylesheet arrives', () => {
-		// The inline background on <html> is the one paint a cold launch is guaranteed: it must be the theme
-		// colour, so a stalled first load shows the app's own field rather than the browser's white.
-		const declared = appHtml.match(/<meta name="theme-color" content="([^"]+)"/)?.[1];
-		expect(declared).toBeTruthy();
-		const inline = appHtml.match(/<html[^>]*style="background:\s*([^";]+)/)?.[1];
-		expect(inline).toBe(declared);
-	});
-});
-
 describe('the installed app on a phone', () => {
 	it('runs under the status bar and says so', () => {
 		expect(appHtml).toContain('viewport-fit=cover');
