@@ -56,6 +56,12 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
 - **PDF:** generated on demand for the item page's "save as PDF" action; cached; 20 MB cap.
 - **Never on the potato.** The Workers render; the potato asks and stores keys. The potato's egress is
   for fetching text and captions, not Chromium.
+- **Daily browser budget (2026-12-23):** scheduled renders (link-check re-archives and backfills)
+  stop at **450 s of browser time a UTC day — 75% of the free plan's 600 s**; the remaining 150 s is
+  headroom for new saves and user-requested renders, which are never blocked by the 450 s line. The
+  Worker tracks browser time per UTC day; at ~4 s/page 450 s is ~110 renders (the link-check cap is
+  50). At the free hard cap an archive job simply retries later — the save still commits. A
+  1,476-item backfill is ~98 min, about two weeks at 7.5 min/day.
 - **Failure is a job, not an item state.** A failed render leaves the item `ready` with no archive and
   a badge; retried 3× then parked.
 
@@ -159,4 +165,6 @@ Demo:
 - Per-asset inline cap and total archive cap.
 - Superseded-archive retention (delete immediately vs 30-day sweep).
 - Scheduler parameters: age threshold, daily cap, re-check interval.
+- Daily browser budget — **settled 2026-12-23:** 450 s scheduled per UTC day (75% of the 600 s free
+  allowance), 150 s left for new saves; tracked in the Worker.
 - Whether screenshots are re-taken on every re-archive or only when the page changed.

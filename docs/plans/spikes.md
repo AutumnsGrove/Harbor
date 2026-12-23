@@ -292,6 +292,14 @@ others; ~100 saves/month plus occasional changed-page re-renders sits comfortabl
 browser-minutes a day. Build phase 11 with one session per render (no accepted-then-poll split
 needed), and keep bulk archive backfills batched and out of the free-plan day.
 
+**Daily budget (2026-12-23, Autumn's call):** do not spend the whole free allowance on scheduled
+work. Keep scheduled re-renders and backfills to **450 s of browser time a day (75% of the 600 s
+free allowance)** and leave the other 150 s for new saves and user-requested renders, so a save
+always has room. The Worker tracks browser time per UTC day; scheduled work stops at the 450 s line
+until UTC midnight, while new-save and user-requested renders are never blocked by it. At ~4 s per
+page that is ~110 scheduled renders/day (the link-check cap is 50), and a 1,476-item backfill
+(~98 min) takes about two weeks at 7.5 min/day.
+
 ---
 
 ## S5 — Nova `embed` returns what design.md says
