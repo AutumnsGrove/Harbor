@@ -307,6 +307,12 @@ func (s *Store) ApplyArchiveResult(ctx context.Context, itemID string, r Archive
 		if r.ContentHash != "" {
 			next.ContentHash = r.ContentHash
 		}
+		// A fresh HTML or screenshot belongs to a new archive cycle: a PDF cached
+		// against the previous page is stale unless this result carries a new one.
+		if (r.HTMLKey != "" || r.ScreenshotKey != "") && r.PDFKey == "" {
+			next.PDFKey = ""
+			next.PDFBytes = 0
+		}
 		// bytes is always the sum of the per-kind sizes, so a partial retry that
 		// adds screenshot to an already-stored HTML keeps both counts.
 		next.Bytes = next.HTMLBytes + next.ScreenshotBytes + next.PDFBytes

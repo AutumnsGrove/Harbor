@@ -214,6 +214,33 @@ func TestArchivePDFIsMadeOnDemandThenCached(t *testing.T) {
 	if fake.presignCalls[1].download {
 		t.Errorf("second request without download=1 passed download=true")
 	}
+
+	// Re-archiving clears the cached PDF, so the next request renders again
+	// rather than serving the old page's PDF.
+	if err := library.QueueArchiveJob(context.Background(), "item-1", false); err != nil {
+		t.Fatalf("QueueArchiveJob: %v", err)
+	}
+	job, err := library.ArchiveJobForItem(context.Background(), "item-1")
+	if err != nil {
+		t.Fatalf("ArchiveJobForItem after requeue: %v", err)
+	}
+	if _, err := library.ApplyArchiveResult(context.Background(), "item-1", store.ArchiveResult{
+		HTMLKey: "archives/item-1/html", ScreenshotKey: "archives/item-1/screenshot",
+		ContentHash: "hash-2", HTMLBytes: 100, ScreenshotBytes: 50,
+		Generation: job.Generation, State: model.ArchiveDone, Now: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("re-archive result: %v", err)
+	}
+	if kept, _ := library.ArchiveForItem(context.Background(), "item-1"); kept.PDFKey != "" {
+		t.Fatalf("re-archive left stale pdf_key %q", kept.PDFKey)
+	}
+	third := itemsRequest(h, http.MethodGet, "/api/items/item-1/archive/pdf", nil)
+	if third.Code != http.StatusFound {
+		t.Fatalf("pdf after re-archive = %d %s", third.Code, third.Body.String())
+	}
+	if len(fake.renderCalls) != 2 {
+		t.Errorf("render after re-archive = %d calls, want 2 (regenerated PDF)", len(fake.renderCalls))
+	}
 }
 
 func TestArchiveNeedsAConfiguredClient(t *testing.T) {

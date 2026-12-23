@@ -133,7 +133,8 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       with no allow-* attribute, links `?download=1` for the HTML attachment, and links PDF
       on demand. The server answers presigned 302s (no archive bytes proxy) and generates a PDF
       once through the Worker, caching it in `archives.pdf_key`. Item page links Archive when a
-      snapshot exists. 2026-12-23.
+      snapshot exists. A fresh HTML or screenshot result clears the cached `pdf_key`/bytes, so a
+      re-save, URL edit or re-archive regenerates the PDF instead of serving the old page's. 2026-12-23.
 - [ ] Link badge: dead (amber), paywalled (amber, from `is_paywalled`), error (amber, quieter). Dead
       badge appears on the card and the item page, with "archived on <date>" beside it.
 - [ ] Link checker registered in the in-process scheduler (state in `task_runs`), staggered, capped,
