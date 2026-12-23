@@ -4,15 +4,8 @@ import manifestText from '../../static/manifest.webmanifest?raw';
 import appHtml from '../app.html?raw';
 import masterSvg from '../../../design/icon/harbor.svg?raw';
 import maskableSvg from '../../../design/icon/harbor-maskable.svg?raw';
-import {
-	CACHE_PREFIX,
-	SHELL,
-	cacheName,
-	fallbackCaches,
-	precachePaths,
-	route,
-	staleCaches
-} from './shell';
+import { shellConformance } from '@autumnsgrove/shell/conformance';
+import { policy } from './shell';
 
 // plans/04 test 8 — the manifest is installable and carries the Android share
 // target; the shell cache and its icon half are the house rule from homelab
@@ -124,26 +117,12 @@ describe('the web manifest', () => {
 	});
 });
 
-interface Options {
-	method?: string;
-	navigate?: boolean;
-	range?: boolean;
-	precached?: string[];
-}
-
-function ask(pathname: string, options: Options = {}) {
-	return route({
-		method: options.method ?? 'GET',
-		pathname,
-		navigate: options.navigate ?? false,
-		range: options.range ?? false,
-		precached: new Set(options.precached ?? [])
-	});
-}
-
 // The house rule (homelab project-start §2.16, #115): the shell is precached and served
-// cache-first, and data is never cached. The worker imports these decisions, so pinning them
-// here pins the worker.
+// cache-first, and data is never cached. The decisions and the worker live in the house package
+// (`@autumnsgrove/shell`), and its conformance kit is that rule as cases run against Harbor's own
+// policy — so every app is held to the same ones instead of each keeping a hand-typed copy. What is
+// Harbor's alone stays pinned here: its data paths, that SvelteKit registers the one worker, and the
+// kit 3 wiring that hands the build lists and the shell digest to the factory.
 const shellWorker = Object.values(
 	import.meta.glob('../service-worker/index.ts', { query: '?raw', import: 'default', eager: true })
 )[0] as string;
@@ -164,84 +143,18 @@ describe('the shell cache', () => {
 		expect(Object.keys(sources)).toContain('/src/service-worker/index.ts');
 	});
 
-	it('holds the shell, every hashed file and every static file, once each', () => {
-		const paths = precachePaths(
-			['/_app/immutable/a.js'],
-			['/favicon.svg', '/_app/immutable/a.js']
-		);
-		expect(paths).toEqual([SHELL, '/_app/immutable/a.js', '/favicon.svg']);
+	for (const { name, fn } of shellConformance(policy)) it(name, fn);
+
+	it('names the API and the health probe as Harbor data, so the library stays a live round trip', () => {
+		expect(policy.cachePrefix).toBe('harbor-shell-');
+		expect([...policy.dataPaths].sort()).toEqual(['/api', '/healthz']);
 	});
 
-	it('is versioned by the build, so a release gets a new cache and drops the old one', () => {
-		expect(cacheName('build-a')).toBe(`${CACHE_PREFIX}build-a`);
-		expect(cacheName('build-a')).not.toBe(cacheName('build-b'));
-	});
-
-	it('activation keeps the previous shell for still-open pages, and drops older ones', () => {
-		// caches.keys() is in creation order, so the last other shell is the previous build's.
-		const current = cacheName('new');
-		const previous = cacheName('previous');
-		const oldest = cacheName('oldest');
-		expect(staleCaches([oldest, previous, current, 'another-app-cache'], current)).toEqual([oldest]);
-	});
-
-	it('serves a miss from the previous shell, never from a foreign cache', () => {
-		expect(
-			fallbackCaches(['other-app-cache', cacheName('previous'), cacheName('new')], cacheName('new'))
-		).toEqual([cacheName('previous')]);
-	});
-
-	it('serves the shell for any navigation, however deep the route', () => {
-		expect(ask('/', { navigate: true })).toBe('shell');
-		expect(ask('/item/42', { navigate: true })).toBe('shell');
-		expect(ask('/quick', { navigate: true })).toBe('shell');
-	});
-
-	it('serves the precached build files from the cache', () => {
-		expect(ask('/favicon.svg', { precached: ['/favicon.svg'] })).toBe('asset');
-		expect(
-			ask('/_app/immutable/chunks/a.js', { precached: ['/_app/immutable/chunks/a.js'] }),
-		).toBe('asset');
-	});
-
-	it('never caches the API or the health probe, so the library stays a live round trip', () => {
-		for (const path of ['/api', '/api/items', '/api/items/42', '/healthz']) {
-			expect(ask(path)).toBe('network');
-			expect(ask(path, { navigate: true })).toBe('network');
-			// Even a future mistake that puts one of them in the precache list cannot turn it into cache-first.
-			expect(ask(path, { precached: [path] })).toBe('network');
-		}
-	});
-
-	it('sends a chunk this build does not list to the previous cache, not the network', () => {
-		// A page still open on the previous build asks for its own hashed chunk, which the new build no longer
-		// lists — route() resolving that to 'network' is what made the kept previous cache unreachable.
-		const oldChunk = '/_app/immutable/chunks/old-build.js';
-		expect(ask(oldChunk)).toBe('previous');
-		expect(ask(oldChunk, { precached: ['/_app/immutable/chunks/new-build.js'] })).toBe('previous');
-		// Writes and ranges are still never answered from a cache.
-		expect(ask(oldChunk, { method: 'POST' })).toBe('network');
-		expect(ask(oldChunk, { range: true })).toBe('network');
-	});
-
-	it('leaves everything else to the network, including writes and ranges', () => {
-		expect(ask('/api/items', { method: 'POST' })).toBe('network');
-		expect(ask('/favicon.svg', { method: 'POST', precached: ['/favicon.svg'] })).toBe('network');
-		// A range request cannot be answered from a cache that holds only whole files, even for a precached one.
-		expect(ask('/favicon.svg', { range: true, precached: ['/favicon.svg'] })).toBe('network');
-		expect(ask('/service-worker.js')).toBe('network');
-		expect(ask('/item/42')).toBe('network');
-	});
-
-	it('precaches the build lists and the shell, and never writes a response into a cache', () => {
+	it('hands the kit 3 build lists and the digest to the house factory, and writes no cache of its own', () => {
 		expect(shellWorker).toMatch(/\$app\/manifest/);
-		expect(shellWorker).toMatch(/precachePaths\(/);
+		expect(shellWorker).toMatch(/from '\$app\/env'/);
+		expect(shellWorker).toMatch(/shellWorker\(\{/);
 		expect(shellWorker).not.toMatch(/\.put\(/);
-	});
-
-	it('answers a previous chunk from the older cache before the network', () => {
-		expect(shellWorker).toMatch(/decision !== 'previous'/);
-		expect(shellWorker).toMatch(/fallbackCaches\(/);
 	});
 });
 

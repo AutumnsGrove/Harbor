@@ -11,21 +11,27 @@ importers:
       '@autumnsgrove/readalong':
         specifier: github:AutumnsGrove/Glimmer#02f8542c53f6225c6280003d9b3f4a5eb81a4a7c&path:/packages/readalong
         version: https://codeload.github.com/AutumnsGrove/Glimmer/tar.gz/02f8542c53f6225c6280003d9b3f4a5eb81a4a7c#path:/packages/readalong
+      '@autumnsgrove/shell':
+        specifier: github:AutumnsGrove/shared-shell#77e19519f74b7459225b3d783c48d8a8be281c8a
+        version: https://codeload.github.com/AutumnsGrove/shared-shell/tar.gz/77e19519f74b7459225b3d783c48d8a8be281c8a
       '@playwright/test':
         specifier: ^1.65.1
         version: 1.65.1
       '@sveltejs/adapter-static':
         specifier: ^4.0.1
-        version: 4.0.1(@sveltejs/kit@3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8))
+        version: 4.0.1(@sveltejs/kit@3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12)))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.12)))
       '@sveltejs/kit':
         specifier: ^3.3.1
-        version: 3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8)
+        version: 3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12)))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.12))
       '@sveltejs/vite-plugin-svelte':
         specifier: ^7.3.1
-        version: 7.3.1(svelte@5.58.0)(vite@8.3.8)
+        version: 7.3.1(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12))
       '@testing-library/svelte':
         specifier: ^5.4.2
-        version: 5.4.2(svelte@5.58.0)(vite@8.3.8)(vitest@5.1.1(jsdom@31.0.1)(vite@8.3.8))
+        version: 5.4.2(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12))(vitest@5.1.1(@types/node@26.6.12)(jsdom@31.0.1)(vite@8.3.8(@types/node@26.6.12)))
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
@@ -40,15 +46,19 @@ importers:
         version: 6.0.3
       vite:
         specifier: ^8.3.8
-        version: 8.3.8
+        version: 8.3.8(@types/node@26.6.12)
       vitest:
         specifier: ^5.1.1
-        version: 5.1.1(jsdom@31.0.1)(vite@8.3.8)
+        version: 5.1.1(@types/node@26.6.12)(jsdom@31.0.1)(vite@8.3.8(@types/node@26.6.12))
 
 packages:
 
   '@autumnsgrove/readalong@https://codeload.github.com/AutumnsGrove/Glimmer/tar.gz/02f8542c53f6225c6280003d9b3f4a5eb81a4a7c#path:/packages/readalong':
     resolution: {path: /packages/readalong, tarball: https://codeload.github.com/AutumnsGrove/Glimmer/tar.gz/02f8542c53f6225c6280003d9b3f4a5eb81a4a7c}
+    version: 0.1.0
+
+  '@autumnsgrove/shell@https://codeload.github.com/AutumnsGrove/shared-shell/tar.gz/77e19519f74b7459225b3d783c48d8a8be281c8a':
+    resolution: {tarball: https://codeload.github.com/AutumnsGrove/shared-shell/tar.gz/77e19519f74b7459225b3d783c48d8a8be281c8a}
     version: 0.1.0
 
   '@babel/code-frame@7.29.7':
@@ -296,6 +306,9 @@ packages:
 
   '@types/estree@1.0.10':
     resolution: {integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==}
+
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
   '@vitest/mocker@5.1.1':
     resolution: {integrity: sha512-b2OgTB4+3ImWIVafXKazJXwLKwQxUNnix6b3xUvUTMh7RyXlrtzoxfZr8aEz9zkHOMAS4K5lu3TvFWoiVeVTQg==}
@@ -685,6 +698,9 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
+
   undici@8.13.1:
     resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
     engines: {node: '>=22.19.0'}
@@ -816,6 +832,8 @@ snapshots:
 
   '@autumnsgrove/readalong@https://codeload.github.com/AutumnsGrove/Glimmer/tar.gz/02f8542c53f6225c6280003d9b3f4a5eb81a4a7c#path:/packages/readalong': {}
 
+  '@autumnsgrove/shell@https://codeload.github.com/AutumnsGrove/shared-shell/tar.gz/77e19519f74b7459225b3d783c48d8a8be281c8a': {}
+
   '@babel/code-frame@7.29.7':
     dependencies:
       '@babel/helper-validator-identifier': 7.29.7
@@ -938,16 +956,16 @@ snapshots:
     dependencies:
       acorn: 8.19.0
 
-  '@sveltejs/adapter-static@4.0.1(@sveltejs/kit@3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8))':
+  '@sveltejs/adapter-static@4.0.1(@sveltejs/kit@3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12)))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.12)))':
     dependencies:
-      '@sveltejs/kit': 3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8)
+      '@sveltejs/kit': 3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12)))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.12))
 
-  '@sveltejs/kit@3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8)':
+  '@sveltejs/kit@3.3.1(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12)))(svelte@5.58.0)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.12))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@rolldown/pluginutils': 1.1.1
       '@standard-schema/spec': 1.1.0
-      '@sveltejs/vite-plugin-svelte': 7.3.1(svelte@5.58.0)(vite@8.3.8)
+      '@sveltejs/vite-plugin-svelte': 7.3.1(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12))
       cookie: 2.0.2
       devalue: 5.9.4
       esm-env: 1.2.2
@@ -955,20 +973,20 @@ snapshots:
       mrmime: 2.0.1
       sirv: 3.0.2
       svelte: 5.58.0
-      vite: 8.3.8
+      vite: 8.3.8(@types/node@26.6.12)
     optionalDependencies:
       typescript: 6.0.3
 
   '@sveltejs/load-config@0.2.3': {}
 
-  '@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8)':
+  '@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12))':
     dependencies:
       deepmerge: 4.3.1
       magic-string: 1.4.5
       obug: 2.2.1
       svelte: 5.58.0
-      vite: 8.3.8
-      vitefu: 1.1.4(vite@8.3.8)
+      vite: 8.3.8(@types/node@26.6.12)
+      vitefu: 1.1.4(vite@8.3.8(@types/node@26.6.12))
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -985,14 +1003,14 @@ snapshots:
     dependencies:
       svelte: 5.58.0
 
-  '@testing-library/svelte@5.4.2(svelte@5.58.0)(vite@8.3.8)(vitest@5.1.1(jsdom@31.0.1)(vite@8.3.8))':
+  '@testing-library/svelte@5.4.2(svelte@5.58.0)(vite@8.3.8(@types/node@26.6.12))(vitest@5.1.1(@types/node@26.6.12)(jsdom@31.0.1)(vite@8.3.8(@types/node@26.6.12)))':
     dependencies:
       '@testing-library/dom': 10.4.2
       '@testing-library/svelte-core': 1.1.3(svelte@5.58.0)
       svelte: 5.58.0
     optionalDependencies:
-      vite: 8.3.8
-      vitest: 5.1.1(jsdom@31.0.1)(vite@8.3.8)
+      vite: 8.3.8(@types/node@26.6.12)
+      vitest: 5.1.1(@types/node@26.6.12)(jsdom@31.0.1)(vite@8.3.8(@types/node@26.6.12))
 
   '@tybys/wasm-util@0.10.5':
     dependencies:
@@ -1010,14 +1028,18 @@ snapshots:
 
   '@types/estree@1.0.10': {}
 
-  '@vitest/mocker@5.1.1(vite@8.3.8)':
+  '@types/node@26.6.12':
+    dependencies:
+      undici-types: 8.9.0
+
+  '@vitest/mocker@5.1.1(vite@8.3.8(@types/node@26.6.12))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.1
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: 8.3.8
+      vite: 8.3.8(@types/node@26.6.12)
 
   '@vitest/spy@5.1.1': {}
 
@@ -1355,9 +1377,11 @@ snapshots:
 
   typescript@6.0.3: {}
 
+  undici-types@8.9.0: {}
+
   undici@8.13.1: {}
 
-  vite@8.3.8:
+  vite@8.3.8(@types/node@26.6.12):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -1365,16 +1389,17 @@ snapshots:
       rolldown: 1.2.19
       tinyglobby: 0.2.17
     optionalDependencies:
+      '@types/node': 26.6.12
       fsevents: 2.3.3
 
-  vitefu@1.1.4(vite@8.3.8):
+  vitefu@1.1.4(vite@8.3.8(@types/node@26.6.12)):
     optionalDependencies:
-      vite: 8.3.8
+      vite: 8.3.8(@types/node@26.6.12)
 
-  vitest@5.1.1(jsdom@31.0.1)(vite@8.3.8):
+  vitest@5.1.1(@types/node@26.6.12)(jsdom@31.0.1)(vite@8.3.8(@types/node@26.6.12)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.1(vite@8.3.8)
+      '@vitest/mocker': 5.1.1(vite@8.3.8(@types/node@26.6.12))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -1385,9 +1410,10 @@ snapshots:
       tinybench: 6.2.3
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
-      vite: 8.3.8
+      vite: 8.3.8(@types/node@26.6.12)
       why-is-node-running: 3.2.1
     optionalDependencies:
+      '@types/node': 26.6.12
       jsdom: 31.0.1
     transitivePeerDependencies:
       - msw
