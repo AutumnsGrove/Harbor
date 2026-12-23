@@ -94,6 +94,33 @@ func TestRenderRejectsAnAnswerOutsideTheContract(t *testing.T) {
 	}
 }
 
+type slowTransport struct {
+	inner http.RoundTripper
+	delay time.Duration
+}
+
+func (s slowTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	time.Sleep(s.delay)
+	return s.inner.RoundTrip(r)
+}
+
+func TestRenderUsesItsOwnTimeoutInsteadOfThe30sDefault(t *testing.T) {
+	worker := newFakeWorker(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(partialRender))
+	})
+	client := newTestClient(t, worker.server.URL)
+	// The queue client times out at 5 ms; the render client is allowed minutes,
+	// so a 30 ms transport still succeeds.
+	client.WithHTTPClient(&http.Client{
+		Timeout:   5 * time.Millisecond,
+		Transport: slowTransport{inner: http.DefaultTransport, delay: 30 * time.Millisecond},
+	})
+	if _, err := client.Render(context.Background(), RenderRequest{ItemID: "item-1", URL: "https://example.test/a"}); err != nil {
+		t.Fatalf("Render with slow transport: %v", err)
+	}
+}
+
 func TestRenderCarriesTheScheduledBudgetRetryAfter(t *testing.T) {
 	worker := newFakeWorker(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Retry-After", "42")

@@ -162,6 +162,36 @@ func TestDueArchiveJobsOrdersPriorityFirstAndWaitsOutBackoff(t *testing.T) {
 	}
 }
 
+func TestBulkPurgeQueuesArchiveKeysForR2Deletion(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	archiveTestItem(t, s, "arch-purge", "https://example.test/arch-purge", 0)
+	t1 := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	if _, err := s.ApplyArchiveResult(ctx, "arch-purge", ArchiveResult{
+		HTMLKey: "archives/arch-purge/html", ScreenshotKey: "archives/arch-purge/screenshot",
+		PDFKey: "archives/arch-purge/pdf", ContentHash: "h1",
+		HTMLBytes: 10, ScreenshotBytes: 20, PDFBytes: 30, State: model.ArchiveDone, Now: t1,
+	}); err != nil {
+		t.Fatalf("ApplyArchiveResult: %v", err)
+	}
+	if _, err := s.BulkPurge(ctx, []string{"arch-purge"}); err != nil {
+		t.Fatalf("BulkPurge: %v", err)
+	}
+	_, keys, err := s.PendingCleanup(ctx)
+	if err != nil {
+		t.Fatalf("PendingCleanup: %v", err)
+	}
+	want := map[string]bool{
+		"archives/arch-purge/html": true, "archives/arch-purge/screenshot": true, "archives/arch-purge/pdf": true,
+	}
+	for _, key := range keys {
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Errorf("archive keys not queued for R2 cleanup: %v (queued %v)", want, keys)
+	}
+}
+
 func TestApplyArchiveResultKeepsUnchangedRowAndPreservesKeys(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
@@ -172,7 +202,7 @@ func TestApplyArchiveResultKeepsUnchangedRowAndPreservesKeys(t *testing.T) {
 
 	first, err := s.ApplyArchiveResult(ctx, "a1", ArchiveResult{
 		HTMLKey: "archives/a1/html", ScreenshotKey: "archives/a1/screenshot",
-		ContentHash: "hash-1", Bytes: 1234, State: model.ArchiveDone, Now: t1,
+		ContentHash: "hash-1", HTMLBytes: 1000, ScreenshotBytes: 234, State: model.ArchiveDone, Now: t1,
 	})
 	if err != nil {
 		t.Fatalf("first ApplyArchiveResult: %v", err)
@@ -187,7 +217,7 @@ func TestApplyArchiveResultKeepsUnchangedRowAndPreservesKeys(t *testing.T) {
 	// Same content hash/keys: no row rewrite, updated_at unchanged.
 	same, err := s.ApplyArchiveResult(ctx, "a1", ArchiveResult{
 		HTMLKey: "archives/a1/html", ScreenshotKey: "archives/a1/screenshot",
-		ContentHash: "hash-1", Bytes: 1234, State: model.ArchiveDone, Now: t2,
+		ContentHash: "hash-1", HTMLBytes: 1000, ScreenshotBytes: 234, State: model.ArchiveDone, Now: t2,
 	})
 	if err != nil {
 		t.Fatalf("same ApplyArchiveResult: %v", err)
@@ -217,13 +247,16 @@ func TestApplyArchiveResultKeepsUnchangedRowAndPreservesKeys(t *testing.T) {
 
 	// A changed hash and a new HTML key update the row and updated_at.
 	changed, err := s.ApplyArchiveResult(ctx, "a1", ArchiveResult{
-		HTMLKey: "archives/a1/html", ContentHash: "hash-2", Bytes: 2000, State: model.ArchiveDone, Now: t3,
+		HTMLKey: "archives/a1/html", ContentHash: "hash-2", HTMLBytes: 2000, State: model.ArchiveDone, Now: t3,
 	})
 	if err != nil {
 		t.Fatalf("changed ApplyArchiveResult: %v", err)
 	}
 	if changed.ContentHash != "hash-2" || !changed.UpdatedAt.Equal(t3) || changed.ScreenshotKey != "archives/a1/screenshot" {
 		t.Errorf("changed archive = %+v", changed)
+	}
+	if changed.Bytes != 2234 {
+		t.Errorf("total bytes = %d, want 2234 (2000 html + 234 kept screenshot)", changed.Bytes)
 	}
 
 	if _, err := s.ApplyArchiveResult(ctx, "a1", ArchiveResult{

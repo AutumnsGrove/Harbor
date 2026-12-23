@@ -286,6 +286,45 @@ func TestPriorityHardLimitWaitsWithoutBurningAnAttempt(t *testing.T) {
 	}
 }
 
+func TestAlternatingPartialRetriesCompleteFromTheMergedArchive(t *testing.T) {
+	s := openArchiveStore(t)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	addItem(t, s, "item-1", "https://example.test/a", 0)
+	attempt := 0
+	fake := &fakeRenderer{respond: func(req workerclient.RenderRequest, _ int) (workerclient.RenderResult, error) {
+		attempt++
+		res := workerclient.RenderResult{ItemID: req.ItemID, URL: req.URL, ContentHash: "hash-1", BrowserMS: 1000, Results: map[string]workerclient.RenderArtifact{}}
+		if attempt == 1 {
+			res.Results["html"] = workerclient.RenderArtifact{OK: true, Key: "archives/item-1/html", Bytes: 1000, MS: 10}
+			res.Results["screenshot"] = workerclient.RenderArtifact{OK: false, Error: "screenshot failed", MS: 10}
+		} else {
+			res.Results["html"] = workerclient.RenderArtifact{OK: false, Error: "html failed", MS: 10}
+			res.Results["screenshot"] = workerclient.RenderArtifact{OK: true, Key: "archives/item-1/screenshot", Bytes: 500, MS: 10}
+		}
+		return res, nil
+	}}
+	loop := newTestLoop(s, fake, &now)
+	ctx := context.Background()
+	if _, err := loop.Pass(ctx); err != nil {
+		t.Fatalf("pass 1: %v", err)
+	}
+	now = now.Add(16 * time.Minute)
+	if _, err := loop.Pass(ctx); err != nil {
+		t.Fatalf("pass 2: %v", err)
+	}
+	job, _ := s.ArchiveJobForItem(ctx, "item-1")
+	if job.State != model.ArchiveDone {
+		t.Errorf("job = %+v, want done once both keys are present", job)
+	}
+	archive, err := s.ArchiveForItem(ctx, "item-1")
+	if err != nil {
+		t.Fatalf("ArchiveForItem: %v", err)
+	}
+	if archive.HTMLKey != "archives/item-1/html" || archive.ScreenshotKey != "archives/item-1/screenshot" || archive.Bytes != 1500 {
+		t.Errorf("merged archive = %+v, want both keys and 1500 bytes", archive)
+	}
+}
+
 func TestLocalScheduledBudgetStopsBackfillAt450s(t *testing.T) {
 	s := openArchiveStore(t)
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)

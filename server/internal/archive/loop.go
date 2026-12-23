@@ -221,23 +221,31 @@ func (l *Loop) recordFailure(ctx context.Context, job model.ArchiveJob, renderEr
 func (l *Loop) applyResult(ctx context.Context, job model.ArchiveJob, res workerclient.RenderResult, now time.Time) error {
 	html := res.Results["html"]
 	shot := res.Results["screenshot"]
-	complete := html.OK && shot.OK
+	// Completion is judged against the merged archive: a partial retry may
+	// have landed HTML, and this attempt may land the screenshot (or back).
+	existing, err := l.Store.ArchiveForItem(ctx, job.ItemID)
+	if errors.Is(err, store.ErrNotFound) {
+		existing = model.Archive{ItemID: job.ItemID}
+	} else if err != nil {
+		return err
+	}
+	htmlPresent := existing.HTMLKey != "" || (html.OK && html.Key != "")
+	shotPresent := existing.ScreenshotKey != "" || (shot.OK && shot.Key != "")
+	complete := htmlPresent && shotPresent
 
 	out := store.ArchiveResult{
 		ContentHash: res.ContentHash,
 		Attempts:    job.Attempts,
 		Now:         now,
 	}
-	var bytesTotal int64
-	if html.OK {
+	if html.OK && html.Key != "" {
 		out.HTMLKey = html.Key
-		bytesTotal += html.Bytes
+		out.HTMLBytes = html.Bytes
 	}
-	if shot.OK {
+	if shot.OK && shot.Key != "" {
 		out.ScreenshotKey = shot.Key
-		bytesTotal += shot.Bytes
+		out.ScreenshotBytes = shot.Bytes
 	}
-	out.Bytes = bytesTotal
 
 	if complete {
 		out.State = model.ArchiveDone
@@ -251,10 +259,10 @@ func (l *Loop) applyResult(ctx context.Context, job model.ArchiveJob, res worker
 	attempts := job.Attempts + 1
 	out.Attempts = attempts
 	var reasons []string
-	if !html.OK {
+	if !htmlPresent {
 		reasons = append(reasons, "html: "+stageError(html))
 	}
-	if !shot.OK {
+	if !shotPresent {
 		reasons = append(reasons, "screenshot: "+stageError(shot))
 	}
 	out.LastError = truncate("archive incomplete: "+strings.Join(reasons, "; "), 1_000)

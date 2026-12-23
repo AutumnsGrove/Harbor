@@ -5,14 +5,17 @@ import "time"
 // Archive is one item's Worker-rendered snapshot (design.md §7). The bytes live
 // in R2 under the keys; the potato stores only the references. Latest copy only.
 type Archive struct {
-	ItemID        string    `db:"item_id"`
-	HTMLKey       string    `db:"html_key"`
-	ScreenshotKey string    `db:"screenshot_key"`
-	PDFKey        string    `db:"pdf_key"`
-	Bytes         int64     `db:"bytes"`
-	ContentHash   string    `db:"content_hash"`
-	CreatedAt     time.Time `db:"created_at"`
-	UpdatedAt     time.Time `db:"updated_at"`
+	ItemID          string    `db:"item_id"`
+	HTMLKey         string    `db:"html_key"`
+	ScreenshotKey   string    `db:"screenshot_key"`
+	PDFKey          string    `db:"pdf_key"`
+	Bytes           int64     `db:"bytes"`
+	HTMLBytes       int64     `db:"html_bytes"`
+	ScreenshotBytes int64     `db:"screenshot_bytes"`
+	PDFBytes        int64     `db:"pdf_bytes"`
+	ContentHash     string    `db:"content_hash"`
+	CreatedAt       time.Time `db:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at"`
 }
 
 // Archive job states. A queued job is due now or waiting out a retry delay; a

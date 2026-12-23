@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -42,6 +43,12 @@ type RenderResult struct {
 	Results     map[string]RenderArtifact `json:"results"`
 }
 
+// renderTimeout covers the Worker's worst-case synchronous session: launch,
+// new page, viewport, navigation (20 s), the 1.5 s wait, each artifact stage
+// (30 s) and close. DefaultTimeout (30 s) would cancel slow-but-working pages
+// and burn archive attempts while the Worker still finishes.
+const renderTimeout = 4 * time.Minute
+
 // Render asks the Worker to render an item's page into R2. The request is
 // validated against the shared schema before it goes out, and the answer
 // against the result schema before the caller sees it — a partial answer with
@@ -64,7 +71,7 @@ func (c *Client) Render(ctx context.Context, req RenderRequest) (RenderResult, e
 	if err := json.Unmarshal(rawReq, &body); err != nil {
 		return RenderResult{}, fmt.Errorf("workerclient: encode render request: %w", err)
 	}
-	raw, err := c.do(ctx, http.MethodPost, "/render", nil, body)
+	raw, err := c.doWithClient(ctx, &http.Client{Transport: c.http.Transport, Timeout: renderTimeout}, http.MethodPost, "/render", nil, body)
 	if err != nil {
 		return RenderResult{}, err
 	}

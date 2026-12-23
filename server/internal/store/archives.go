@@ -17,11 +17,13 @@ import (
 // the job update in one transaction means a crash cannot mark a job done
 // without storing what it produced.
 type ArchiveResult struct {
-	HTMLKey       string
-	ScreenshotKey string
-	PDFKey        string
-	ContentHash   string
-	Bytes         int64
+	HTMLKey         string
+	ScreenshotKey   string
+	PDFKey          string
+	ContentHash     string
+	HTMLBytes       int64
+	ScreenshotBytes int64
+	PDFBytes        int64
 
 	Attempts      int
 	State         string
@@ -30,7 +32,7 @@ type ArchiveResult struct {
 	Now           time.Time
 }
 
-const archiveColumns = `item_id, html_key, screenshot_key, pdf_key, bytes, content_hash, created_at, updated_at`
+const archiveColumns = `item_id, html_key, screenshot_key, pdf_key, bytes, html_bytes, screenshot_bytes, pdf_bytes, content_hash, created_at, updated_at`
 
 func scanArchive(row interface{ Scan(dest ...any) error }) (model.Archive, error) {
 	var (
@@ -38,7 +40,7 @@ func scanArchive(row interface{ Scan(dest ...any) error }) (model.Archive, error
 		created string
 		updated string
 	)
-	if err := row.Scan(&a.ItemID, &a.HTMLKey, &a.ScreenshotKey, &a.PDFKey, &a.Bytes, &a.ContentHash, &created, &updated); err != nil {
+	if err := row.Scan(&a.ItemID, &a.HTMLKey, &a.ScreenshotKey, &a.PDFKey, &a.Bytes, &a.HTMLBytes, &a.ScreenshotBytes, &a.PDFBytes, &a.ContentHash, &created, &updated); err != nil {
 		return model.Archive{}, err
 	}
 	var err error
@@ -247,40 +249,50 @@ func (s *Store) ApplyArchiveResult(ctx context.Context, itemID string, r Archive
 		next.ItemID = itemID
 		if r.HTMLKey != "" {
 			next.HTMLKey = r.HTMLKey
+			next.HTMLBytes = r.HTMLBytes
 		}
 		if r.ScreenshotKey != "" {
 			next.ScreenshotKey = r.ScreenshotKey
+			next.ScreenshotBytes = r.ScreenshotBytes
 		}
 		if r.PDFKey != "" {
 			next.PDFKey = r.PDFKey
+			next.PDFBytes = r.PDFBytes
 		}
 		if r.ContentHash != "" {
 			next.ContentHash = r.ContentHash
 		}
-		if r.Bytes > 0 {
-			next.Bytes = r.Bytes
-		}
+		// bytes is always the sum of the per-kind sizes, so a partial retry that
+		// adds screenshot to an already-stored HTML keeps both counts.
+		next.Bytes = next.HTMLBytes + next.ScreenshotBytes + next.PDFBytes
 		hasArchive := next.HTMLKey != "" || next.ScreenshotKey != "" || next.PDFKey != ""
 		if hasArchive {
 			changed := !exists || next.HTMLKey != existing.HTMLKey || next.ScreenshotKey != existing.ScreenshotKey ||
-				next.PDFKey != existing.PDFKey || next.Bytes != existing.Bytes || next.ContentHash != existing.ContentHash
+				next.PDFKey != existing.PDFKey || next.HTMLBytes != existing.HTMLBytes ||
+				next.ScreenshotBytes != existing.ScreenshotBytes || next.PDFBytes != existing.PDFBytes ||
+				next.ContentHash != existing.ContentHash
 			if changed {
 				stamp := Stamp(now)
 				if !exists {
 					next.CreatedAt = now
 					next.UpdatedAt = now
 					if _, err := tx.ExecContext(ctx, `
-						INSERT INTO archives (item_id, html_key, screenshot_key, pdf_key, bytes, content_hash, created_at, updated_at)
-						VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-						itemID, next.HTMLKey, next.ScreenshotKey, next.PDFKey, next.Bytes, next.ContentHash, stamp, stamp); err != nil {
+						INSERT INTO archives (item_id, html_key, screenshot_key, pdf_key, bytes, html_bytes, screenshot_bytes, pdf_bytes, content_hash, created_at, updated_at)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+						itemID, next.HTMLKey, next.ScreenshotKey, next.PDFKey, next.Bytes,
+						next.HTMLBytes, next.ScreenshotBytes, next.PDFBytes,
+						next.ContentHash, stamp, stamp); err != nil {
 						return fmt.Errorf("inserting archive for %s: %w", itemID, err)
 					}
 				} else {
 					next.UpdatedAt = now
 					if _, err := tx.ExecContext(ctx, `
-						UPDATE archives SET html_key = ?, screenshot_key = ?, pdf_key = ?, bytes = ?, content_hash = ?, updated_at = ?
+						UPDATE archives SET html_key = ?, screenshot_key = ?, pdf_key = ?, bytes = ?,
+						  html_bytes = ?, screenshot_bytes = ?, pdf_bytes = ?, content_hash = ?, updated_at = ?
 						WHERE item_id = ?`,
-						next.HTMLKey, next.ScreenshotKey, next.PDFKey, next.Bytes, next.ContentHash, stamp, itemID); err != nil {
+						next.HTMLKey, next.ScreenshotKey, next.PDFKey, next.Bytes,
+						next.HTMLBytes, next.ScreenshotBytes, next.PDFBytes,
+						next.ContentHash, stamp, itemID); err != nil {
 						return fmt.Errorf("updating archive for %s: %w", itemID, err)
 					}
 				}

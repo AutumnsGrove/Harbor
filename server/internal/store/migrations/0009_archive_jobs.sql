@@ -17,3 +17,9 @@ CREATE TABLE archive_jobs (
 );
 
 CREATE INDEX archive_jobs_due ON archive_jobs(state, next_attempt_at);
+
+-- Per-kind sizes let a partial retry merge the new artifact without losing the
+-- bytes of a key kept from an earlier attempt; `archives.bytes` is their sum.
+ALTER TABLE archives ADD COLUMN html_bytes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE archives ADD COLUMN screenshot_bytes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE archives ADD COLUMN pdf_bytes INTEGER NOT NULL DEFAULT 0;

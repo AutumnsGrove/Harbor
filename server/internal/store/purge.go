@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -57,6 +58,20 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 			rows.Close()
 			if err != nil {
 				return err
+			}
+			// Archive keys are owned by this item alone; queue them for R2
+			// deletion before the cascade removes the archives row.
+			var htmlKey, shotKey, pdfKey string
+			err = tx.QueryRowContext(ctx,
+				`SELECT html_key, screenshot_key, pdf_key FROM archives WHERE item_id = ?`, item.ID).
+				Scan(&htmlKey, &shotKey, &pdfKey)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("reading archive keys for %s: %w", item.ID, err)
+			}
+			for _, key := range []string{htmlKey, shotKey, pdfKey} {
+				if key != "" {
+					candidates = append(candidates, candidate{key: key})
+				}
 			}
 			if item.DeletedAt == nil {
 				if err := ftsDelete(ctx, tx, item); err != nil {
