@@ -31,13 +31,15 @@ const (
 // the job row is the potato's memory of attempts and retry timing, so an
 // archive failure is a retryable job and never an item failure.
 type ArchiveJob struct {
-	ItemID        string
-	URL           string
-	State         string
-	Attempts      int
-	NextAttemptAt *time.Time
-	Scheduled     bool
-	LastError     string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ItemID             string
+	URL                string
+	State              string
+	Attempts           int
+	NextAttemptAt      *time.Time
+	Scheduled          bool
+	LastError          string
+	HTMLRendered       bool
+	ScreenshotRendered bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }

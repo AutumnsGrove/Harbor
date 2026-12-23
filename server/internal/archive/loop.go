@@ -162,14 +162,13 @@ func (l *Loop) Pass(ctx context.Context) (int, error) {
 					}
 					message = "browser time limit: " + renderErr.Error()
 				}
-				_, err := l.Store.ApplyArchiveResult(ctx, job.ItemID, store.ArchiveResult{
+				if err := l.applyArchive(ctx, job.ItemID, store.ArchiveResult{
 					Attempts:      job.Attempts,
 					State:         model.ArchiveQueued,
 					NextAttemptAt: &until,
 					LastError:     message,
 					Now:           now,
-				})
-				if err != nil {
+				}); err != nil {
 					return processed, err
 				}
 				processed++
@@ -200,6 +199,30 @@ func truncate(s string, max int) string {
 	return s[:max]
 }
 
+// applyArchive writes the result, and handles the item being purged while the
+// render was in flight: the archive row cannot be inserted, so the artifacts
+// the Worker wrote go into cleanup_queue for the purge loop's DELETE /objects
+// (which also drops their renders proof).
+func (l *Loop) applyArchive(ctx context.Context, itemID string, out store.ArchiveResult) error {
+	_, err := l.Store.ApplyArchiveResult(ctx, itemID, out)
+	if errors.Is(err, store.ErrItemGone) {
+		var keys []string
+		for _, key := range []string{out.HTMLKey, out.ScreenshotKey, out.PDFKey} {
+			if key != "" {
+				keys = append(keys, key)
+			}
+		}
+		if len(keys) > 0 {
+			if _, qerr := l.Store.QueueR2Cleanup(ctx, keys); qerr != nil {
+				return qerr
+			}
+			l.log().Info("item purged while rendering; archive keys queued for cleanup", "item", itemID, "keys", len(keys))
+		}
+		return nil
+	}
+	return err
+}
+
 func (l *Loop) recordFailure(ctx context.Context, job model.ArchiveJob, renderErr error, now time.Time) error {
 	attempts := job.Attempts + 1
 	message := truncate(renderErr.Error(), 1_000)
@@ -211,7 +234,7 @@ func (l *Loop) recordFailure(ctx context.Context, job model.ArchiveJob, renderEr
 		out.NextAttemptAt = &next
 		out.State = model.ArchiveQueued
 	}
-	if _, err := l.Store.ApplyArchiveResult(ctx, job.ItemID, out); err != nil {
+	if err := l.applyArchive(ctx, job.ItemID, out); err != nil {
 		return err
 	}
 	l.log().Warn("archive render failed", "item", job.ItemID, "attempt", attempts, "state", out.State, "error", message)
@@ -221,16 +244,11 @@ func (l *Loop) recordFailure(ctx context.Context, job model.ArchiveJob, renderEr
 func (l *Loop) applyResult(ctx context.Context, job model.ArchiveJob, res workerclient.RenderResult, now time.Time) error {
 	html := res.Results["html"]
 	shot := res.Results["screenshot"]
-	// Completion is judged against the merged archive: a partial retry may
-	// have landed HTML, and this attempt may land the screenshot (or back).
-	existing, err := l.Store.ArchiveForItem(ctx, job.ItemID)
-	if errors.Is(err, store.ErrNotFound) {
-		existing = model.Archive{ItemID: job.ItemID}
-	} else if err != nil {
-		return err
-	}
-	htmlPresent := existing.HTMLKey != "" || (html.OK && html.Key != "")
-	shotPresent := existing.ScreenshotKey != "" || (shot.OK && shot.Key != "")
+	// Completion is judged against the artifacts THIS archive cycle has landed
+	// (the job's flags from earlier attempts plus this attempt), never against
+	// a previous archive row from before a re-save or re-archive.
+	htmlPresent := job.HTMLRendered || (html.OK && html.Key != "")
+	shotPresent := job.ScreenshotRendered || (shot.OK && shot.Key != "")
 	complete := htmlPresent && shotPresent
 
 	out := store.ArchiveResult{
@@ -249,7 +267,7 @@ func (l *Loop) applyResult(ctx context.Context, job model.ArchiveJob, res worker
 
 	if complete {
 		out.State = model.ArchiveDone
-		if _, err := l.Store.ApplyArchiveResult(ctx, job.ItemID, out); err != nil {
+		if err := l.applyArchive(ctx, job.ItemID, out); err != nil {
 			return err
 		}
 		l.log().Debug("archive rendered", "item", job.ItemID, "browser_ms", res.BrowserMS)
@@ -273,7 +291,7 @@ func (l *Loop) applyResult(ctx context.Context, job model.ArchiveJob, res worker
 		out.NextAttemptAt = &next
 		out.State = model.ArchiveQueued
 	}
-	if _, err := l.Store.ApplyArchiveResult(ctx, job.ItemID, out); err != nil {
+	if err := l.applyArchive(ctx, job.ItemID, out); err != nil {
 		return err
 	}
 	l.log().Warn("archive render incomplete", "item", job.ItemID, "attempt", attempts, "state", out.State, "error", out.LastError)

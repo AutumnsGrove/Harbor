@@ -23,3 +23,9 @@ CREATE INDEX archive_jobs_due ON archive_jobs(state, next_attempt_at);
 ALTER TABLE archives ADD COLUMN html_bytes INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE archives ADD COLUMN screenshot_bytes INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE archives ADD COLUMN pdf_bytes INTEGER NOT NULL DEFAULT 0;
+
+-- Which artifacts this archive cycle has produced. A requeued job resets both,
+-- so completion never inherits the previous archive's keys after a re-save,
+-- URL edit or re-archive; a partial retry within the same cycle keeps them.
+ALTER TABLE archive_jobs ADD COLUMN html_rendered INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE archive_jobs ADD COLUMN screenshot_rendered INTEGER NOT NULL DEFAULT 0;

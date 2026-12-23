@@ -286,6 +286,88 @@ func TestPriorityHardLimitWaitsWithoutBurningAnAttempt(t *testing.T) {
 	}
 }
 
+func TestRequeuedArchiveDoesNotCompleteFromTheOldRow(t *testing.T) {
+	s := openArchiveStore(t)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	addItem(t, s, "item-1", "https://example.test/a", 0)
+	failNew := false
+	fake := &fakeRenderer{respond: func(req workerclient.RenderRequest, _ int) (workerclient.RenderResult, error) {
+		if !failNew {
+			return completeResult(req), nil
+		}
+		return workerclient.RenderResult{
+			ItemID: req.ItemID, URL: req.URL, BrowserMS: 1000,
+			Results: map[string]workerclient.RenderArtifact{
+				"html":       {OK: false, Error: "html failed", MS: 10},
+				"screenshot": {OK: false, Error: "shot failed", MS: 10},
+			},
+		}, nil
+	}}
+	loop := newTestLoop(s, fake, &now)
+	ctx := context.Background()
+	if _, err := loop.Pass(ctx); err != nil {
+		t.Fatalf("first save pass: %v", err)
+	}
+	if job, _ := s.ArchiveJobForItem(ctx, "item-1"); job.State != model.ArchiveDone {
+		t.Fatalf("initial job = %+v, want done", job)
+	}
+
+	// Re-save/URL edit requeues the job and resets this cycle's flags.
+	newURL := "https://example.test/b"
+	if _, err := s.UpdateItem(ctx, "item-1", store.ItemPatch{URL: &newURL, URLOriginal: newURL}); err != nil {
+		t.Fatalf("UpdateItem: %v", err)
+	}
+	job, _ := s.ArchiveJobForItem(ctx, "item-1")
+	if job.State != model.ArchiveQueued || job.HTMLRendered || job.ScreenshotRendered {
+		t.Fatalf("requeued job = %+v, want fresh cycle", job)
+	}
+
+	failNew = true
+	if _, err := loop.Pass(ctx); err != nil {
+		t.Fatalf("failed new render pass: %v", err)
+	}
+	job, _ = s.ArchiveJobForItem(ctx, "item-1")
+	if job.State == model.ArchiveDone || job.Attempts != 1 {
+		t.Errorf("job after failed re-render = %+v, want queued with 1 attempt, not done from old keys", job)
+	}
+}
+
+func TestPurgeWhileRenderInFlightQueuesItsArtifacts(t *testing.T) {
+	s := openArchiveStore(t)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	addItem(t, s, "item-1", "https://example.test/a", 0)
+	ctx := context.Background()
+	fake := &fakeRenderer{respond: func(req workerclient.RenderRequest, _ int) (workerclient.RenderResult, error) {
+		// The item is hard-deleted while /render is in flight.
+		if _, err := s.BulkPurge(ctx, []string{"item-1"}); err != nil {
+			t.Errorf("BulkPurge inside render: %v", err)
+		}
+		return completeResult(req), nil
+	}}
+	loop := newTestLoop(s, fake, &now)
+	processed, err := loop.Pass(ctx)
+	if err != nil {
+		t.Fatalf("Pass with purge in flight: %v", err)
+	}
+	if processed != 1 {
+		t.Errorf("processed = %d, want 1", processed)
+	}
+	if _, err := s.ArchiveJobForItem(ctx, "item-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("job still exists after purge: err %v", err)
+	}
+	_, keys, err := s.PendingCleanup(ctx)
+	if err != nil {
+		t.Fatalf("PendingCleanup: %v", err)
+	}
+	want := map[string]bool{"archives/item-1/html": true, "archives/item-1/screenshot": true}
+	for _, key := range keys {
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Errorf("in-flight artifacts not queued for cleanup: %v (queued %v)", want, keys)
+	}
+}
+
 func TestAlternatingPartialRetriesCompleteFromTheMergedArchive(t *testing.T) {
 	s := openArchiveStore(t)
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)

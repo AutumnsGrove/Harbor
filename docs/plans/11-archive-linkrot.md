@@ -203,8 +203,10 @@ Demo:
 - Archive job (2026-12-23): new/re-save/URL-edit jobs queue in `archive_jobs` (priority); legacy
   items are seeded scheduled=1. Retries 15 m then 45 m, three attempts then parked; a 429 from the
   Worker reschedules at Retry-After without counting an attempt. A render is complete when HTML and
-  screenshot both succeed (judged against the merged archive, so alternating partial retries still
-  finish); partial successes are stored and the missing kind retried. `archives` keeps per-kind byte
-  sizes (0009) so the total is the sum of kept keys, and BulkPurge queues archive keys for R2
-  deletion through `/objects`.
+  screenshot both succeed (judged against the current archive cycle's flags on `archive_jobs`, so
+  alternating partial retries complete while a requeued job never inherits the previous archive row);
+  partial successes are stored and the missing kind retried. `archives` keeps per-kind byte sizes
+  (0009) so the total is the sum of kept keys, and BulkPurge queues archive keys for R2 deletion
+  through `/objects`. A purge while a render is in flight queues the Worker's returned keys into
+  `cleanup_queue` instead of failing on the gone item's foreign key.
 - Whether screenshots are re-taken on every re-archive or only when the page changed.
