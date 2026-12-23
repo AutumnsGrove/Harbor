@@ -243,8 +243,18 @@ export async function sweepOrphans(
 	const referenced = new Set<string>();
 	const { results: blobRows } = await env.DB.prepare('SELECT r2_key FROM blobs').all<{ r2_key: string }>();
 	for (const row of blobRows ?? []) referenced.add(row.r2_key);
-	const { results: renderRows } = await env.DB.prepare('SELECT r2_key FROM renders').all<{ r2_key: string }>();
-	for (const row of renderRows ?? []) referenced.add(row.r2_key);
+	// The Worker deploy workflow does not apply D1 migrations, so the daily cron
+	// can run before `renders` exists. Skipping the archive prefix in that window
+	// keeps the incoming sweep and missing-blob job check working instead of
+	// turning the whole cron into a throw.
+	let archivesReady = true;
+	try {
+		const { results: renderRows } = await env.DB.prepare('SELECT r2_key FROM renders').all<{ r2_key: string }>();
+		for (const row of renderRows ?? []) referenced.add(row.r2_key);
+	} catch (err) {
+		archivesReady = false;
+		console.log(JSON.stringify({ level: 'warn', cron: 'sweep', message: 'renders table unavailable; skipping archives sweep', error: String(err) }));
+	}
 
 	// List what is actually in the bucket, paged. `present` is used below for
 	// the incoming/blob consistency check only.
@@ -257,7 +267,8 @@ export async function sweepOrphans(
 	} while (cursor);
 
 	let objectsDeleted = 0;
-	for (const prefix of ['incoming/', 'archives/']) {
+	const prefixes = archivesReady ? ['incoming/', 'archives/'] : ['incoming/'];
+	for (const prefix of prefixes) {
 		let cursor2: string | undefined;
 		do {
 			const page = await env.BUCKET.list({ prefix, cursor: cursor2, limit: 1000 });

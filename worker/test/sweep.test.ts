@@ -18,6 +18,18 @@ describe('orphan sweep', () => {
 		expect(await env.BUCKET.head('incoming/orphan-1/0')).toBeNull();
 	});
 
+	it('keeps sweeping incoming objects when renders has not been migrated yet', async () => {
+		await env.DB.prepare('ALTER TABLE renders RENAME TO renders_pending').run();
+		try {
+			await env.BUCKET.put('incoming/pre-migration/0', new Uint8Array([1]));
+			const result = await sweepOrphans(env, secs(), OLD);
+			expect(result.objectsDeleted).toBe(1);
+			expect(await env.BUCKET.head('incoming/pre-migration/0')).toBeNull();
+		} finally {
+			await env.DB.prepare('ALTER TABLE renders_pending RENAME TO renders').run();
+		}
+	});
+
 	it('deletes an archive object with no renders row, and keeps one it points at', async () => {
 		await env.BUCKET.put('archives/orphan-1/html', new Uint8Array([1, 2, 3]));
 		const kept = 'archives/item-1/html';

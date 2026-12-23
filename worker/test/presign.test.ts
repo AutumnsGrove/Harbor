@@ -54,6 +54,21 @@ describe('presign', () => {
 		expect(new URL(body.url).searchParams.get('X-Amz-Signature')).toBeTruthy();
 	});
 
+	it('signs an archive key whose item id contains dots', async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const key = 'archives/a..b/html';
+		await env.DB.prepare(
+			'INSERT INTO renders (r2_key, item_id, kind, url, sha256, bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+		)
+			.bind(key, 'a..b', 'html', 'https://example.test/a', 'a'.repeat(64), 10, now, now)
+			.run();
+		const res = await call('GET', `/presign?key=${encodeURIComponent(key)}`, {
+			token: TOKENS.potato,
+			env: configured(),
+		});
+		expect(res.res.status, res.text).toBe(200);
+	});
+
 	it('refuses a backup key whose name is not a snapshot', async () => {
 		for (const key of ['backups/x', 'backups/harbor.db.zip', 'backups/../etc/passwd', 'backups/']) {
 			const res = await call('GET', `/presign?key=${encodeURIComponent(key)}`, {

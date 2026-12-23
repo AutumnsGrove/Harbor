@@ -351,10 +351,21 @@ describe('POST /render', () => {
 			const res = await render(body, e);
 			expect(res.res.status, JSON.stringify(body)).toBe(400);
 		}
-		for (const url of ['http://127.0.0.1/x', 'http://localhost:8897/x', 'http://[::1]/', 'https://10.0.0.5/']) {
+		for (const url of [
+			'http://127.0.0.1/x',
+			'http://localhost:8897/x',
+			'http://[::1]/',
+			'https://10.0.0.5/',
+			'http://[fc00::1]/',
+			'http://[fd00:ec2::254]/',
+			'http://[::ffff:127.0.0.1]/',
+			'http://[fe80::1]/',
+		]) {
 			const res = await render({ item_id: 'item-1', url }, e);
 			expect(res.res.status, url).toBe(400);
 		}
+		// A public IPv6 literal is not loopback/private.
+		expect((await render({ item_id: 'item-1', url: 'https://[2001:db8::1]/' }, e)).res.status).toBe(200);
 		expect((await render({ item_id: 'item-1', url: 'https://example.test/a' }, e)).res.status).toBe(200);
 	});
 
@@ -397,6 +408,21 @@ describe('stripActiveContent', () => {
 		expect(stripActiveContent(once)).toBe(once);
 		const text = '<p>5 &lt; 6 and onerror is just a word here.</p>';
 		expect(stripActiveContent(text)).toBe(text);
+	});
+
+	it('does not stop at a > inside a quoted attribute', () => {
+		const tricky =
+			'<img alt=">" onerror="alert(1)">' +
+			'<a title="x > y" href="javascript:alert(2)">click</a>' +
+			'<script type="a>b">alert(3)</script>' +
+			'<p>kept</p>';
+		const out = stripActiveContent(tricky);
+		expect(out).not.toContain('onerror');
+		expect(out).not.toContain('javascript:');
+		expect(out).not.toContain('alert(3)');
+		expect(out).toContain('alt=">"');
+		expect(out).toContain('title="x > y"');
+		expect(out).toContain('<p>kept</p>');
 	});
 
 	it('caps the accepted HTML at 20 MB (constant is cited by the route)', () => {

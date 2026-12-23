@@ -104,10 +104,60 @@ export function inputFrom(value: unknown): RenderInput {
 	};
 }
 
+function isPrivateIPv4(a: number, b: number, c: number, d: number): boolean {
+	if ([a, b, c, d].some((x) => !Number.isInteger(x) || x < 0 || x > 255)) return true;
+	if (a === 0 || a === 10 || a === 127) return true;
+	if (a === 100 && b >= 64 && b <= 127) return true;
+	if (a === 169 && b === 254) return true;
+	if (a === 172 && b >= 16 && b <= 31) return true;
+	if (a === 192 && b === 168) return true;
+	return a >= 224;
+}
+
+function ipv6Hextets(host: string): number[] | null {
+	const parts = host.toLowerCase().split('::');
+	if (parts.length > 2) return null;
+	const left = parts[0] ? parts[0].split(':') : [];
+	const right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+	const parse = (chunk: string) => (/^[0-9a-f]{1,4}$/.test(chunk) ? parseInt(chunk, 16) : NaN);
+	const leftNums = left.map(parse);
+	const rightNums = right.map(parse);
+	if ([...leftNums, ...rightNums].some((n) => !Number.isInteger(n))) return null;
+	if (parts.length === 2) {
+		const missing = 8 - (leftNums.length + rightNums.length);
+		if (missing < 1) return null;
+		return [...leftNums, ...Array<number>(missing).fill(0), ...rightNums];
+	}
+	return leftNums.length === 8 ? leftNums : null;
+}
+
+function isPrivateIPv6(host: string): boolean {
+	const hextets = ipv6Hextets(host);
+	if (!hextets) return true;
+	const first = hextets[0]!;
+	// ::/128 unspecified and ::1 loopback
+	if (hextets.slice(0, 7).every((v) => v === 0) && (hextets[7] === 0 || hextets[7] === 1)) return true;
+	// IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d)
+	if (hextets.slice(0, 5).every((v) => v === 0) && (hextets[5] === 0xffff || hextets[5] === 0)) {
+		const hi = hextets[6]!;
+		const lo = hextets[7]!;
+		return isPrivateIPv4(hi >> 8, hi & 0xff, lo >> 8, lo & 0xff);
+	}
+	// fc00::/7 unique local, fe80::/10 link local, fec0::/10 site local, ff00::/8 multicast
+	if ((first & 0xfe00) === 0xfc00) return true;
+	if ((first & 0xffc0) === 0xfe80) return true;
+	if ((first & 0xffc0) === 0xfec0) return true;
+	if ((first & 0xff00) === 0xff00) return true;
+	// ::/96 (deprecated IPv4-compatible) other than the above is not public
+	if (hextets.slice(0, 6).every((v) => v === 0)) return true;
+	return false;
+}
+
 /**
  * A page URL the render Worker may open: http(s) with a host, no credentials,
- * and no obvious loopback/private address. The potato token is the only caller,
- * but a render is an outbound fetch and does not get to be a confused deputy.
+ * and no loopback/private address (IPv4 or IPv6). The potato token is the only
+ * caller, but a render is an outbound fetch and does not get to be a confused
+ * deputy.
  */
 export function isRenderableURL(raw: string): boolean {
 	let u: URL;
@@ -118,24 +168,13 @@ export function isRenderableURL(raw: string): boolean {
 	}
 	if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
 	if (!u.hostname || u.username || u.password) return false;
-	let host = u.hostname.toLowerCase().replace(/\.$/, '');
-	if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+	const host = u.hostname.toLowerCase().replace(/\.$/, '');
+	if (host.startsWith('[') && host.endsWith(']')) {
+		return !isPrivateIPv6(host.slice(1, -1));
+	}
 	if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
 	const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-	if (v4) {
-		const [a, b] = [Number(v4[1]), Number(v4[2])];
-		if (a === 0 || a === 10 || a === 127) return false;
-		if (a === 100 && b >= 64 && b <= 127) return false;
-		if (a === 169 && b === 254) return false;
-		if (a === 172 && b >= 16 && b <= 31) return false;
-		if (a === 192 && b === 168) return false;
-		if (a >= 224) return false;
-	}
-	if (host.includes(':')) {
-		const first = host.split(':')[0] ?? '';
-		const lower = host.toLowerCase();
-		if (lower === '::1' || lower === '::' || first === 'fc' || first === 'fd' || lower.startsWith('fe80:')) return false;
-	}
+	if (v4) return !isPrivateIPv4(Number(v4[1]), Number(v4[2]), Number(v4[3]), Number(v4[4]));
 	return true;
 }
 
@@ -217,34 +256,100 @@ function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const SCRIPT_BLOCK = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
-const SCRIPT_OPEN = /<script\b[^>]*\/?>/gi;
-const HTML_TAG = /<\/?[a-zA-Z][^>]*>/g;
 const EVENT_ATTR = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
 const URL_ATTR = /(\s(?:href|src|xlink:href|formaction|action|poster|data)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+
+/** Find the closing `>` of a tag, ignoring `>` inside quoted attribute values. */
+function findTagEnd(html: string, start: number): number {
+	let quote: '"' | "'" | null = null;
+	for (let i = start; i < html.length; i++) {
+		const ch = html[i];
+		if (quote) {
+			if (ch === quote) quote = null;
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			quote = ch;
+			continue;
+		}
+		if (ch === '>') return i;
+	}
+	return -1;
+}
+
+function sanitizeTag(raw: string): string {
+	let out = raw.replace(EVENT_ATTR, '');
+	out = out.replace(URL_ATTR, (match, prefix: string, dq?: string, sq?: string, bare?: string) => {
+		const value = dq ?? sq ?? bare ?? '';
+		const normalised = value.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+		if (normalised.startsWith('javascript:') || normalised.startsWith('vbscript:')) {
+			return /(?:href|src)\s*=/.test(prefix) ? `${prefix}"#"` : '';
+		}
+		return match;
+	});
+	return out;
+}
 
 /**
  * Scripts, inline handlers and `javascript:` URLs are removed before HTML is
  * stored. The sandboxed viewer (`sandbox=""`, no scripts, isolated origin) is
  * the primary boundary; this keeps the archive itself inert even when opened
- * standalone from disk.
+ * standalone from disk. Tags are scanned respecting quoted attribute values,
+ * so a `>` inside an earlier attribute cannot hide a later handler.
  */
 export function stripActiveContent(html: string): string {
-	return html
-		.replace(SCRIPT_BLOCK, '')
-		.replace(SCRIPT_OPEN, '')
-		.replace(HTML_TAG, (tag) => {
-			let out = tag.replace(EVENT_ATTR, '');
-			out = out.replace(URL_ATTR, (match, prefix: string, dq?: string, sq?: string, bare?: string) => {
-				const value = dq ?? sq ?? bare ?? '';
-				const normalised = value.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
-				if (normalised.startsWith('javascript:') || normalised.startsWith('vbscript:')) {
-					return /(?:href|src)\s*=/.test(prefix) ? `${prefix}"#"` : '';
-				}
-				return match;
-			});
-			return out;
-		});
+	let out = '';
+	let i = 0;
+	while (i < html.length) {
+		const lt = html.indexOf('<', i);
+		if (lt === -1) {
+			out += html.slice(i);
+			break;
+		}
+		out += html.slice(i, lt);
+		const rest = html.slice(lt);
+		if (rest.startsWith('<!--')) {
+			const endComment = html.indexOf('-->', lt + 4);
+			if (endComment === -1) break;
+			out += html.slice(lt, endComment + 3);
+			i = endComment + 3;
+			continue;
+		}
+		if (!/^<(\/?[a-zA-Z]|!|\?)/.test(rest)) {
+			out += '<';
+			i = lt + 1;
+			continue;
+		}
+		const end = findTagEnd(html, lt + 1);
+		if (end === -1) {
+			// Unterminated tag: keep the remainder as text (inert without a `>`).
+			out += rest;
+			break;
+		}
+		const raw = html.slice(lt, end + 1);
+		const nameMatch = /^<\/?\s*([a-zA-Z][a-zA-Z0-9:-]*)/.exec(raw);
+		if (!nameMatch) {
+			out += raw;
+			i = end + 1;
+			continue;
+		}
+		const tagName = nameMatch[1]!.toLowerCase();
+		const closing = raw.startsWith('</');
+		if (tagName === 'script') {
+			if (closing || raw.endsWith('/>')) {
+				i = end + 1;
+				continue;
+			}
+			const closeRe = /<\/script\s*>/gi;
+			closeRe.lastIndex = end + 1;
+			const close = closeRe.exec(html);
+			i = close ? closeRe.lastIndex : html.length;
+			continue;
+		}
+		out += sanitizeTag(raw);
+		i = end + 1;
+	}
+	return out;
 }
 
 async function storeArtifact(

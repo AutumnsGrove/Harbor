@@ -31,7 +31,10 @@ export type KeyScope = 'job' | 'backup' | 'archive';
 /** Only the prefixes this Worker writes, and only keys that look like them. */
 export function presignKeyScope(key: string): KeyScope | null {
 	if (!key || key.length > 512) return null;
-	if (key.includes('..') || key.startsWith('/')) return null;
+	if (key.startsWith('/') || key.includes('\\')) return null;
+	// Reject traversal segments, not any key containing dots: a contract-valid
+	// item id like `a..b` lives inside one segment and is safe.
+	if (key.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
 	if (key.startsWith('backups/')) {
 		return validName(key.slice('backups/'.length)) ? 'backup' : null;
 	}
