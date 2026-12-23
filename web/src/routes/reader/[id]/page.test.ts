@@ -260,6 +260,18 @@ describe('reader page', () => {
 		first.dispatchEvent(inside);
 		expect(inside.defaultPrevented).toBe(false);
 
+		// Modified keys stay the browser's: Alt+Arrow back and Ctrl+Home/End are not consumed.
+		for (const modified of [
+			{ key: 'ArrowLeft', altKey: true },
+			{ key: 'Home', ctrlKey: true },
+			{ key: 'End', metaKey: true }
+		]) {
+			const event = new KeyboardEvent('keydown', { ...modified, bubbles: true, cancelable: true });
+			first.dispatchEvent(event);
+			expect(event.defaultPrevented).toBe(false);
+			expect(document.activeElement).toBe(first);
+		}
+
 		await fireEvent.keyDown(first, { key: 'ArrowRight' });
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Highlight in magenta' }));
 		await fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });

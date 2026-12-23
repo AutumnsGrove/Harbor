@@ -425,6 +425,9 @@
 	// dropping the anchor; arrows move along the colours; Escape dismisses it.
 	// Leaving the toolbar then collapses the selection as usual.
 	function onWindowKeydown(event: KeyboardEvent) {
+		// Modified keys belong to the browser and to assistive tech (Alt+Arrow
+		// back, Ctrl+Home/End, Cmd shortcuts) — never hijack them.
+		if (event.altKey || event.ctrlKey || event.metaKey) return;
 		if (!selection || editing) return;
 		const buttons = toolbarButtons();
 		if (event.key === 'Escape') {
