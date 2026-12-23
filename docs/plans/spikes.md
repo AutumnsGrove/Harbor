@@ -16,7 +16,7 @@ one gates and the pass condition that has to be met.
 | S1 | Worker streaming upload | phase 1 exit | 90 min | **pass** |
 | S2 | D1 claim semantics | phase 1 exit | 60 min | **pass** |
 | S3 | Brute-force vector cache | phase 10 exit | 90 min | **pass, memory gate revised** — 47 ms SQLite read + 19 ms normalise + 11.4 ms/query; peak RSS 102–139 MB at boot, 42 MB cache (M2; potato re-check pending) |
-| S4 | Browser Rendering on the free plan | phase 11 exit | 2 h | pending |
+| S4 | Browser Rendering on the free plan | phase 11 exit | 2 h | **pass** — HTML + screenshot + PDF in one session per page across static, SPA and consent pages (2.9–4.9 s wall each, 2026-12-23); a failed PDF left HTML + screenshot |
 | S5 | Nova `embed` live call | phase 3 smoke / phase 10 exit | 45 min | **pass** |
 | S6 | PDF text extraction in Go | phase 6 exit | 2 h | **pass** — ledongthuc/pdf + our walker; OCR split to #99 |
 | S7 | Port 8895 free | phase 0 start | 5 min | **changed-plan → 8897** |
@@ -26,15 +26,15 @@ one gates and the pass condition that has to be met.
 | S11 | Nova as a dependency in CI/Docker | phase 0 exit | 45 min | **pass** |
 | S12 | Image decode memory + EXIF | phase 6 exit | 90 min | **pass** — 50 MP cap; no EXIF dependency |
 
-Every spike is answered except **S4 (Browser Rendering on the free plan)**, which gates phase 11:
-S1 and S2 passed 2026-11-19 (S1 with a design correction about chunked bodies, so phase 1 is
-unblocked), S3 on 2026-12-17, and S8 on 2026-12-18. S5, S7, S10 and S11 were run on 2026-11-18: S7
-changed the port, S5 and S10 passed in full, and S11 passed locally with its GitHub Actions half
-confirmed on 2026-11-19 by the first green `main` run and an anonymous pull on the potato. S6 and
-S12 passed with their phases, S9 on 2026-11-22 against the real export with one plan correction
-(highlights are prose, not structured rows; favourites are imported).
+Every spike is answered. S1 and S2 passed 2026-11-19 (S1 with a design correction about chunked
+bodies, so phase 1 is unblocked), S3 on 2026-12-17, S4 on 2026-12-23 (unblocking phase 11), and S8
+on 2026-12-18 (the source became Tavily Extract on 2026-12-19). S5, S7, S10 and S11 were run on
+2026-11-18: S7 changed the port, S5 and S10 passed in full, and S11 passed locally with its GitHub
+Actions half confirmed on 2026-11-19 by the first green `main` run and an anonymous pull on the
+potato. S6 and S12 passed with their phases, S9 on 2026-11-22 against the real export with one plan
+correction (highlights are prose, not structured rows; favourites are imported).
 
-The gates are still gates: S4 must be answered before phase 11's code is finished, not after.
+The gates are still gates: S4 was answered before phase 11's code starts, as a gate should be.
 
 ---
 
@@ -261,6 +261,36 @@ non-blocking, retryable job (design.md §6).
 and for the cost guardrail. The free plan is 10 browser-minutes a day and 3 concurrent browsers; the
 link checker renders only when its potato-side content hash changed, so budget for new saves plus a
 small number of changed pages, not 50 renders a day.
+
+**What happened (2026-12-23):** a throwaway Worker (`harbor-spike-s4`, Browser Run binding,
+`@cloudflare/puppeteer` 3.0.0, workers.dev URL, token-gated and deleted after the run) launched one
+browser session per page at 1200×630, navigated with `domcontentloaded`, waited 1.5 s for client JS,
+then attempted `page.content()`, `page.screenshot({type:"jpeg"})` and `page.pdf({format:"A4"})`,
+recording each stage independently.
+
+- **Static article** (`paulgraham.com/greatwork.html`): 4.3 s wall — launch 1.5 s, goto 0.39 s,
+  content 59 ms → 78,732 B, screenshot 72 ms → 50,557 B, PDF 355 ms → 190,655 B, close 38 ms.
+- **JS-heavy SPA** (`excalidraw.com`): 2.9 s wall — launch 0.54 s, goto 0.56 s (200), content
+  20 ms → 61,649 B, screenshot 45 ms → 21,454 B, PDF 129 ms → 8,258 B, close 10 ms.
+- **Consent-wall page** (`spiegel.de`): 4.6–4.9 s wall across runs — launch 0.2–0.7 s, goto
+  1.1–1.3 s (200), content 0.18–0.20 s → 1,877,564 B (~1.88 MB), screenshot 61–80 ms → 72,157 B,
+  PDF 1.19–1.26 s → 1,917,197 B (~1.92 MB), close 5–13 ms. The DOM held `consent`, `cookie` and
+  `datenschutz` markers.
+- **Failed stage isolation:** with a deliberately failed PDF stage on the static article, the
+  content (78,732 B) and screenshot (50,557 B) still succeeded and returned; the failed stage
+  reported ok:false on its own.
+- **Free-plan arithmetic:** 10 browser-minutes a day = 600 s, 3 concurrent browsers. Per page ≈ 2.9–
+  4.9 s wall, ~4 s typical. 100 saves/month spread over 30 days ≈ 3.3/day × 4 s ≈ **13 s/day (~2% of
+  the daily allowance)**; 25 new saves in one day ≈ 100 s; all 100 in one day ≈ 400 s of 600 s, which
+  fits but leaves little room for changed-page re-renders. PDF is on demand and adds ~0.1–1.3 s. A
+  backfill of the existing 1,476 items would be ~98 minutes ≈ **10 daily allowances** — never queue
+  that as one run; the link checker's potato-side hash gate keeps changed-page re-renders near zero.
+
+**Verdict (2026-12-23): pass.** One synchronous session per archive can return HTML, the 1200×630
+screenshot and the PDF on the free plan in under 5 s per page; a failed stage does not lose the
+others; ~100 saves/month plus occasional changed-page re-renders sits comfortably inside 10
+browser-minutes a day. Build phase 11 with one session per render (no accepted-then-poll split
+needed), and keep bulk archive backfills batched and out of the free-plan day.
 
 ---
 

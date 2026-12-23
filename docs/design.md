@@ -1097,7 +1097,10 @@ multipart upload. The database
 - **Link checking / re-archive:** a daily scheduler picks a **staggered slice** of older items
   (aged >30 days, capped ~50/day) and re-fetches them **on the potato** (cheap), hashing the
   extracted text. Only a changed hash asks the Worker to re-render, because Browser Rendering's
-  free plan is 10 browser-minutes a day and 50 renders would eat most of it. It records
+  free plan is 10 browser-minutes a day: S4 measured 2.9–4.9 s wall per page in one session
+  (~4 s typical), so new saves (~13 s/day for 100/month) and occasional changed pages fit
+  comfortably, while 50 changed renders would use ~3.3 of the 10 minutes and a bulk archive
+  backfill must be batched (see plans/11). It records
   `link_status` and `last_checked_at`. A 404/410 sets `dead` and keeps the last archive; a
   transient error sets `error` and retries later. Re-archive only writes when the archive
   `content_hash` changes, to limit churn.

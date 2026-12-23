@@ -1,6 +1,8 @@
 # Phase 11 — Archive and link rot
 
-**Status:** planned · **Design refs:** [§5](../design.md#5-save-path) (archives),
+**Status:** planned — S4 passed 2026-12-23 (one Browser Rendering session returns HTML + screenshot +
+PDF in 2.9–4.9 s per page; a failed stage keeps the others), so the gate is answered and phase 11
+can start · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -130,8 +132,12 @@ Demo:
 
 - **Browser Rendering cost/limits.** The free plan is 10 browser-minutes a day and 3 concurrent
   browsers. That is why the link checker fetches and hashes on the potato and renders only on change.
-  S4's arithmetic is the budget; if it is tighter than assumed, the archive becomes weekly rather
-  than per-save for low-value kinds, or screenshot-only. Record the decision in design.md.
+  S4 (2026-12-23) measured 2.9–4.9 s wall per page in one session (HTML + screenshot + PDF); ~100
+  saves/month spread over 30 days ≈ 13 s/day (~2% of the 600 s allowance), and a failed stage keeps
+  the others. An initial backfill of the existing 1,476 items would be ~98 minutes (~10 daily
+  allowances): batch it or limit it to chosen kinds, never queue it in one run. If the budget is
+  tighter than assumed, the archive becomes weekly rather than per-save for low-value kinds, or
+  screenshot-only. Record the decision in design.md.
 - **Single-file HTML is a trap for size.** Inline images can explode the 20 MB cap; cap per-asset
   inlining (e.g. ≤200 KB each) and skip the rest, recording how many were skipped.
 - **Sandbox escape** is the security boundary of this phase. No `allow-same-origin` with
