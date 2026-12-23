@@ -7,6 +7,7 @@
 
 	import { api, isApiError, type Highlight, type Item } from '#lib/api';
 	import { coverRatio, seedOf } from '#lib/art';
+	import { colorName } from '#lib/reader/colors';
 	import { feelName } from '#lib/feel';
 	import { kindIcons, kinds } from '#lib/kinds';
 
@@ -663,7 +664,10 @@
 							aria-hidden="true"
 						></span>
 						<span class="hl-row-text">
-							<span class="hl-quote">{hl.quote}</span>
+							<span class="hl-quote"
+								>{#if !hl.imported}<span class="sr-only">{colorName(hl.color)} highlight: </span
+									>{/if}{hl.quote}</span
+							>
 							{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
 							{#if hl.imported}<span class="hl-meta">Kept from your import</span>{/if}
 						</span>
@@ -677,7 +681,10 @@
 							<div class="hl-row">
 								<span class="hl-dot hl-{hl.color}" aria-hidden="true"></span>
 								<span class="hl-row-text">
-									<span class="hl-quote">{hl.quote}</span>
+									<span class="hl-quote"
+										>{#if !hl.imported}<span class="sr-only">{colorName(hl.color)} highlight: </span
+											>{/if}{hl.quote}</span
+									>
 									{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
 									<span class="hl-meta hl-reason">{hl.reason || 'The original text changed.'}</span>
 								</span>

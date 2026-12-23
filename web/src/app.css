@@ -63,6 +63,19 @@
 
 /* ── base ──────────────────────────────────────────────────────────────────── */
 
+/* Visible to assistive technology, absent from layout. */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
 html {
 	color-scheme: dark;
 	background: var(--bg);
@@ -2782,6 +2795,13 @@ mark.hl {
 	border-radius: 3px;
 	padding: 0.05em 0.1em;
 	cursor: pointer;
+	/* each colour also has its own underline shape, so the four are not told
+	   apart by hue alone */
+	text-decoration-line: underline;
+	text-decoration-style: var(--hl-shape);
+	text-decoration-color: var(--hl);
+	text-decoration-thickness: 2px;
+	text-underline-offset: 0.16em;
 }
 
 mark.hl:hover {
@@ -2793,10 +2813,10 @@ mark.hl:focus-visible {
 	outline-offset: 2px;
 }
 
-.hl-amber { --hl: var(--hl-amber); }
-.hl-magenta { --hl: var(--hl-magenta); }
-.hl-teal { --hl: var(--hl-teal); }
-.hl-blue { --hl: var(--hl-blue); }
+.hl-amber { --hl: var(--hl-amber); --hl-shape: solid; }
+.hl-magenta { --hl: var(--hl-magenta); --hl-shape: double; }
+.hl-teal { --hl: var(--hl-teal); --hl-shape: dashed; }
+.hl-blue { --hl: var(--hl-blue); --hl-shape: dotted; }
 
 mark.hl-static {
 	cursor: default;
@@ -2913,9 +2933,24 @@ button.hl-row:focus-visible {
 	flex: none;
 }
 
+/* the dot carries the colour's shape as well: circle, square, diamond, ring */
+.hl-dot.hl-magenta {
+	border-radius: 2px;
+}
+.hl-dot.hl-teal {
+	border-radius: 1px;
+	transform: rotate(45deg);
+}
+.hl-dot.hl-blue {
+	background: transparent;
+	box-shadow: inset 0 0 0 2px var(--hl);
+}
+
 .hl-dot.hl-imported {
 	background: transparent;
 	box-shadow: inset 0 0 0 1.5px var(--mute);
+	border-radius: 50%;
+	transform: none;
 }
 
 .hl-row-text {

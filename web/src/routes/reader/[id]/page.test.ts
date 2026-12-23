@@ -173,9 +173,12 @@ describe('reader page', () => {
 		const mark = container.querySelector('mark.hl[data-highlight-id="h1"]')!;
 		expect(mark.className).toContain('hl-amber');
 		expect(mark.textContent).toBe(FIRST_QUOTE);
+		// The colour is part of the mark's accessible name, not its hue alone.
+		expect(mark.getAttribute('aria-label')).toBe('Amber highlight: the lamp is lit.');
 		expect(container.textContent).toContain('the good line');
-		// The list dot carries the same colour class.
+		// The list dot carries the same colour class, and the row names the colour.
 		expect(container.querySelector('.hl-dot.hl-amber')).toBeTruthy();
+		expect(container.querySelector('button.hl-row')?.textContent).toContain('Amber highlight');
 
 		// The reader is the main viewer; the original page is one click away.
 		const original = screen.getByRole('link', { name: /Open original page/ });
@@ -233,6 +236,49 @@ describe('reader page', () => {
 
 		await waitFor(() => expect(container.querySelector('mark.hl[data-highlight-id="h-new"]')).toBeTruthy());
 		expect(screen.queryByRole('toolbar')).toBeNull();
+	});
+
+	it('reaches the selection toolbar from the keyboard, moves along it, and escapes', async () => {
+		stubFetch();
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('mark.hl[data-highlight-id="h1"]')).toBeTruthy());
+
+		select(container, 'the boats come home');
+		await waitFor(() => expect(screen.getByRole('toolbar', { name: 'Highlight this selection' })).toBeTruthy());
+		const first = screen.getByRole('button', { name: 'Highlight in amber' });
+		const last = screen.getByRole('button', { name: 'Highlight in blue' });
+
+		// Shift+Tab reaches the end of the toolbar without losing the selection anchor.
+		await fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true });
+		expect(document.activeElement).toBe(last);
+
+		// Tab from the page reaches the first colour; inside the toolbar Tab is left alone.
+		(document.activeElement as HTMLElement).blur();
+		await fireEvent.keyDown(document.body, { key: 'Tab' });
+		expect(document.activeElement).toBe(first);
+		const inside = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+		first.dispatchEvent(inside);
+		expect(inside.defaultPrevented).toBe(false);
+
+		// Modified keys stay the browser's: Alt+Arrow back and Ctrl+Home/End are not consumed.
+		for (const modified of [
+			{ key: 'ArrowLeft', altKey: true },
+			{ key: 'Home', ctrlKey: true },
+			{ key: 'End', metaKey: true }
+		]) {
+			const event = new KeyboardEvent('keydown', { ...modified, bubbles: true, cancelable: true });
+			first.dispatchEvent(event);
+			expect(event.defaultPrevented).toBe(false);
+			expect(document.activeElement).toBe(first);
+		}
+
+		await fireEvent.keyDown(first, { key: 'ArrowRight' });
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Highlight in magenta' }));
+		await fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+		expect(document.activeElement).toBe(first);
+
+		await fireEvent.keyDown(first, { key: 'Escape' });
+		await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
 	});
 
 	it('opens the annotation editor on a highlight and saves the note and colour', async () => {
@@ -294,6 +340,7 @@ describe('reader page', () => {
 		const { container } = render(Page);
 		await waitFor(() => expect(container.textContent).toContain('kept from raindrop'));
 		expect(container.textContent).toContain('Kept from your import');
+		expect(container.textContent).not.toContain('Amber highlight');
 		expect(container.querySelector('.hl-dot.hl-imported')).not.toBeNull();
 	});
 
