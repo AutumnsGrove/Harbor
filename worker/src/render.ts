@@ -289,25 +289,67 @@ export function stripActiveContent(html: string): string {
 	return out;
 }
 
+/**
+ * Mask per-render volatile tokens before hashing archive HTML (plans/11
+ * churn guard): generated diagram ids (mermaid-<epoch>, also referenced from
+ * inline CSS selectors), CSP nonces, and long numeric suffixes in id/for/ARIA
+ * attributes. Two renders of the same page then hash the same even though
+ * those tokens differ; a real content change still changes the hash.
+ */
+export function normaliseForHash(html: string): string {
+	return html
+		.replace(/\bmermaid-\d+\b/g, 'mermaid-volatile')
+		.replace(/\b(nonce|data-nonce)(\s*=\s*)(["'])[^"']*\3/gi, '$1$2$3volatile$3')
+		.replace(
+			/\b(id|for|aria-labelledby|aria-describedby|aria-controls|aria-owns|name)(\s*=\s*)(["'])([^"']*)\3/gi,
+			(_match, name: string, eq: string, quote: string, value: string) =>
+				`${name}${eq}${quote}${value.replace(/\d{10,}/g, 'N')}${quote}`,
+		)
+		.replace(/#([A-Za-z_-][\w:-]*)/g, (_match, selector: string) =>
+			'#' + selector.replace(/\d{10,}/g, 'N'),
+		);
+}
+
+interface StoredArtifact {
+	key: string;
+	bytes: number;
+	sha256: string;
+	contentHash: string;
+}
+
 async function storeArtifact(
 	env: Env,
 	input: RenderInput,
 	kind: RenderKind,
 	bytes: Uint8Array,
 	nowSec: number,
-): Promise<{ key: string; bytes: number; sha256: string }> {
+): Promise<StoredArtifact> {
 	const key = archiveKey(input.item_id, kind);
 	const sha256 = await sha256HexBytes(bytes);
+	let contentHash = '';
+	if (kind === 'html') {
+		const text = new TextDecoder().decode(bytes);
+		contentHash = await sha256HexBytes(new TextEncoder().encode(normaliseForHash(text)));
+	}
 	// Content-hash rule (plans/11): an unchanged artifact must not rewrite the
-	// R2 object or its renders proof. The bytes at the fixed key are already
-	// these, so a re-render of an unchanged page leaves R2 and updated_at alone.
-	const previous = await env.DB.prepare('SELECT sha256 FROM renders WHERE r2_key = ?')
+	// R2 object or its renders proof. HTML compares the normalised content hash
+	// (so generated ids do not churn every render); screenshot/pdf compare the
+	// bytes' sha256. The bytes at the fixed key are already these, so a
+	// re-render of an unchanged page leaves R2 and updated_at alone.
+	const previous = await env.DB.prepare('SELECT sha256, bytes, content_hash FROM renders WHERE r2_key = ?')
 		.bind(key)
-		.first<{ sha256: string }>();
-	if (previous?.sha256 === sha256) {
+		.first<{ sha256: string; bytes: number; content_hash: string }>();
+	const unchanged =
+		previous !== null &&
+		(kind === 'html'
+			? previous.content_hash !== ''
+				? previous.content_hash === contentHash
+				: previous.sha256 === sha256
+			: previous.sha256 === sha256);
+	if (unchanged) {
 		const existing = await env.BUCKET.head(key);
 		if (existing !== null) {
-			return { key, bytes: bytes.byteLength, sha256 };
+			return { key, bytes: previous.bytes, sha256: previous.sha256, contentHash };
 		}
 	}
 	const object = await env.BUCKET.put(key, bytes, {
@@ -316,19 +358,20 @@ async function storeArtifact(
 	});
 	if (!object) throw new Error('R2 refused the archive');
 	await env.DB.prepare(
-		`INSERT INTO renders (r2_key, item_id, kind, url, sha256, bytes, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO renders (r2_key, item_id, kind, url, sha256, bytes, content_hash, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(r2_key) DO UPDATE SET
 		   item_id = excluded.item_id,
 		   kind = excluded.kind,
 		   url = excluded.url,
 		   sha256 = excluded.sha256,
 		   bytes = excluded.bytes,
+		   content_hash = excluded.content_hash,
 		   updated_at = excluded.updated_at`,
 	)
-		.bind(key, input.item_id, kind, input.url, sha256, bytes.byteLength, nowSec, nowSec)
+		.bind(key, input.item_id, kind, input.url, sha256, bytes.byteLength, contentHash, nowSec, nowSec)
 		.run();
-	return { key, bytes: bytes.byteLength, sha256 };
+	return { key, bytes: bytes.byteLength, sha256, contentHash };
 }
 
 async function captureStage(
@@ -337,7 +380,7 @@ async function captureStage(
 	kind: RenderKind,
 	capture: () => Promise<Uint8Array>,
 	nowSec: number,
-): Promise<ArtifactResult> {
+): Promise<{ result: ArtifactResult; contentHash: string }> {
 	const started = Date.now();
 	try {
 		const bytes = await withTimeout(capture(), RENDER_STAGE_TIMEOUT_MS, kind);
@@ -345,9 +388,21 @@ async function captureStage(
 			throw new Error(`${kind} is ${bytes.byteLength} bytes, cap ${CAPS[kind]}`);
 		}
 		const stored = await storeArtifact(env, input, kind, bytes, nowSec);
-		return { ok: true, ...stored, ms: Date.now() - started };
+		return {
+			result: {
+				ok: true,
+				key: stored.key,
+				bytes: stored.bytes,
+				sha256: stored.sha256,
+				ms: Date.now() - started,
+			},
+			contentHash: stored.contentHash,
+		};
 	} catch (err) {
-		return { ok: false, error: errorText(err), ms: Date.now() - started };
+		return {
+			result: { ok: false, error: errorText(err), ms: Date.now() - started },
+			contentHash: '',
+		};
 	}
 }
 
@@ -434,21 +489,25 @@ export async function renderItem(env: Env, input: RenderInput, launch: RenderLau
 						results.html = { ok: false, error: errorText(err), ms: Date.now() - began };
 					}
 				} else if (kind === 'screenshot') {
-					results.screenshot = await captureStage(
-						env,
-						input,
-						'screenshot',
-						async () => bytesOf(await page!.screenshot({ type: 'jpeg', quality: SCREENSHOT_JPEG_QUALITY })),
-						nowSec,
-					);
+					results.screenshot = (
+						await captureStage(
+							env,
+							input,
+							'screenshot',
+							async () => bytesOf(await page!.screenshot({ type: 'jpeg', quality: SCREENSHOT_JPEG_QUALITY })),
+							nowSec,
+						)
+					).result;
 				} else {
-					results.pdf = await captureStage(
-						env,
-						input,
-						'pdf',
-						async () => bytesOf(await page!.pdf({ format: 'A4', printBackground: true })),
-						nowSec,
-					);
+					results.pdf = (
+						await captureStage(
+							env,
+							input,
+							'pdf',
+							async () => bytesOf(await page!.pdf({ format: 'A4', printBackground: true })),
+							nowSec,
+						)
+					).result;
 				}
 			}
 		} finally {
@@ -477,10 +536,11 @@ export async function renderItem(env: Env, input: RenderInput, launch: RenderLau
 		console.error(JSON.stringify({ level: 'error', message: 'browser usage not recorded', error: errorText(err) }));
 	}
 
+	let htmlContentHash = '';
 	if (htmlText !== null) {
 		const rawHtml = htmlText;
 		const fetcher = (env as Env & { ARCHIVE_FETCHER?: AssetFetcher }).ARCHIVE_FETCHER;
-		results.html = await captureStage(
+		const captured = await captureStage(
 			env,
 			input,
 			'html',
@@ -499,6 +559,8 @@ export async function renderItem(env: Env, input: RenderInput, launch: RenderLau
 			},
 			nowSec,
 		);
+		results.html = captured.result;
+		htmlContentHash = captured.contentHash;
 	}
 
 	const html = results.html;
@@ -507,7 +569,7 @@ export async function renderItem(env: Env, input: RenderInput, launch: RenderLau
 		body: {
 			item_id: input.item_id,
 			url: input.url,
-			content_hash: html?.ok ? html.sha256 : '',
+			content_hash: html?.ok ? htmlContentHash : '',
 			browser_ms: browserMs,
 			results,
 		},

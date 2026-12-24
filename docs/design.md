@@ -1118,7 +1118,11 @@ multipart upload. The database
   Refresh queues a fresh priority archive job for URL items in the same transaction as the
   enrichment requeue; the Worker hashes each staged artifact and skips the R2 put/`renders` rewrite
   when the key already holds the same sha256, and the potato's archive upsert skips an unchanged
-  row/`updated_at` (2026-12-24).
+  row/`updated_at` (2026-12-24). HTML's churn hash is over the sanitised HTML after masking
+  per-render volatile tokens (`mermaid-<epoch>` ids and their CSS selectors, CSP `nonce`s, long
+  numeric id/for/ARIA suffixes) so generated diagram ids do not look like a change every render;
+  the mask list lives in `normaliseForHash` (`worker/src/render.ts`, migration 0005 adds
+  `renders.content_hash`).
 - **Disk guardrails:** per-file upload cap (~25 MB), a storage number in Settings, and a warning
   before the SD card gets close. The potato has room, but not infinite room.
 - **Export:** one command writes **JSON, Markdown, and Netscape HTML**, plus a `media/` folder and
@@ -1375,8 +1379,8 @@ the first real import. Details, the milestone, and the cut list are in
 - First run offers Import or a first link; no multi-step wizard.
 - Archived HTML renders in a sandboxed, script-disabled viewer; the reader is the default.
 - Structured logs + a Settings Status page; no telemetry.
-- Archives keep the latest copy only; a changed `content_hash` overwrites, unchanged pages are
-  skipped.
+- Archives keep the latest copy only; a changed normalised `content_hash` overwrites, unchanged
+  pages are skipped.
 - Item pages show 3–6 related items from the embedding index.
 - No Mac launcher/quick-save helper; the four chosen doors are enough.
 - Restore is a CLI command plus a documented, actually-run drill — never a Settings button.

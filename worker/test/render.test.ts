@@ -7,6 +7,7 @@ import {
 } from '../src/constants';
 import {
 	archiveKey,
+	normaliseForHash,
 	sha256HexBytes,
 	stripActiveContent,
 	utcDay,
@@ -493,6 +494,59 @@ describe('POST /render', () => {
 		const htmlAfter = thirdRows.find((r) => r.r2_key === 'archives/item-1/html');
 		expect(htmlBefore?.sha256).not.toBe(htmlAfter?.sha256);
 	}, 15_000);
+
+	it('normalises volatile render tokens so generated ids do not churn the archive', async () => {
+		expect(normaliseForHash('<div id="mermaid-1798153767128" nonce="abc123">x</div>')).toBe(
+			'<div id="mermaid-volatile" nonce="volatile">x</div>'
+		);
+		expect(
+			normaliseForHash('<svg id="chart-1798153767128"></svg><style>#chart-1798153767128{color:#123456}</style>')
+		).toBe('<svg id="chart-N"></svg><style>#chart-N{color:#123456}</style>');
+
+		let puts = 0;
+		const baseBucket = (env as unknown as Env).BUCKET;
+		const bucket = new Proxy(baseBucket, {
+			get(target, prop) {
+				if (prop === 'put') {
+					return async (...args: unknown[]) => {
+						puts++;
+						return (target.put as (...a: unknown[]) => unknown)(...args);
+					};
+				}
+				const value = Reflect.get(target, prop, target);
+				return typeof value === 'function' ? value.bind(target) : value;
+			},
+		});
+		const envWith = (html: string): Env =>
+			({
+				...(withLauncher(new FakeBrowser({ html })) as unknown as Env),
+				BUCKET: bucket,
+			}) as unknown as Env;
+		const body = { item_id: 'item-1', url: 'https://example.test/live', kinds: ['html'] };
+		const page = (stamp: string, nonce: string, words: string) =>
+			`<div id="mermaid-${stamp}" nonce="${nonce}">${words}</div>` +
+			`<style>#mermaid-${stamp}{fill:red}</style><p>same page</p>`;
+
+		const first = await render(body, envWith(page('1798153767128', 'abc', 'same words')));
+		expect(first.res.status, first.text).toBe(200);
+		const firstBody = first.json<{ content_hash: string; results: { html: { sha256: string } } }>();
+		expect(puts).toBe(1);
+		expect(firstBody.content_hash).not.toBe(firstBody.results.html.sha256);
+
+		const second = await render(body, envWith(page('1798153796709', 'xyz', 'same words')));
+		expect(second.res.status, second.text).toBe(200);
+		const secondBody = second.json<{ content_hash: string; results: { html: { sha256: string } } }>();
+		expect(secondBody.content_hash).toBe(firstBody.content_hash);
+		expect(secondBody.results.html.sha256).toBe(firstBody.results.html.sha256);
+		expect(puts).toBe(1); // unchanged normalised content: no second R2 put
+
+		const third = await render(body, envWith(page('1798153799999', 'zzz', 'new words')));
+		expect(third.res.status, third.text).toBe(200);
+		const thirdBody = third.json<{ content_hash: string; results: { html: { sha256: string } } }>();
+		expect(thirdBody.content_hash).not.toBe(firstBody.content_hash);
+		expect(thirdBody.results.html.sha256).not.toBe(firstBody.results.html.sha256);
+		expect(puts).toBe(2); // a real content change still rewrites
+	});
 
 	it('says so when no browser binding is configured', async () => {
 		const e = { ...(env as unknown as Env), BROWSER: undefined, RENDER_LAUNCHER: undefined } as Env;

@@ -2,7 +2,7 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://harbor.local/render-result.schema.json",
 	"title": "POST /render result",
-	"description": "What one Browser Rendering session produced. Each requested kind is reported on its own: a failed stage carries `ok: false` and an error and does not hide the other artifacts. `content_hash` is the sha256 of the stored HTML archive (empty when html was not produced); every artifact result carries the key under `archives/`, its byte size and its own sha256. `browser_ms` is the session's launch-to-close wall time, the number the daily budget is spent from.",
+	"description": "What one Browser Rendering session produced. Each requested kind is reported on its own: a failed stage carries `ok: false` and an error and does not hide the other artifacts. `content_hash` is the sha256 of the stored HTML archive after masking per-render volatile tokens (mermaid ids, nonces, long numeric id suffixes), used for the archive churn rule (empty when html was not produced); every artifact result carries the key under `archives/`, its byte size and its own sha256. `browser_ms` is the session's launch-to-close wall time, the number the daily budget is spent from.",
 	"type": "object",
 	"required": ["item_id", "url", "content_hash", "browser_ms", "results"],
 	"properties": {
