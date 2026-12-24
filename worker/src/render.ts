@@ -14,7 +14,13 @@ import {
 	SCREENSHOT_JPEG_QUALITY,
 	SCREENSHOT_WIDTH,
 } from './constants';
+import { findTagEnd } from './html';
+import { inlineAssets, type AssetFetcher } from './inline';
+import { isRenderableURL } from './urls';
 import type { Env } from './types';
+
+export { isRenderableURL };
+export type { AssetFetcher };
 
 // Phase 11's Worker-side archive renderer (design.md §11, plans/11).
 //
@@ -104,80 +110,6 @@ export function inputFrom(value: unknown): RenderInput {
 	};
 }
 
-function isPrivateIPv4(a: number, b: number, c: number, d: number): boolean {
-	if ([a, b, c, d].some((x) => !Number.isInteger(x) || x < 0 || x > 255)) return true;
-	if (a === 0 || a === 10 || a === 127) return true;
-	if (a === 100 && b >= 64 && b <= 127) return true;
-	if (a === 169 && b === 254) return true;
-	if (a === 172 && b >= 16 && b <= 31) return true;
-	if (a === 192 && b === 168) return true;
-	return a >= 224;
-}
-
-function ipv6Hextets(host: string): number[] | null {
-	const parts = host.toLowerCase().split('::');
-	if (parts.length > 2) return null;
-	const left = parts[0] ? parts[0].split(':') : [];
-	const right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
-	const parse = (chunk: string) => (/^[0-9a-f]{1,4}$/.test(chunk) ? parseInt(chunk, 16) : NaN);
-	const leftNums = left.map(parse);
-	const rightNums = right.map(parse);
-	if ([...leftNums, ...rightNums].some((n) => !Number.isInteger(n))) return null;
-	if (parts.length === 2) {
-		const missing = 8 - (leftNums.length + rightNums.length);
-		if (missing < 1) return null;
-		return [...leftNums, ...Array<number>(missing).fill(0), ...rightNums];
-	}
-	return leftNums.length === 8 ? leftNums : null;
-}
-
-function isPrivateIPv6(host: string): boolean {
-	const hextets = ipv6Hextets(host);
-	if (!hextets) return true;
-	const first = hextets[0]!;
-	// ::/128 unspecified and ::1 loopback
-	if (hextets.slice(0, 7).every((v) => v === 0) && (hextets[7] === 0 || hextets[7] === 1)) return true;
-	// IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d)
-	if (hextets.slice(0, 5).every((v) => v === 0) && (hextets[5] === 0xffff || hextets[5] === 0)) {
-		const hi = hextets[6]!;
-		const lo = hextets[7]!;
-		return isPrivateIPv4(hi >> 8, hi & 0xff, lo >> 8, lo & 0xff);
-	}
-	// fc00::/7 unique local, fe80::/10 link local, fec0::/10 site local, ff00::/8 multicast
-	if ((first & 0xfe00) === 0xfc00) return true;
-	if ((first & 0xffc0) === 0xfe80) return true;
-	if ((first & 0xffc0) === 0xfec0) return true;
-	if ((first & 0xff00) === 0xff00) return true;
-	// ::/96 (deprecated IPv4-compatible) other than the above is not public
-	if (hextets.slice(0, 6).every((v) => v === 0)) return true;
-	return false;
-}
-
-/**
- * A page URL the render Worker may open: http(s) with a host, no credentials,
- * and no loopback/private address (IPv4 or IPv6). The potato token is the only
- * caller, but a render is an outbound fetch and does not get to be a confused
- * deputy.
- */
-export function isRenderableURL(raw: string): boolean {
-	let u: URL;
-	try {
-		u = new URL(raw);
-	} catch {
-		return false;
-	}
-	if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-	if (!u.hostname || u.username || u.password) return false;
-	const host = u.hostname.toLowerCase().replace(/\.$/, '');
-	if (host.startsWith('[') && host.endsWith(']')) {
-		return !isPrivateIPv6(host.slice(1, -1));
-	}
-	if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
-	const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-	if (v4) return !isPrivateIPv4(Number(v4[1]), Number(v4[2]), Number(v4[3]), Number(v4[4]));
-	return true;
-}
-
 /** The UTC day the budget is spent on, as YYYY-MM-DD. */
 export function utcDay(ms: number): string {
 	return new Date(ms).toISOString().slice(0, 10);
@@ -258,129 +190,6 @@ function sleep(ms: number): Promise<void> {
 
 const EVENT_ATTR = /[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
 const URL_ATTR = /([\s/]+(?:href|src|xlink:href|formaction|action|poster|data)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
-
-/** Find the closing `>` of a tag using HTML attribute-state rules. */
-function findTagEnd(html: string, start: number): number {
-	type State =
-		| 'tagName'
-		| 'beforeAttr'
-		| 'attrName'
-		| 'afterAttrName'
-		| 'beforeValue'
-		| 'unquoted'
-		| 'double'
-		| 'single'
-		| 'afterQuoted'
-		| 'selfClosing';
-	let state: State = 'tagName';
-	let i = start;
-	if (html[i] === '/') i++;
-	while (i < html.length) {
-		const ch = html[i]!;
-		const ws = /\s/.test(ch);
-		switch (state) {
-			case 'tagName':
-				if (ch === '>') return i;
-				if (ws) state = 'beforeAttr';
-				else if (ch === '/') state = 'selfClosing';
-				i++;
-				break;
-			case 'beforeAttr':
-				if (ws) {
-					i++;
-					break;
-				}
-				if (ch === '/' || ch === '>') {
-					state = 'afterAttrName';
-					break;
-				}
-				if (ch === '=') {
-					// Unexpected '=' starts an attribute name (with '=' as its first char).
-					state = 'attrName';
-					i++;
-					break;
-				}
-				state = 'attrName';
-				break;
-			case 'attrName':
-				if (ws || ch === '/' || ch === '>') {
-					state = 'afterAttrName';
-					break;
-				}
-				if (ch === '=') state = 'beforeValue';
-				i++;
-				break;
-			case 'afterAttrName':
-				if (ws) {
-					i++;
-					break;
-				}
-				if (ch === '/') {
-					state = 'selfClosing';
-					i++;
-					break;
-				}
-				if (ch === '=') {
-					state = 'beforeValue';
-					i++;
-					break;
-				}
-				if (ch === '>') return i;
-				state = 'attrName';
-				break;
-			case 'beforeValue':
-				if (ws) {
-					i++;
-					break;
-				}
-				if (ch === '>') return i;
-				if (ch === '"') {
-					state = 'double';
-					i++;
-					break;
-				}
-				if (ch === "'") {
-					state = 'single';
-					i++;
-					break;
-				}
-				state = 'unquoted';
-				break;
-			case 'unquoted':
-				if (ch === '>') return i;
-				if (ws) state = 'beforeAttr';
-				i++;
-				break;
-			case 'double':
-				if (ch === '"') state = 'afterQuoted';
-				i++;
-				break;
-			case 'single':
-				if (ch === "'") state = 'afterQuoted';
-				i++;
-				break;
-			case 'afterQuoted':
-				if (ws) {
-					state = 'beforeAttr';
-					i++;
-					break;
-				}
-				if (ch === '/') {
-					state = 'selfClosing';
-					i++;
-					break;
-				}
-				if (ch === '>') return i;
-				state = 'beforeAttr';
-				break;
-			case 'selfClosing':
-				if (ch === '>') return i;
-				state = 'beforeAttr';
-				break;
-		}
-	}
-	return -1;
-}
 
 function decodeForScheme(value: string): string {
 	const named: Record<string, string> = { colon: ':', tab: '\t', newline: '\n', nbsp: ' ' };
@@ -571,6 +380,7 @@ export async function renderItem(env: Env, input: RenderInput, launch: RenderLau
 	}
 
 	const results: Partial<Record<RenderKind, ArtifactResult>> = {};
+	let htmlText: string | null = null;
 	try {
 		let page: RenderPageLike | null = null;
 		try {
@@ -600,13 +410,17 @@ export async function renderItem(env: Env, input: RenderInput, launch: RenderLau
 					continue;
 				}
 				if (kind === 'html') {
-					results.html = await captureStage(
-						env,
-						input,
-						'html',
-						async () => new TextEncoder().encode(stripActiveContent(await page!.content())),
-						nowSec,
-					);
+					// Hold the sanitised markup; fetching and inlining its external
+					// assets happens after the browser closes so asset downloads
+					// never spend Browser Rendering time.
+					const began = Date.now();
+					try {
+						htmlText = stripActiveContent(
+							await withTimeout(page!.content(), RENDER_STAGE_TIMEOUT_MS, 'html'),
+						);
+					} catch (err) {
+						results.html = { ok: false, error: errorText(err), ms: Date.now() - began };
+					}
 				} else if (kind === 'screenshot') {
 					results.screenshot = await captureStage(
 						env,
@@ -649,6 +463,30 @@ export async function renderItem(env: Env, input: RenderInput, launch: RenderLau
 		// Usage accounting is observability, never a reason to hide artifacts
 		// that did land in R2.
 		console.error(JSON.stringify({ level: 'error', message: 'browser usage not recorded', error: errorText(err) }));
+	}
+
+	if (htmlText !== null) {
+		const rawHtml = htmlText;
+		const fetcher = (env as Env & { ARCHIVE_FETCHER?: AssetFetcher }).ARCHIVE_FETCHER;
+		results.html = await captureStage(
+			env,
+			input,
+			'html',
+			async () => {
+				const inlined = await inlineAssets(rawHtml, input.url, fetcher ? { fetcher } : {});
+				console.log(
+					JSON.stringify({
+						level: 'info',
+						message: 'archive html inlined',
+						item_id: input.item_id,
+						inlined: inlined.inlined,
+						skipped: inlined.skipped,
+					}),
+				);
+				return new TextEncoder().encode(inlined.html);
+			},
+			nowSec,
+		);
 	}
 
 	const html = results.html;

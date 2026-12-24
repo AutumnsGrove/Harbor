@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	ARCHIVE_HTML_MAX_BYTES,
 	SCHEDULED_BROWSER_BUDGET_MS,
@@ -34,6 +34,7 @@ const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 5, 6, 7]);
 
 interface FakeOptions {
 	delayMs?: number;
+	html?: string;
 	fail?: Partial<Record<'goto' | 'content' | 'screenshot' | 'pdf', string>>;
 }
 
@@ -43,10 +44,12 @@ class FakePage implements RenderPageLike {
 	gotoURL = '';
 	fail: NonNullable<FakeOptions['fail']>;
 	delayMs: number;
+	html: string;
 
 	constructor(options: FakeOptions = {}) {
 		this.fail = options.fail ?? {};
 		this.delayMs = options.delayMs ?? 0;
+		this.html = options.html ?? PAGE_HTML;
 	}
 
 	private pause(): Promise<void> {
@@ -67,7 +70,7 @@ class FakePage implements RenderPageLike {
 	async content(): Promise<string> {
 		await this.pause();
 		if (this.fail.content) throw new Error(this.fail.content);
-		return PAGE_HTML;
+		return this.html;
 	}
 
 	async screenshot(): Promise<Uint8Array> {
@@ -106,11 +109,17 @@ class FakeBrowser implements BrowserLike {
 	}
 }
 
-function withLauncher(fake: FakeBrowser | (() => Promise<BrowserLike>)): Env {
+const offlineFetcher = async () => new Response('not found', { status: 404 });
+
+function withLauncher(
+	fake: FakeBrowser | (() => Promise<BrowserLike>),
+	fetcher: (url: string, init: RequestInit) => Promise<Response> = offlineFetcher,
+): Env {
 	const launcher = typeof fake === 'function' ? fake : async () => fake;
 	return {
 		...(env as unknown as Env),
 		RENDER_LAUNCHER: launcher,
+		ARCHIVE_FETCHER: fetcher,
 	} as Env;
 }
 
@@ -379,6 +388,62 @@ describe('POST /render', () => {
 		// A public IPv6 literal is not loopback/private.
 		expect((await render({ item_id: 'item-1', url: 'https://[2001:db8::1]/' }, e)).res.status).toBe(200);
 		expect((await render({ item_id: 'item-1', url: 'https://example.test/a' }, e)).res.status).toBe(200);
+	});
+
+	it('inlines archive assets after closing the browser and logs how many were skipped', async () => {
+		const pageHtml =
+			'<!doctype html><html><head><link rel="stylesheet" href="/theme.css"></head>' +
+			'<body><p>dawn</p><script>alert(1)</script><img src="/pier.jpg" alt="pier"></body></html>';
+		const browser = new FakeBrowser({ html: pageHtml });
+		let fetchedAfterClose = false;
+		const fetcher = async (url: string) => {
+			if (!browser.closed) fetchedAfterClose = true;
+			if (url === 'https://example.test/theme.css') {
+				return new Response('.hero{background:url(/bg.png)}', {
+					headers: { 'content-type': 'text/css' },
+				});
+			}
+			if (url === 'https://example.test/bg.png') {
+				return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), {
+					headers: { 'content-type': 'image/png' },
+				});
+			}
+			if (url === 'https://example.test/pier.jpg') {
+				return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), {
+					headers: { 'content-type': 'image/jpeg' },
+				});
+			}
+			return new Response('not found', { status: 404 });
+		};
+		const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+		try {
+			const res = await render(baseBody, withLauncher(browser, fetcher));
+			expect(res.res.status, res.text).toBe(200);
+			const body = res.json<{ content_hash: string; results: Record<string, { ok: boolean; sha256?: string }> }>();
+			expect(validate('render-result', body).valid).toBe(true);
+			expect(fetchedAfterClose).toBe(false);
+
+			const stored = await (env as unknown as Env).BUCKET.get('archives/item-1/html');
+			const text = await stored!.text();
+			expect(text).toContain('<style>');
+			expect(text).toContain('url("data:image/png;base64,');
+			expect(text).toContain('src="data:image/jpeg;base64,');
+			expect(text).not.toContain('<script');
+			expect(text).not.toContain('alert(1)');
+			const sha = await sha256HexBytes(new TextEncoder().encode(text));
+			expect(body.content_hash).toBe(sha);
+			expect(body.results.html?.sha256).toBe(sha);
+
+			const logged = log.mock.calls.map((args) => String(args[0])).find((line) => line.includes('archive html inlined'));
+			expect(logged).toBeDefined();
+			expect(JSON.parse(logged!)).toMatchObject({
+				message: 'archive html inlined',
+				inlined: 3,
+				skipped: 0,
+			});
+		} finally {
+			log.mockRestore();
+		}
 	});
 
 	it('says so when no browser binding is configured', async () => {

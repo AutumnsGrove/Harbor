@@ -9,8 +9,9 @@ package queues every new save (priority) and the existing library backfill (sche
 retries 15 m / 45 m then parks; a 429 waits out Retry-After without burning an attempt. Slice 3
 (2026-12-23): `/api/items/{id}/archive` metadata, presigned 302 redirects for html/screenshot/pdf
 (no bytes through the potato), on-demand cached PDF, the `/archive/[id]` viewer with a `sandbox=""`
-iframe and the item-page Archive link. Single-file asset inlining, card image preference, link
-badge and the link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
+iframe and the item-page Archive link. Single-file asset inlining (2026-12-24): Worker inliner
+embeds stylesheets and images as `<style>`/data URIs under a 200 KiB per-asset cap, 20 MB total cap,
+fonts skipped, counts logged. Card image preference, link badge and the link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -106,10 +107,16 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       stage and timeout; one session per page; a failed stage is represented per kind and does not
       lose the others; artifacts are written to R2 at `archives/<item-id>/<kind>` with bytes and
       sha256 in the contract response. 2026-12-23.
-- [ ] Single-file inlining: a small, dependency-light implementation on the Worker (or `monolith` via
+- [x] Single-file inlining: a small, dependency-light implementation on the Worker (or `monolith` via
       WASM if it fits the bundle budget — record the choice and size). Slice 1 strips `<script>`,
       inline event handlers and `javascript:` URLs and caps the stored HTML at 20 MB; stylesheet and
-      image inlining (per-asset cap, recorded skips) is the remaining slice.
+      image inlining (per-asset cap, recorded skips) is the remaining slice. Built in-house in
+      `worker/src/inline.ts` with no new dependency (+6.3 KiB raw / +3.2 KiB gzip; upload 1,069 KiB /
+      220 KiB gzip): linked stylesheets become `<style>` (CSS `url()` images inlined, fonts skipped),
+      `<img src>` becomes a data URI, assets resolve against the page / `<base href>`, per-asset cap
+      200 KiB, finished HTML under 20 MB, 5 s per-asset timeout / 10 s overall deadline, asset fetch
+      runs after the browser closes, skipped references stay put and are counted/logged per render.
+      2026-12-24.
 - [x] `archives` table + migration; `content_hash` computed by the Worker over the rendered HTML.
       The SQLite `archives` table already existed in 0001 (design §7); the Worker's D1 migration
       `0004_renders.sql` adds the transient `renders` proofs and `browser_usage`; `content_hash` is
@@ -201,8 +208,14 @@ Demo:
 
 ## Build-time decisions to record
 
-- Inlining implementation and bundle size on the Worker.
-- Per-asset inline cap and total archive cap.
+- Inlining implementation and bundle size on the Worker — **settled 2026-12-24:** hand-written
+  inliner in `worker/src/inline.ts` over the sanitised HTML, no new package; +6.3 KiB raw / +3.2 KiB
+  gzip (upload 1,069 KiB / 220 KiB gzip). Inlined stylesheets are `<style>` blocks, images are
+  base64 data URIs, fonts are skipped, CSS is escaped so `</style>` inside a stylesheet stays inert.
+- Per-asset inline cap and total archive cap — **settled 2026-12-24:** 200 KiB per asset (asset
+  body read capped before over-cap bytes stay in memory), finished HTML under 20 MB; 5 s per-asset
+  timeout and 10 s overall inline deadline; skipped assets keep their original URL and are counted
+  (`inlined`/`skipped` logged per render).
 - Superseded-archive retention (delete immediately vs 30-day sweep).
 - Scheduler parameters: age threshold, daily cap, re-check interval.
 - Daily browser budget — **settled 2026-12-23:** 450 s scheduled per UTC day (75% of the 600 s free
