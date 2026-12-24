@@ -92,6 +92,9 @@ type itemDTO struct {
 	// Needs attention.
 	Walled     bool   `json:"walled,omitempty"`
 	LinkStatus string `json:"linkStatus,omitempty"`
+	// Paywalled is the classifier's paywall teaser flag: an amber badge like
+	// dead links, never an error (design §11).
+	Paywalled bool `json:"paywalled,omitempty"`
 	// NoText is a document that was read and had nothing to read in it: a scan
 	// with no text layer, or a file that would not open (issue #74). Like Walled
 	// it is an amber badge and never a row in Needs attention.
@@ -156,6 +159,7 @@ func toDTO(item model.Item) itemDTO {
 		Edited:      store.EditedList(item.EditedFields),
 		Walled:      item.Walled(),
 		LinkStatus:  linkStatusOf(item),
+		Paywalled:   item.Paywalled,
 		NoText:      item.NoText(),
 		TooLarge:    item.TooLarge(),
 		CreatedAt:   item.CreatedAt,

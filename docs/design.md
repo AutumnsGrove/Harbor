@@ -860,7 +860,8 @@ Later columns live in their phase's migration, never in the block above —
 `TestMigration0001IsDesignSection7Verbatim` and `TestStructsMatchDesignDDL` hold that block to the
 shipped `0001_init.sql` verbatim. So far: phase 14 adds `space_groups(id, name, position,
 created_at)`, `spaces.icon`, `spaces.group_id` and `items.attention_dismissed_at`; phase 15 adds
-`items.cover_feel`; phase 11 adds `items.last_text_hash` (the link checker's observed-text baseline).
+`items.cover_feel`; phase 11 adds `items.last_text_hash` (the link checker's observed-text baseline)
+and `items.paywalled` (the classifier's paywall flag for the amber badge).
 
 Still undecided: multiple attachments per item (the table allows it; the UI picks).
 
@@ -996,7 +997,9 @@ pattern with a floating glass bar.
   product price (current, from JSON-LD; a price-history trend is deferred), paper abstract and text-layer state, place address and hours, and so on).
 - **Highlights have four colours** (amber, magenta, teal, blue), stored in `highlights.color`.
 - **Dead links and paywalls are badges, not errors**: a card gets an amber "Link dead" badge and keeps
-  its archive; `is_paywalled` shows the same way.
+  its archive, with "archived on <date>" beside it on the item page; `is_paywalled` is stored on
+  `items.paywalled` and shows as an amber "Paywalled" badge, while a transient check failure is a
+  quieter amber "Couldn't check" (phase 11, 2026-12-24).
 - **Recently deleted lives in Settings**, with Restore and Delete now.
 - **Keyboard shortcuts** on desktop: `/` search, `n` new save, `g h` home, `j k` move, `x` select, `?` list.
 - **Settings pages:** Tags, Spaces, Import, Recently deleted, Sources and tokens, Needs attention,

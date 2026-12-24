@@ -15,7 +15,10 @@ fonts skipped, counts logged. Card image preference (2026-12-24): cover → arch
 painted cover, `hasScreenshot` on list items, CSP widened to exactly `HARBOR_R2_HOST`. Link checker
 (2026-12-24): `internal/linkcheck` staggered, ≤50/day, >30 days old / 7-day recheck,
 text-hash gate queues one scheduled re-render only on change, `task_runs` + `last_link_check` on
-`/api/status`. Link badge polish (paywalled/error/archived-on) remains · **Design refs:** [§5](../design.md#5-save-path) (archives),
+`/api/status`. Link badge polish (2026-12-24): `LinkBadge.svelte` dead/paywalled/`Couldn't check`
+on cards and item page, `items.paywalled` persisted from the classifier (migration 0011),
+`archive.updatedAt` and "archived on <date>" beside a dead badge. Remaining: manual Refresh
+re-archive + phase finish · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -153,8 +156,15 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       re-save, URL edit or re-archive regenerates the PDF instead of serving the old page's. Purge
       queues all three deterministic `archives/<item>/...` keys when an archive row exists, so a
       cleared `pdf_key` cannot leave its R2 object behind. 2026-12-23.
-- [ ] Link badge: dead (amber), paywalled (amber, from `is_paywalled`), error (amber, quieter). Dead
+- [x] Link badge: dead (amber), paywalled (amber, from `is_paywalled`), error (amber, quieter). Dead
       badge appears on the card and the item page, with "archived on <date>" beside it.
+      `LinkBadge.svelte` owns the three states on both Card and the item page (dead → paywalled →
+      error precedence; error is `link-badge error` at 0.68 opacity); dead shows `Link dead`, the
+      classifier's flag is `Paywalled`, and a failed check is `Couldn't check`. `is_paywalled` is
+      persisted: migration `0011_paywalled.sql` adds `items.paywalled`, `store.Enrichment.Paywalled`
+      is written by `ApplyEnrichment` from `Classification.Paywalled`, cleared on URL edit, exposed
+      as `paywalled` on the item DTO. `archiveSummary` now carries `updatedAt`; the item page shows
+      "archived on <date>" beside a dead badge when the archive exists. 2026-12-24.
 - [x] Link checker registered in the in-process scheduler (state in `task_runs`), staggered, capped,
       decoupled from rendering as described above, with a Status page line ("last link check", "next
       batch"). Built as `server/internal/linkcheck` (`TaskName = "link_check"`): ready URL items

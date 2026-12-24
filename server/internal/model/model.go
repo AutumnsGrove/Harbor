@@ -62,8 +62,12 @@ type Item struct {
 	// observed for this item (phase 11). Enrichment owns content_text and never
 	// rewrites it from a check, so this is the comparison baseline that keeps a
 	// changed page from queueing a re-render every 7 days.
-	LastTextHash string     `db:"last_text_hash"`
-	DeletedAt    *time.Time `db:"deleted_at"` // nil = live
+	LastTextHash string `db:"last_text_hash"`
+	// Paywalled is the classifier's judgement that the page is a paywalled
+	// teaser or login wall rather than the article (phase 15 classification,
+	// surfaced as an amber badge beside link rot in phase 11).
+	Paywalled bool       `db:"paywalled"`
+	DeletedAt *time.Time `db:"deleted_at"` // nil = live
 	// attention_dismissed_at is when a person dismissed this failure from Needs
 	// attention (phase 14). NULL = it shows; a retry or a new failure clears it.
 	AttentionDismissedAt *time.Time `db:"attention_dismissed_at"`

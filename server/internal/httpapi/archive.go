@@ -23,9 +23,10 @@ type ArchiveClient interface {
 }
 
 type archiveSummaryDTO struct {
-	HTML       bool `json:"html"`
-	Screenshot bool `json:"screenshot"`
-	PDF        bool `json:"pdf"`
+	HTML       bool       `json:"html"`
+	Screenshot bool       `json:"screenshot"`
+	PDF        bool       `json:"pdf"`
+	UpdatedAt  *time.Time `json:"updatedAt,omitempty"`
 }
 
 type archiveItemDTO struct {
@@ -59,10 +60,12 @@ func (s *Server) archiveSummary(itemID string) *archiveSummaryDTO {
 	if archive.HTMLKey == "" && archive.ScreenshotKey == "" && archive.PDFKey == "" {
 		return nil
 	}
+	updated := archive.UpdatedAt
 	return &archiveSummaryDTO{
 		HTML:       archive.HTMLKey != "",
 		Screenshot: archive.ScreenshotKey != "",
 		PDF:        archive.PDFKey != "",
+		UpdatedAt:  &updated,
 	}
 }
 

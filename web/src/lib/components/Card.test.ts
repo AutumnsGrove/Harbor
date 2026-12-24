@@ -89,6 +89,24 @@ describe('Card', () => {
 		expect(container.querySelector('.flag')?.textContent?.trim()).toBe('Link dead');
 	});
 
+	it('badges a paywalled teaser in amber and a check error more quietly', () => {
+		const paywall = render(Card, { item: item({ paywalled: true }) });
+		expect(paywall.container.querySelector('.flag')?.textContent?.trim()).toBe('Paywalled');
+		expect(paywall.container.querySelector('.flag')?.getAttribute('data-badge')).toBe('paywalled');
+
+		const failed = render(Card, { item: item({ linkStatus: 'error' }) });
+		const flag = failed.container.querySelector('.flag');
+		expect(flag?.textContent?.trim()).toBe("Couldn't check");
+		expect(flag?.classList.contains('error')).toBe(true);
+	});
+
+	it('prefers the dead badge over paywalled and the other thin-save flags', () => {
+		const { container } = render(Card, {
+			item: item({ linkStatus: 'dead', paywalled: true, noText: true })
+		});
+		expect(container.querySelector('.flag')?.textContent?.trim()).toBe('Link dead');
+	});
+
 	// Issue #74: a document with no text layer, and a body past its cap, are
 	// both filed rather than failed — and the card says which kind of thin.
 	it('badges a document with no text layer', () => {

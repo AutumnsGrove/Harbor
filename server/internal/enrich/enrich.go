@@ -499,12 +499,17 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	}
 
 	kind := item.Kind
+	// Preserve the stored paywall flag when classification is skipped (a
+	// manually-kinded item, a note): no new answer ran, so there is nothing to
+	// overwrite the old one with.
+	paywalled := item.Paywalled
 	if hasURL(item) && item.KindSource != model.KindSourceManual {
 		classification, err := e.Decider.Decide(ctx, e.classifyInput(item, extracted, transcriptText))
 		if err != nil {
 			return err
 		}
 		kind = classification.Kind
+		paywalled = classification.Paywalled
 		if !kind.Valid() {
 			e.Log.Warn("model returned a kind outside the twelve; using article", "item", item.ID, "kind", kind)
 			kind = model.KindArticle
@@ -569,6 +574,7 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		Embedding:      vec,
 		EmbeddingModel: e.EmbeddingModel,
 		EmbeddingHash:  hashOf(embedInput),
+		Paywalled:      paywalled,
 	}
 	if extracted != nil {
 		enrichment.ContentText = extracted.Text

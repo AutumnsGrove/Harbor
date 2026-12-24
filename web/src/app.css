@@ -407,6 +407,26 @@ a {
 	color: var(--ok);
 }
 
+/* Link-rot badges (phase 11): dead and paywalled are amber; a transient
+   "couldn't check" is the same amber, quieter so it does not read as a verdict. */
+.link-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	color: var(--amb);
+	white-space: nowrap;
+}
+
+.link-badge.error {
+	opacity: 0.68;
+}
+
+.archived-on {
+	color: var(--dim);
+	font-size: var(--t-s);
+	white-space: nowrap;
+}
+
 .callout {
 	display: flex;
 	gap: 12px;
