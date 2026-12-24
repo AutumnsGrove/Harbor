@@ -111,6 +111,10 @@ type Server struct {
 	// glimmer is the narration service for the reader's Listen control. Nil
 	// means the control is not offered and the reader is unchanged.
 	glimmer *glimmer.Client
+
+	// archiveClient presigns archive R2 keys and renders an on-demand PDF. Nil
+	// means the viewer says archives are not configured.
+	archiveClient ArchiveClient
 }
 
 // PendingSource is the Worker's read-only pending list (design.md §5). It is an
@@ -163,6 +167,12 @@ func WithSearch(cache *search.Cache, embedder QueryEmbedder) Option {
 // not calling it: no Listen button, no listen routes, the reader unchanged.
 func WithGlimmer(client *glimmer.Client) Option {
 	return func(s *Server) { s.glimmer = client }
+}
+
+// WithArchiveClient lets the archive/viewer routes presign R2 keys and render
+// an on-demand PDF. Passing nil leaves them answering 503.
+func WithArchiveClient(client ArchiveClient) Option {
+	return func(s *Server) { s.archiveClient = client }
 }
 
 // New builds a Server around an embedded frontend. assets is web.Assets() in the

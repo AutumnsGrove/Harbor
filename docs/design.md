@@ -1094,6 +1094,9 @@ multipart upload. The database
   first and at most one scheduled job per pass, retries a failed or incomplete render 15 m then
   45 m, parks after three attempts and waits out a 429's Retry-After without counting an attempt.
   `SeedArchiveBackfill` queues existing URL items with no archive as scheduled jobs in batches.
+  The viewer route `/archive/[id]` gets flags from `/api/items/{id}/archive` and streams artifacts
+  only through short-lived presigned 302 redirects (HTML downloadable as an attachment, PDF generated
+  once on demand and cached); the archived HTML appears only in an `<iframe sandbox="">`.
 - **Disk guardrails:** per-file upload cap (~25 MB), a storage number in Settings, and a warning
   before the SD card gets close. The potato has room, but not infinite room.
 - **Export:** one command writes **JSON, Markdown, and Netscape HTML**, plus a `media/` folder and

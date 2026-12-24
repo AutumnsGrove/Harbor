@@ -6,8 +6,11 @@ stripped, 20 MB caps), the `renders`/`browser_usage` D1 migration, archive presi
 sweep, and the 450 s scheduled browser budget are in. Slice 2 (2026-12-23): the server `archive`
 package queues every new save (priority) and the existing library backfill (scheduled) in
 `archive_jobs` (migration 0009), calls `/render` through workerclient, stores `archives` rows and
-retries 15 m / 45 m then parks; a 429 waits out Retry-After without burning an attempt. Single-file
-asset inlining, the viewer, card image preference, link badge and the link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
+retries 15 m / 45 m then parks; a 429 waits out Retry-After without burning an attempt. Slice 3
+(2026-12-23): `/api/items/{id}/archive` metadata, presigned 302 redirects for html/screenshot/pdf
+(no bytes through the potato), on-demand cached PDF, the `/archive/[id]` viewer with a `sandbox=""`
+iframe and the item-page Archive link. Single-file asset inlining, card image preference, link
+badge and the link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -124,8 +127,16 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       450 s locally and on the Worker's 429, and a priority save always bypasses that line.
       2026-12-23.
 - [ ] Card image preference order: `og:image` → screenshot → placeholder; never a broken image.
-- [ ] Viewer route: screenshot first, "view archive" loads the sandboxed iframe on demand (it is heavy),
-      "download HTML" and "download PDF".
+- [x] Viewer route: screenshot first, "view archive" loads the sandboxed iframe on demand (it is heavy),
+      "download HTML" and "download PDF". `/archive/[id]` fetches `/api/items/{id}/archive`,
+      shows `/archive/screenshot` first, toggles an `<iframe sandbox="" title="Archived page">`
+      with no allow-* attribute, links `?download=1` for the HTML attachment, and links PDF
+      on demand. The server answers presigned 302s (no archive bytes proxy) and generates a PDF
+      once through the Worker, caching it in `archives.pdf_key`. Item page links Archive when a
+      snapshot exists. A fresh HTML or screenshot result clears the cached `pdf_key`/bytes, so a
+      re-save, URL edit or re-archive regenerates the PDF instead of serving the old page's. Purge
+      queues all three deterministic `archives/<item>/...` keys when an archive row exists, so a
+      cleared `pdf_key` cannot leave its R2 object behind. 2026-12-23.
 - [ ] Link badge: dead (amber), paywalled (amber, from `is_paywalled`), error (amber, quieter). Dead
       badge appears on the card and the item page, with "archived on <date>" beside it.
 - [ ] Link checker registered in the in-process scheduler (state in `task_runs`), staggered, capped,

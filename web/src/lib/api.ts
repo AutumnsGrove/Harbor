@@ -254,6 +254,8 @@ export type Item = {
 	transcriptState?: 'ok' | 'unavailable' | 'error' | 'too_large';
 	transcriptLang?: string;
 	readLater?: boolean;
+	/** One item only: which archive parts exist (phase 11). Absent = no archive yet. */
+	archive?: ArchiveSummary;
 	/**
 	 * The page image's version: ask this origin for /api/items/{id}/cover?v=…
 	 * The version changes when the image does, so a cached copy cannot outlive
@@ -314,6 +316,24 @@ export type CreateHighlightInput = {
 	color?: HighlightColor;
 	note?: string;
 	lang?: string;
+};
+
+/** One item's available archive parts (phase 11). */
+export type ArchiveSummary = {
+	html: boolean;
+	screenshot: boolean;
+	pdf: boolean;
+};
+
+/** The archive viewer's metadata; artifact URLs are redirects to short-lived R2 links. */
+export type ArchiveResponse = {
+	item: { id: string; title: string; url?: string | null };
+	available: boolean;
+	html: boolean;
+	screenshot: boolean;
+	pdf: boolean;
+	contentHash?: string;
+	updatedAt?: string;
 };
 
 /** The reader: sanitised HTML, the normalised text highlights sit in, and them. */
@@ -617,7 +637,10 @@ export const api = {
 			),
 		/** A video's caption track for the transcript panel; text only when state is ok. */
 		transcript: (id: string) =>
-			request<TranscriptResponse>(`/api/items/${encodeURIComponent(id)}/transcript`)
+			request<TranscriptResponse>(`/api/items/${encodeURIComponent(id)}/transcript`),
+		/** Which archive artifacts exist, and the item's title for the viewer. */
+		archive: (id: string) =>
+			request<ArchiveResponse>(`/api/items/${encodeURIComponent(id)}/archive`)
 	},
 
 	notes: {

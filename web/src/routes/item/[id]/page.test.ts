@@ -86,6 +86,13 @@ describe('item page highlights', () => {
 		expect(read.getAttribute('href')).toBe('/reader/item-1');
 	});
 
+	it('links to the archive viewer when an archive exists', async () => {
+		stubFetch(itemFixture({ readable: true, archive: { html: true, screenshot: true, pdf: false } }), []);
+		render(Page);
+		const archive = await screen.findByRole('link', { name: /Archive/ });
+		expect(archive.getAttribute('href')).toBe('/archive/item-1');
+	});
+
 	it('does not offer Read for an item with no reader', async () => {
 		stubFetch(itemFixture({ readable: false }), []);
 		render(Page);

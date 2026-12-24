@@ -99,6 +99,10 @@ type itemDTO struct {
 	// Deterministic, so it is filed with the numbers rather than retried.
 	TooLarge bool `json:"tooLarge,omitempty"`
 
+	// Badges and archive availability (phase 11): the item page's archive links
+	// and viewer summary. One item only.
+	Archive *archiveSummaryDTO `json:"archive,omitempty"`
+
 	CreatedAt time.Time  `json:"createdAt"`
 	SavedAt   time.Time  `json:"savedAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`
@@ -399,6 +403,8 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.itemTranscript(w, r, id)
+	case "archive":
+		s.itemArchive(w, r, id, tail)
 	case "related":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -594,6 +600,7 @@ func (s *Server) detail(r *http.Request, item model.Item) itemDTO {
 	dto.TranscriptState = item.TranscriptState
 	dto.TranscriptLang = item.TranscriptLang
 	dto.ReadLater = s.library.InReadLater(r.Context(), item.ID)
+	dto.Archive = s.archiveSummary(item.ID)
 	if sources, err := s.library.TagsForItemWithSource(r.Context(), item.ID); err == nil {
 		dto.TagSources = make(map[string]string, len(sources))
 		for name, source := range sources {

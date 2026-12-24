@@ -54,7 +54,7 @@ export function bucketFor(env: Env, scope: KeyScope): string {
 	return env.R2_BUCKET;
 }
 
-export async function presign(env: Env, key: string, bucket: string, now: number): Promise<PresignResult> {
+export async function presign(env: Env, key: string, bucket: string, now: number, download = false): Promise<PresignResult> {
 	if (!presignConfigured(env)) throw new Error('presign is not configured');
 	const client = new AwsClient({
 		accessKeyId: env.R2_ACCESS_KEY_ID as string,
@@ -66,6 +66,13 @@ export async function presign(env: Env, key: string, bucket: string, now: number
 	const encoded = key.split('/').map(encodeURIComponent).join('/');
 	const url = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${bucket}/${encoded}`);
 	url.searchParams.set('X-Amz-Expires', String(PRESIGN_TTL_SECONDS));
+	if (download) {
+		// Only archives are ever downloadable: an archived HTML document must
+		// not open as a page from R2; the app's viewer sandboxes it instead.
+		const kind = key.split('/').pop() ?? '';
+		const names: Record<string, string> = { html: 'archive.html', screenshot: 'screenshot.jpg', pdf: 'archive.pdf' };
+		url.searchParams.set('response-content-disposition', `attachment; filename="${names[kind] ?? 'archive'}"`);
+	}
 
 	// aws4fetch signs the query rather than the headers, which is what makes the
 	// URL itself the capability.
