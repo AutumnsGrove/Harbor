@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/AutumnsGrove/Harbor/server/internal/linkcheck"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 )
 
@@ -148,5 +150,23 @@ func TestStatusAnswersWithAClosedStore(t *testing.T) {
 	}
 	if body := decode(t, rec); body["items_total"] != float64(0) {
 		t.Errorf("items = %v, want 0 when the count cannot be read", body["items_total"])
+	}
+}
+
+func TestStatusReportsLastLinkCheck(t *testing.T) {
+	cfg := testConfig(t)
+	library, err := store.Open(cfg.DataDir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = library.Close() })
+	at := time.Date(2026, 12, 24, 9, 30, 0, 0, time.UTC)
+	if err := library.RecordTaskRun(context.Background(), linkcheck.TaskName, at, nil); err != nil {
+		t.Fatalf("RecordTaskRun: %v", err)
+	}
+	h := New(cfg, slog.New(slog.DiscardHandler), testAssets(), WithStore(library)).Handler()
+	body := decode(t, request(h, http.MethodGet, "/api/status", nil))
+	if got := body["last_link_check"]; got != "2026-12-24T09:30:00Z" {
+		t.Errorf("last_link_check = %v, want 2026-12-24T09:30:00Z", got)
 	}
 }

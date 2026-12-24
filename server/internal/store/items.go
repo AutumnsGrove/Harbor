@@ -138,7 +138,7 @@ const itemColumns = `seq, id, url, url_original, title, note, kind, kind_source,
 	extract_version, extract_error, enriched_at, transcript_text, transcript_state,
 	transcript_lang, transcript_fetched_at, link_status, last_checked_at, deleted_at,
 	created_at, saved_at, updated_at, attention_dismissed_at, cover_feel,
-	edited_fields, cover_source, cover_key`
+	edited_fields, cover_source, cover_key, last_text_hash`
 
 // CreateItem writes a new item and its FTS row in one transaction. A duplicate
 // canonical URL is ErrDuplicateURL — the merge rule lives in MergeItem, so a
@@ -777,7 +777,7 @@ func scanItem(row rowScanner) (model.Item, error) {
 		&m.ExtractVersion, &m.ExtractError, &enriched, &m.TranscriptText, &m.TranscriptState,
 		&m.TranscriptLang, &tFetch, &m.LinkStatus, &checked, &deleted,
 		&created, &saved, &updated, &attn, &feel,
-		&m.EditedFields, &m.CoverSource, &m.CoverKey)
+		&m.EditedFields, &m.CoverSource, &m.CoverKey, &m.LastTextHash)
 	if err != nil {
 		return model.Item{}, err
 	}

@@ -860,7 +860,7 @@ Later columns live in their phase's migration, never in the block above —
 `TestMigration0001IsDesignSection7Verbatim` and `TestStructsMatchDesignDDL` hold that block to the
 shipped `0001_init.sql` verbatim. So far: phase 14 adds `space_groups(id, name, position,
 created_at)`, `spaces.icon`, `spaces.group_id` and `items.attention_dismissed_at`; phase 15 adds
-`items.cover_feel`.
+`items.cover_feel`; phase 11 adds `items.last_text_hash` (the link checker's observed-text baseline).
 
 Still undecided: multiple attachments per item (the table allows it; the UI picks).
 
@@ -1138,17 +1138,27 @@ multipart upload. The database
   the whole thing as abuse-dampening, not a hard guarantee.
 - **Cost guardrails:** cap LLM tokens per page, cap page bytes, cap archive size; alert if D1/R2
   usage moves.
-- **Link checking / re-archive:** a daily scheduler picks a **staggered slice** of older items
-  (aged >30 days, capped ~50/day) and re-fetches them **on the potato** (cheap), hashing the
-  extracted text. Only a changed hash asks the Worker to re-render, because Browser Rendering's
-  free plan is 10 browser-minutes a day: S4 measured 2.9–4.9 s wall per page in one session
-  (~4 s typical), so new saves (~13 s/day for 100/month) and occasional changed pages fit
-  comfortably, while 50 changed renders would use ~3.3 of the 10 minutes and a bulk archive
-  backfill must be batched (see plans/11). Scheduled renders stop at **450 s a UTC day (75% of the
-  free 600 s)**, leaving 150 s for new saves, which are never blocked by that line. It records
-  `link_status` and `last_checked_at`. A 404/410 sets `dead` and keeps the last archive; a
-  transient error sets `error` and retries later. Re-archive only writes when the archive
-  `content_hash` changes, to limit churn.
+- **Link checking / re-archive (2026-12-24):** `internal/linkcheck` runs once per UTC day (state in
+  `task_runs`, name `link_check`; `/api/status` reports `last_link_check`) and picks a **staggered
+  slice** of ready URL items saved **>30 days ago** and not checked in the **last 7 days**,
+  ordered never-checked → oldest-checked → oldest-saved → seq, capped at **50 a UTC day** counted
+  from `last_checked_at` so a restart cannot reset the budget. It re-fetches each item **on the
+  potato** with the same caps/SSRF guard as enrichment (cheap) and hashes the extracted text; only
+  a changed hash queues one **scheduled** archive job (`Store.QueueArchiveJob(id, true)`), which the
+  archive loop renders inside the shared browser budget — because Browser Rendering's free plan is
+  10 browser-minutes a day: S4 measured 2.9–4.9 s wall per page in one session (~4 s typical), so
+  new saves (~13 s/day for 100/month) and occasional changed pages fit comfortably, while 50
+  changed renders would use ~3.3 of the 10 minutes and a bulk archive backfill must be batched (see
+  plans/11). Scheduled renders stop at **450 s a UTC day (75% of the free 600 s)**, leaving 150 s
+  for new saves, which are never blocked by that line. Each item is stamped as it is checked and
+  the task run is recorded only after a pass completes, so a crash resumes with the remainder. It
+  records `link_status`, `last_checked_at` and (on a readable 2xx) `last_text_hash`, the last
+  observed extracted-text hash — the comparison baseline, so a changed page queues one re-render
+  rather than one every 7 days; enrichment's `content_text` is never rewritten and the archive row
+  is left untouched. A 404/410/NXDOMAIN
+  sets `dead` and keeps the last archive; a transient error sets `error` (a previous `dead` is
+  confirmed, never reset to `error`); a 2xx sets `ok`, reviving a dead link. A re-render is queued only
+  when the text hash changes, to limit churn.
 - **Observability:** structured JSON logs to stdout (captured by Docker) plus a Settings **Status**
   page fed by the same counters. No telemetry, no external logging. The status page is the answer
   to "is it actually working?" without reading `docker logs`.
