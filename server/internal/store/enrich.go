@@ -74,6 +74,10 @@ type Enrichment struct {
 	// row has none: first answer sticks, and a person's pick is never overwritten.
 	CoverFeel model.Feel
 
+	// Paywalled is the classify answer's paywall flag (phase 11's badge); each
+	// re-read replaces it.
+	Paywalled bool
+
 	// Embedding is written in the same transaction as the row when set. A pass
 	// that has no vector (an embedding failure) still enriches; the retry task
 	// fills the vector later.
@@ -129,6 +133,7 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 		if item.CoverFeel == "" && e.CoverFeel.Valid() {
 			item.CoverFeel = e.CoverFeel
 		}
+		item.Paywalled = e.Paywalled
 		item.PromptVersion = e.PromptVersion
 		item.ExtractVersion = e.ExtractVersion
 		item.ExtractError = ""

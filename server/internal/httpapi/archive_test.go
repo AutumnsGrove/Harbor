@@ -184,6 +184,9 @@ func TestArchiveMetadataAndItemSummary(t *testing.T) {
 	if itemBody.Item.Archive == nil || !itemBody.Item.Archive.HTML || !itemBody.Item.Archive.Screenshot || itemBody.Item.Archive.PDF {
 		t.Errorf("item archive summary = %+v", itemBody.Item.Archive)
 	}
+	if itemBody.Item.Archive != nil && (itemBody.Item.Archive.UpdatedAt == nil || !itemBody.Item.Archive.UpdatedAt.Equal(time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC))) {
+		t.Errorf("item archive updatedAt = %v, want 2026-12-23T01:00:00Z", itemBody.Item.Archive.UpdatedAt)
+	}
 
 	// An item with no archive is still a valid answer, with available=false.
 	emptyURL := "https://example.test/no-archive"
@@ -343,5 +346,33 @@ func TestArchiveNeedsAConfiguredClient(t *testing.T) {
 	info := itemsRequest(h, http.MethodGet, "/api/items/i1/archive", nil)
 	if info.Code != http.StatusOK {
 		t.Errorf("metadata without client = %d", info.Code)
+	}
+}
+
+func TestPaywalledFlagInItemDTO(t *testing.T) {
+	h, library := itemsHandler(t)
+	ctx := context.Background()
+	url := "https://example.test/teaser"
+	if _, err := library.CreateItem(ctx, store.ItemInput{ID: "pay", URL: &url, Title: "teaser", Kind: model.KindArticle}); err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+	if _, _, err := library.ApplyEnrichment(ctx, "pay", store.Enrichment{
+		Kind: model.KindArticle, KindSource: model.KindSourceAI, Summary: "s",
+		PromptVersion: "p.v1", ExtractVersion: "extract.v1", Paywalled: true,
+	}); err != nil {
+		t.Fatalf("ApplyEnrichment: %v", err)
+	}
+	rec := itemsRequest(h, http.MethodGet, "/api/items/pay", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET item = %d %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Item itemDTO `json:"item"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode item: %v", err)
+	}
+	if !body.Item.Paywalled {
+		t.Error("item DTO paywalled = false, want true")
 	}
 }

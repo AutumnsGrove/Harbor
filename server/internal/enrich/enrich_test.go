@@ -1554,3 +1554,20 @@ func agePrompt(t *testing.T, s *store.Store, item model.Item) model.Item {
 	}
 	return aged
 }
+
+func TestProcessStoresTheClassifierPaywalledFlag(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	item := createItem(t, s, store.ItemInput{
+		ID: "pay", URL: ptr("https://kitchen.example/pancakes"), Title: "https://kitchen.example/pancakes",
+	})
+	f, d, w, em := happyFakes()
+	d.result.Paywalled = true
+	if err := newTestEnricher(t, s, f, d, w, em).Process(ctx, item); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	got, err := s.GetItem(ctx, item.ID)
+	if err != nil || !got.Paywalled {
+		t.Fatalf("paywalled = %v, err %v; want true from the classify answer", got.Paywalled, err)
+	}
+}

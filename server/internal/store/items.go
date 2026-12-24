@@ -138,7 +138,7 @@ const itemColumns = `seq, id, url, url_original, title, note, kind, kind_source,
 	extract_version, extract_error, enriched_at, transcript_text, transcript_state,
 	transcript_lang, transcript_fetched_at, link_status, last_checked_at, deleted_at,
 	created_at, saved_at, updated_at, attention_dismissed_at, cover_feel,
-	edited_fields, cover_source, cover_key, last_text_hash`
+	edited_fields, cover_source, cover_key, last_text_hash, paywalled`
 
 // CreateItem writes a new item and its FTS row in one transaction. A duplicate
 // canonical URL is ErrDuplicateURL — the merge rule lives in MergeItem, so a
@@ -710,7 +710,7 @@ func updateItemRow(ctx context.Context, tx *sql.Tx, m model.Item) error {
 		extract_version = ?, extract_error = ?, enriched_at = ?, transcript_text = ?, transcript_state = ?,
 		transcript_lang = ?, transcript_fetched_at = ?, link_status = ?, last_checked_at = ?, deleted_at = ?,
 		created_at = ?, saved_at = ?, updated_at = ?, attention_dismissed_at = ?, cover_feel = ?,
-		edited_fields = ?, cover_source = ?, cover_key = ?
+		edited_fields = ?, cover_source = ?, cover_key = ?, paywalled = ?
 		WHERE id = ?`,
 		m.URL, m.URLOriginal, m.Title, m.Note, string(m.Kind), string(m.KindSource), m.Summary,
 		m.ContentText, m.ContentMD, m.DetailsJSON, m.OGJSON, string(m.Source), m.ImportRef,
@@ -718,7 +718,7 @@ func updateItemRow(ctx context.Context, tx *sql.Tx, m model.Item) error {
 		m.ExtractVersion, m.ExtractError, nullableStamp(m.EnrichedAt), m.TranscriptText, m.TranscriptState,
 		m.TranscriptLang, nullableStamp(m.TranscriptFetchedAt), m.LinkStatus, nullableStamp(m.LastCheckedAt), nullableStamp(m.DeletedAt),
 		Stamp(m.CreatedAt), Stamp(m.SavedAt), Stamp(m.UpdatedAt), nullableStamp(m.AttentionDismissedAt), string(m.CoverFeel),
-		m.EditedFields, m.CoverSource, m.CoverKey, m.ID)
+		m.EditedFields, m.CoverSource, m.CoverKey, m.Paywalled, m.ID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrDuplicateURL
@@ -777,7 +777,7 @@ func scanItem(row rowScanner) (model.Item, error) {
 		&m.ExtractVersion, &m.ExtractError, &enriched, &m.TranscriptText, &m.TranscriptState,
 		&m.TranscriptLang, &tFetch, &m.LinkStatus, &checked, &deleted,
 		&created, &saved, &updated, &attn, &feel,
-		&m.EditedFields, &m.CoverSource, &m.CoverKey, &m.LastTextHash)
+		&m.EditedFields, &m.CoverSource, &m.CoverKey, &m.LastTextHash, &m.Paywalled)
 	if err != nil {
 		return model.Item{}, err
 	}
@@ -1116,6 +1116,7 @@ func applyURLEdit(item *model.Item, canonical, original string) error {
 	item.LastError = ""
 	item.LinkStatus = model.LinkOK
 	item.AttentionDismissedAt = nil
+	item.Paywalled = false
 	return nil
 }
 

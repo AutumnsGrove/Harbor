@@ -8,6 +8,7 @@
 
 	import CoverArt from './CoverArt.svelte';
 	import Icon from './Icon.svelte';
+	import LinkBadge from './LinkBadge.svelte';
 
 	let { item }: { item: Item } = $props();
 
@@ -54,19 +55,11 @@
 
 	// A save the page would not give up is filed, not failed (issues #74, #76):
 	// the card says why it is thin instead of looking like a broken fetch.
-	// Walled is the site refusing this client, Link dead is the page being gone,
-	// No text is a document that was read and had nothing in it, and Too large is
-	// a body past its cap — which no retry makes smaller.
-	const badge = $derived(
-		item.walled
-			? 'Walled'
-			: item.linkStatus === 'dead'
-				? 'Link dead'
-				: item.noText
-					? 'No text'
-					: item.tooLarge
-						? 'Too large'
-						: ''
+	// Walled is the site refusing this client, Link dead/paywalled/Couldn't
+	// check come from LinkBadge, No text is a document that read nothing, and
+	// Too large is a body past its cap — which no retry makes smaller.
+	const hasLinkBadge = $derived(
+		item.linkStatus === 'dead' || Boolean(item.paywalled) || item.linkStatus === 'error'
 	);
 	const host = $derived(hostOf(item.url));
 	const age = $derived(relative(item.savedAt));
@@ -108,8 +101,14 @@
 			<p class="sub">
 				<Icon name="file-text" size={13} />
 				<span>{kindNames[item.kind] ?? 'Note'} · {age}</span>
-				{#if badge}
-					<span class="flag">{badge}</span>
+				{#if item.walled}
+					<span class="flag">Walled</span>
+				{:else if hasLinkBadge}
+					<LinkBadge {item} class="flag" />
+				{:else if item.noText}
+					<span class="flag">No text</span>
+				{:else if item.tooLarge}
+					<span class="flag">Too large</span>
 				{/if}
 			</p>
 		</div>
@@ -137,8 +136,14 @@
 			<h3>{item.title || host}</h3>
 			<p class="sub">
 				<span>{host}</span><span>· {age}</span>
-				{#if badge}
-					<span class="flag">{badge}</span>
+				{#if item.walled}
+					<span class="flag">Walled</span>
+				{:else if hasLinkBadge}
+					<LinkBadge {item} class="flag" />
+				{:else if item.noText}
+					<span class="flag">No text</span>
+				{:else if item.tooLarge}
+					<span class="flag">Too large</span>
 				{/if}
 			</p>
 			{#if excerpt}

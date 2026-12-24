@@ -16,6 +16,7 @@
 	import FeelPicker from '../../../lib/components/FeelPicker.svelte';
 	import Icon from '../../../lib/components/Icon.svelte';
 	import KindPanel from '../../../lib/components/KindPanel.svelte';
+	import LinkBadge from '../../../lib/components/LinkBadge.svelte';
 	import PictureControls from '../../../lib/components/PictureControls.svelte';
 	import SummaryBlock from '../../../lib/components/SummaryBlock.svelte';
 	import TranscriptPanel from '../../../lib/components/TranscriptPanel.svelte';
@@ -536,8 +537,15 @@
 				<span class="pill amb"><Icon name="alert" size={13} /> Not read</span>
 			{:else if entry.walled}
 				<span class="pill amb"><Icon name="lock" size={13} /> Behind a wall</span>
-			{:else if entry.linkStatus === 'dead'}
-				<span class="pill amb"><Icon name="alert" size={13} /> Link dead</span>
+			{:else if entry.linkStatus === 'dead' || entry.paywalled || entry.linkStatus === 'error'}
+				<LinkBadge
+					item={entry}
+					class="pill amb"
+					icon={entry.paywalled && entry.linkStatus !== 'dead' ? 'lock' : 'alert'}
+				/>
+				{#if entry.linkStatus === 'dead' && entry.archive?.updatedAt}
+					<span class="archived-on">archived on {day(entry.archive.updatedAt)}</span>
+				{/if}
 			{/if}
 		</div>
 

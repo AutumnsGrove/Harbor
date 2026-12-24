@@ -229,8 +229,10 @@ export type Item = {
 	 * refused this client, so the card says so instead of "couldn't read this".
 	 */
 	walled?: boolean;
-	/** Only sent when it is news: `dead` when the page is gone. */
+	/** Only sent when it is news: `dead` when the page is gone, `error` when a check could not tell. */
 	linkStatus?: 'dead' | 'error';
+	/** The classifier's paywall flag: an amber badge like dead links, never an error. */
+	paywalled?: boolean;
 	/**
 	 * A document that was read and had nothing to read in it — a scan with no
 	 * text layer, or a file that would not open (issue #74). A badge, never a
@@ -329,6 +331,7 @@ export type ArchiveSummary = {
 	html: boolean;
 	screenshot: boolean;
 	pdf: boolean;
+	updatedAt?: string;
 };
 
 /** The archive viewer's metadata; artifact URLs are redirects to short-lived R2 links. */

@@ -499,12 +499,14 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	}
 
 	kind := item.Kind
+	paywalled := false
 	if hasURL(item) && item.KindSource != model.KindSourceManual {
 		classification, err := e.Decider.Decide(ctx, e.classifyInput(item, extracted, transcriptText))
 		if err != nil {
 			return err
 		}
 		kind = classification.Kind
+		paywalled = classification.Paywalled
 		if !kind.Valid() {
 			e.Log.Warn("model returned a kind outside the twelve; using article", "item", item.ID, "kind", kind)
 			kind = model.KindArticle
@@ -569,6 +571,7 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		Embedding:      vec,
 		EmbeddingModel: e.EmbeddingModel,
 		EmbeddingHash:  hashOf(embedInput),
+		Paywalled:      paywalled,
 	}
 	if extracted != nil {
 		enrichment.ContentText = extracted.Text
