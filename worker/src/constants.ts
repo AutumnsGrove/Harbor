@@ -24,6 +24,14 @@ export const RENDER_WAIT_AFTER_LOAD_MS = 1500;
 export const RENDER_STAGE_TIMEOUT_MS = 30_000;
 export const RENDER_CLOSE_TIMEOUT_MS = 5000;
 
+// Single-file archive inlining (plans/11): external stylesheets and images under
+// this per-asset cap are fetched by the Worker and embedded; bigger ones are
+// skipped and counted. Styling fonts are never inlined, and the finished HTML
+// must still fit under ARCHIVE_HTML_MAX_BYTES.
+export const ARCHIVE_ASSET_MAX_BYTES = 200 * 1024;
+export const ARCHIVE_INLINE_TIMEOUT_MS = 5000;
+export const ARCHIVE_INLINE_DEADLINE_MS = 10_000;
+
 // S4 (2026-12-23): the free plan includes 10 browser-minutes a day (600 s).
 // Scheduled renders (link checker + backfill) stop at 75% of it; the remaining
 // 150 s is headroom so a new save or a user-requested render is never blocked

@@ -1086,7 +1086,17 @@ multipart upload. The database
   Worker, never the potato. It stores sanitised HTML (scripts, inline handlers and `javascript:`
   URLs removed), a 1200×630 JPEG screenshot and an on-demand A4 PDF straight to R2 at
   `archives/<item-id>/{html,screenshot,pdf}`, each capped at 20 MB and each stage independent so a
-  failed screenshot does not lose the HTML. Worker `renders` rows are transient proof for
+  failed screenshot does not lose the HTML.
+- **Single-file archive HTML (2026-12-24):** after the browser closes, the Worker's own inliner
+  (no new dependency; +6.3 KiB raw / +3.2 KiB gzip in the bundle) fetches each external
+  `<link rel=stylesheet>` and `<img src>` plus CSS `url()` images and embeds them as `<style>` blocks
+  and base64 data URIs. Assets are capped at **200 KiB each** (CSS or image; fonts are always
+  skipped), the finished HTML stays under **20 MB**, each asset fetch times out at 5 s with a 10 s
+  overall inline deadline, and asset URLs go through the same public-URL guard as `/render` (plus
+  `<base href>` and relative resolution). Anything skipped keeps its original reference and is
+  counted; the route logs `{inlined, skipped}` per render. Inlined CSS is escaped so it cannot
+  close its `<style>` block; external asset fetch happens after the browser session ends, so it
+  never spends Browser Rendering time. Worker `renders` rows are transient proof for
   `/presign` and the orphan sweep; the potato's `archives` row is authoritative. Browser time is
   counted per UTC day in `browser_usage`; scheduled renders (link checker and backfill) stop at
   450 s (75% of the free 600 s) while new saves and PDF requests are never blocked by that line. A
