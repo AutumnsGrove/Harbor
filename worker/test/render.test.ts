@@ -446,6 +446,54 @@ describe('POST /render', () => {
 		}
 	});
 
+	it('does not rewrite R2 or the renders row when a re-render produces the same bytes', async () => {
+		let puts = 0;
+		const baseBucket = (env as unknown as Env).BUCKET;
+		const bucket = new Proxy(baseBucket, {
+			get(target, prop) {
+				if (prop === 'put') {
+					return async (...args: unknown[]) => {
+						puts++;
+						return (target.put as (...a: unknown[]) => unknown)(...args);
+					};
+				}
+				const value = Reflect.get(target, prop, target);
+				return typeof value === 'function' ? value.bind(target) : value;
+			},
+		});
+		const envWith = (browser: FakeBrowser): Env =>
+			({ ...(withLauncher(browser) as unknown as Env), BUCKET: bucket }) as unknown as Env;
+		const row= async () =>
+			(await (env as unknown as Env).DB.prepare(
+				'SELECT r2_key, sha256, updated_at FROM renders ORDER BY r2_key'
+			).all<{ r2_key: string; sha256: string; updated_at: number }>()).results ?? [];
+
+		const first = await render(baseBody, envWith(new FakeBrowser()));
+		expect(first.res.status, first.text).toBe(200);
+		expect(puts).toBe(2); // html + screenshot
+		const firstRows = await row();
+		expect(firstRows.length).toBe(2);
+
+		// Let the second be a lot later in renders.updated_at terms; the unchanged
+		// bytes must not touch R2 or the renders rows.
+		await new Promise((resolve) => setTimeout(resolve, 1100));
+		const second = await render(baseBody, envWith(new FakeBrowser()));
+		expect(second.res.status, second.text).toBe(200);
+		expect(puts).toBe(2);
+		expect(await row()).toEqual(firstRows);
+
+		// A changed page rewrites the HTML object (and its renders row) while the
+		// byte-identical screenshot is still left alone.
+		const changedHTML = PAGE_HTML.replace('At dawn the keeper walks the pier.', 'Changed words.');
+		const third = await render(baseBody, envWith(new FakeBrowser({ html: changedHTML })));
+		expect(third.res.status, third.text).toBe(200);
+		expect(puts).toBe(3);
+		const thirdRows = await row();
+		const htmlBefore = firstRows.find((r) => r.r2_key === 'archives/item-1/html');
+		const htmlAfter = thirdRows.find((r) => r.r2_key === 'archives/item-1/html');
+		expect(htmlBefore?.sha256).not.toBe(htmlAfter?.sha256);
+	}, 15_000);
+
 	it('says so when no browser binding is configured', async () => {
 		const e = { ...(env as unknown as Env), BROWSER: undefined, RENDER_LAUNCHER: undefined } as Env;
 		const res = await render(baseBody, e);

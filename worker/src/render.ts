@@ -297,12 +297,24 @@ async function storeArtifact(
 	nowSec: number,
 ): Promise<{ key: string; bytes: number; sha256: string }> {
 	const key = archiveKey(input.item_id, kind);
+	const sha256 = await sha256HexBytes(bytes);
+	// Content-hash rule (plans/11): an unchanged artifact must not rewrite the
+	// R2 object or its renders proof. The bytes at the fixed key are already
+	// these, so a re-render of an unchanged page leaves R2 and updated_at alone.
+	const previous = await env.DB.prepare('SELECT sha256 FROM renders WHERE r2_key = ?')
+		.bind(key)
+		.first<{ sha256: string }>();
+	if (previous?.sha256 === sha256) {
+		const existing = await env.BUCKET.head(key);
+		if (existing !== null) {
+			return { key, bytes: bytes.byteLength, sha256 };
+		}
+	}
 	const object = await env.BUCKET.put(key, bytes, {
 		httpMetadata: { contentType: CONTENT_TYPES[kind] },
 		customMetadata: { item: input.item_id, kind },
 	});
 	if (!object) throw new Error('R2 refused the archive');
-	const sha256 = await sha256HexBytes(bytes);
 	await env.DB.prepare(
 		`INSERT INTO renders (r2_key, item_id, kind, url, sha256, bytes, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)

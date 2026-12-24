@@ -409,3 +409,88 @@ func TestItemsWithArchiveScreenshot(t *testing.T) {
 		t.Errorf("empty lookup = %v, %v; want empty map, nil", empty, err)
 	}
 }
+
+func TestBulkRefreshAlsoQueuesAPriorityArchive(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	archiveTestItem(t, s, "refresh-me", "https://example.test/r", 0)
+	if err := s.MarkReady(ctx, "refresh-me"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+	job, err := s.ArchiveJobForItem(ctx, "refresh-me")
+	if err != nil {
+		t.Fatalf("ArchiveJobForItem: %v", err)
+	}
+	if _, err := s.ApplyArchiveResult(ctx, "refresh-me", ArchiveResult{
+		HTMLKey: "archives/refresh-me/html", ScreenshotKey: "archives/refresh-me/screenshot",
+		ContentHash: "h1", HTMLBytes: 10, ScreenshotBytes: 5, State: model.ArchiveDone,
+		Generation: job.Generation, Now: time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("ApplyArchiveResult: %v", err)
+	}
+	if _, err := s.CreateItem(ctx, ItemInput{ID: "note", Note: "no url", Kind: model.KindNote}); err != nil {
+		t.Fatalf("CreateItem(note): %v", err)
+	}
+	if err := s.MarkReady(ctx, "note"); err != nil {
+		t.Fatalf("MarkReady(note): %v", err)
+	}
+
+	changed, err := s.BulkRefresh(ctx, []string{"refresh-me", "note"})
+	if err != nil || changed != 2 {
+		t.Fatalf("BulkRefresh = %d, %v; want 2", changed, err)
+	}
+	requeued, err := s.ArchiveJobForItem(ctx, "refresh-me")
+	if err != nil {
+		t.Fatalf("ArchiveJobForItem after refresh: %v", err)
+	}
+	if requeued.State != model.ArchiveQueued || requeued.Scheduled || requeued.Generation <= job.Generation || requeued.Attempts != 0 {
+		t.Errorf("archive job after refresh = %+v (was gen %d), want fresh priority queued", requeued, job.Generation)
+	}
+	if _, err := s.ArchiveJobForItem(ctx, "note"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a note got an archive job after refresh: %v", err)
+	}
+}
+
+func TestUnchangedReRenderKeepsCachedPDFAndUpdatedAt(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	archiveTestItem(t, s, "a1", "https://example.test/a1", 0)
+	t1 := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Minute)
+	t3 := t2.Add(time.Hour)
+	if _, err := s.ApplyArchiveResult(ctx, "a1", ArchiveResult{
+		HTMLKey: "archives/a1/html", ScreenshotKey: "archives/a1/screenshot",
+		ContentHash: "hash-1", HTMLBytes: 100, ScreenshotBytes: 50, State: model.ArchiveDone, Now: t1,
+	}); err != nil {
+		t.Fatalf("first archive: %v", err)
+	}
+	withPDF, err := s.ApplyArchiveResult(ctx, "a1", ArchiveResult{
+		PDFKey: "archives/a1/pdf", PDFBytes: 300, Now: t2,
+	})
+	if err != nil {
+		t.Fatalf("cache PDF: %v", err)
+	}
+	if withPDF.PDFKey != "archives/a1/pdf" || !withPDF.UpdatedAt.Equal(t2) {
+		t.Fatalf("after PDF = %+v", withPDF)
+	}
+
+	// The archive loop re-renders an unchanged Refresh: both keys are reported
+	// with the same bytes/hash, PDFKey is empty because no PDF was requested.
+	// Nothing changed, so the cached PDF and archive row (updated_at) survive.
+	same, err := s.ApplyArchiveResult(ctx, "a1", ArchiveResult{
+		HTMLKey: "archives/a1/html", ScreenshotKey: "archives/a1/screenshot",
+		ContentHash: "hash-1", HTMLBytes: 100, ScreenshotBytes: 50, State: model.ArchiveDone, Now: t3,
+	})
+	if err != nil {
+		t.Fatalf("unchanged re-render: %v", err)
+	}
+	if same.PDFKey != "archives/a1/pdf" || same.PDFBytes != 300 {
+		t.Errorf("unchanged re-render cleared the PDF: pdf_key=%q pdf_bytes=%d", same.PDFKey, same.PDFBytes)
+	}
+	if !same.UpdatedAt.Equal(t2) {
+		t.Errorf("UpdatedAt after unchanged re-render = %v, want unchanged %v", same.UpdatedAt, t2)
+	}
+	if same.Bytes != 450 {
+		t.Errorf("bytes after unchanged re-render = %d, want 450", same.Bytes)
+	}
+}

@@ -321,6 +321,15 @@ func (s *Store) ApplyArchiveResult(ctx context.Context, itemID string, r Archive
 		}
 		next := existing
 		next.ItemID = itemID
+		// Did this result actually change the page's HTML or screenshot? The
+		// archive loop always reports both keys on a render, even when the Worker
+		// found the artifacts unchanged and skipped the R2 puts; only a real
+		// change starts a new cycle and invalidates a cached PDF.
+		htmlChanged := r.HTMLKey != "" && (!exists || r.HTMLKey != existing.HTMLKey ||
+			r.HTMLBytes != existing.HTMLBytes ||
+			(r.ContentHash != "" && r.ContentHash != existing.ContentHash))
+		screenshotChanged := r.ScreenshotKey != "" && (!exists || r.ScreenshotKey != existing.ScreenshotKey ||
+			r.ScreenshotBytes != existing.ScreenshotBytes)
 		if r.HTMLKey != "" {
 			next.HTMLKey = r.HTMLKey
 			next.HTMLBytes = r.HTMLBytes
@@ -338,7 +347,7 @@ func (s *Store) ApplyArchiveResult(ctx context.Context, itemID string, r Archive
 		}
 		// A fresh HTML or screenshot belongs to a new archive cycle: a PDF cached
 		// against the previous page is stale unless this result carries a new one.
-		if (r.HTMLKey != "" || r.ScreenshotKey != "") && r.PDFKey == "" {
+		if (htmlChanged || screenshotChanged) && r.PDFKey == "" {
 			next.PDFKey = ""
 			next.PDFBytes = 0
 		}
