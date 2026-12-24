@@ -59,8 +59,10 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 			if err != nil {
 				return err
 			}
-			// Archive keys are owned by this item alone; queue them for R2
-			// deletion before the cascade removes the archives row.
+			// Archive keys are deterministic (`archives/<item>/<kind>`) and owned
+			// by this item alone. Queue every fixed key, not only the columns: a
+			// cleared pdf_key (after a re-archive) still names an R2 object and a
+			// Worker renders row that would otherwise survive the purge.
 			var htmlKey, shotKey, pdfKey string
 			err = tx.QueryRowContext(ctx,
 				`SELECT html_key, screenshot_key, pdf_key FROM archives WHERE item_id = ?`, item.ID).
@@ -68,9 +70,16 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("reading archive keys for %s: %w", item.ID, err)
 			}
-			for _, key := range []string{htmlKey, shotKey, pdfKey} {
-				if key != "" {
-					candidates = append(candidates, candidate{key: key})
+			if err == nil {
+				for _, key := range []string{
+					htmlKey, shotKey, pdfKey,
+					"archives/" + item.ID + "/html",
+					"archives/" + item.ID + "/screenshot",
+					"archives/" + item.ID + "/pdf",
+				} {
+					if key != "" {
+						candidates = append(candidates, candidate{key: key})
+					}
 				}
 			}
 			if item.DeletedAt == nil {

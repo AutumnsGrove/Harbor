@@ -258,6 +258,44 @@ func TestApplyArchiveResultQueuesCleanupWhenTheItemIsGone(t *testing.T) {
 	}
 }
 
+func TestBulkPurgeQueuesAPDFKeyEvenAfterTheCacheWasCleared(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	archiveTestItem(t, s, "p1", "https://example.test/p1", 0)
+	t1 := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	if _, err := s.ApplyArchiveResult(ctx, "p1", ArchiveResult{
+		HTMLKey: "archives/p1/html", ScreenshotKey: "archives/p1/screenshot",
+		ContentHash: "hash-1", HTMLBytes: 10, ScreenshotBytes: 10, State: model.ArchiveDone, Now: t1,
+	}); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	if _, err := s.ApplyArchiveResult(ctx, "p1", ArchiveResult{PDFKey: "archives/p1/pdf", PDFBytes: 30, Now: t1}); err != nil {
+		t.Fatalf("pdf: %v", err)
+	}
+	// A fresh page clears pdf_key; the R2 object is still real until purge.
+	kept, err := s.ApplyArchiveResult(ctx, "p1", ArchiveResult{
+		HTMLKey: "archives/p1/html", ScreenshotKey: "archives/p1/screenshot",
+		ContentHash: "hash-2", HTMLBytes: 10, ScreenshotBytes: 10, Now: t1.Add(time.Minute),
+	})
+	if err != nil || kept.PDFKey != "" {
+		t.Fatalf("cleared archive = %+v, err %v", kept, err)
+	}
+	if _, err := s.BulkPurge(ctx, []string{"p1"}); err != nil {
+		t.Fatalf("BulkPurge: %v", err)
+	}
+	_, keys, err := s.PendingCleanup(ctx)
+	if err != nil {
+		t.Fatalf("PendingCleanup: %v", err)
+	}
+	want := map[string]bool{"archives/p1/html": true, "archives/p1/screenshot": true, "archives/p1/pdf": true}
+	for _, key := range keys {
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Errorf("cleared PDF key not queued for purge: %v (queued %v)", want, keys)
+	}
+}
+
 func TestApplyArchiveResultKeepsUnchangedRowAndPreservesKeys(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
