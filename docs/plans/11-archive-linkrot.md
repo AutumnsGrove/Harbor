@@ -17,8 +17,10 @@ painted cover, `hasScreenshot` on list items, CSP widened to exactly `HARBOR_R2_
 text-hash gate queues one scheduled re-render only on change, `task_runs` + `last_link_check` on
 `/api/status`. Link badge polish (2026-12-24): `LinkBadge.svelte` dead/paywalled/`Couldn't check`
 on cards and item page, `items.paywalled` persisted from the classifier (migration 0011),
-`archive.updatedAt` and "archived on <date>" beside a dead badge. Remaining: manual Refresh
-re-archive + phase finish · **Design refs:** [§5](../design.md#5-save-path) (archives),
+`archive.updatedAt` and "archived on <date>" beside a dead badge. Manual Refresh re-archive
+(2026-12-24): `BulkRefresh` queues a priority archive job for URL items, and the Worker skips the
+R2 put/renders rewrite when the artifact's hash is unchanged. Remaining: phase finish (demo, design
+caps/retention, progress tick) · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -181,9 +183,15 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       reads `last_link_check` from `task_runs`. Status-page "next batch" line waits on phase 12b.
       Migration `0010_link_check_hash.sql` adds `items.last_text_hash`, the checker's baseline, so a
       changed page queues one re-render and not one every 7 days. 2026-12-24.
-- [~] Re-archive on manual Refresh reuses the same path and the same content-hash rule.
+- [x] Re-archive on manual Refresh reuses the same path and the same content-hash rule.
       `Store.QueueArchiveJob` and URL edits queue a fresh priority job; the Refresh endpoint's call
-      and the content-hash skip wait for the viewer/refresh slice.
+      and the content-hash skip wait for the viewer/refresh slice. `BulkRefresh` now also calls
+      `enqueueArchiveTx(..., false)` for URL items in the same transaction (priority job, bumps the
+      job generation; notes get none), and the Worker's `storeArtifact` hashes the staged bytes
+      first and skips the R2 `put`/`renders` row rewrite when the key already holds the same sha256 —
+      the potato's `ApplyArchiveResult` already leaves an unchanged archive row and `updated_at`
+      alone. Tests cover bulk priority requeue and a repeated render doing zero R2 puts while a
+      changed page rewrites only the changed artifact. 2026-12-24.
 - [x] R2 lifecycle: old archive keys on overwrite, orphan sweep extended to `archives/` prefix. The
       fixed key `archives/<item-id>/<kind>` is overwritten in place, so there is no superseded key;
       `/objects` deletes archive keys and their `renders` proof; the daily sweep deletes

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
@@ -180,7 +181,8 @@ func (s *Store) BulkAddToSpace(ctx context.Context, ids []string, spaceID string
 	return changed, err
 }
 
-// BulkRefresh re-queues items for enrichment, capped at MaxBulkRefresh. An item
+// BulkRefresh re-queues items for enrichment and, for URL items, queues a fresh
+// priority archive job in the same transaction, capped at MaxBulkRefresh. An item
 // already queued or enriching is skipped, so a second click does not double the
 // jobs (and a batch larger than the cap is refused before anything changes).
 func (s *Store) BulkRefresh(ctx context.Context, ids []string) (int, error) {
@@ -197,7 +199,8 @@ func (s *Store) BulkRefresh(ctx context.Context, ids []string) (int, error) {
 		if err != nil {
 			return err
 		}
-		now := Stamp(time.Now().UTC())
+		nowTime := time.Now().UTC()
+		now := Stamp(nowTime)
 		for _, item := range items {
 			if item.DeletedAt != nil {
 				continue
@@ -219,6 +222,15 @@ func (s *Store) BulkRefresh(ctx context.Context, ids []string) (int, error) {
 				    last_checked_at = CASE WHEN state = 'failed' THEN last_checked_at ELSE NULL END
 				WHERE id = ?`, now, item.ID); err != nil {
 				return fmt.Errorf("re-queueing %s: %w", item.ID, err)
+			}
+			// A Refresh also re-archives a URL item in the same transaction: the
+			// archive loop renders it at priority (a manual action never waits
+			// on the scheduled browser budget), and the Worker's content-hash
+			// rule keeps an unchanged page from rewriting R2 or the archive row.
+			if item.URL != nil && strings.TrimSpace(*item.URL) != "" {
+				if err := enqueueArchiveTx(ctx, tx, item.ID, false, nowTime); err != nil {
+					return err
+				}
 			}
 			changed++
 		}

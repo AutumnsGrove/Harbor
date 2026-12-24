@@ -409,3 +409,44 @@ func TestItemsWithArchiveScreenshot(t *testing.T) {
 		t.Errorf("empty lookup = %v, %v; want empty map, nil", empty, err)
 	}
 }
+
+func TestBulkRefreshAlsoQueuesAPriorityArchive(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	archiveTestItem(t, s, "refresh-me", "https://example.test/r", 0)
+	if err := s.MarkReady(ctx, "refresh-me"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+	job, err := s.ArchiveJobForItem(ctx, "refresh-me")
+	if err != nil {
+		t.Fatalf("ArchiveJobForItem: %v", err)
+	}
+	if _, err := s.ApplyArchiveResult(ctx, "refresh-me", ArchiveResult{
+		HTMLKey: "archives/refresh-me/html", ScreenshotKey: "archives/refresh-me/screenshot",
+		ContentHash: "h1", HTMLBytes: 10, ScreenshotBytes: 5, State: model.ArchiveDone,
+		Generation: job.Generation, Now: time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("ApplyArchiveResult: %v", err)
+	}
+	if _, err := s.CreateItem(ctx, ItemInput{ID: "note", Note: "no url", Kind: model.KindNote}); err != nil {
+		t.Fatalf("CreateItem(note): %v", err)
+	}
+	if err := s.MarkReady(ctx, "note"); err != nil {
+		t.Fatalf("MarkReady(note): %v", err)
+	}
+
+	changed, err := s.BulkRefresh(ctx, []string{"refresh-me", "note"})
+	if err != nil || changed != 2 {
+		t.Fatalf("BulkRefresh = %d, %v; want 2", changed, err)
+	}
+	requeued, err := s.ArchiveJobForItem(ctx, "refresh-me")
+	if err != nil {
+		t.Fatalf("ArchiveJobForItem after refresh: %v", err)
+	}
+	if requeued.State != model.ArchiveQueued || requeued.Scheduled || requeued.Generation <= job.Generation || requeued.Attempts != 0 {
+		t.Errorf("archive job after refresh = %+v (was gen %d), want fresh priority queued", requeued, job.Generation)
+	}
+	if _, err := s.ArchiveJobForItem(ctx, "note"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a note got an archive job after refresh: %v", err)
+	}
+}

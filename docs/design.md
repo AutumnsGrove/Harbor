@@ -1114,7 +1114,11 @@ multipart upload. The database
   `SeedArchiveBackfill` queues existing URL items with no archive as scheduled jobs in batches.
   The viewer route `/archive/[id]` gets flags from `/api/items/{id}/archive` and streams artifacts
   only through short-lived presigned 302 redirects (HTML downloadable as an attachment, PDF generated
-  once on demand and cached); the archived HTML appears only in an `<iframe sandbox="">`.
+  once on demand and cached); the archived HTML appears only in an `<iframe sandbox="">`. A manual
+  Refresh queues a fresh priority archive job for URL items in the same transaction as the
+  enrichment requeue; the Worker hashes each staged artifact and skips the R2 put/`renders` rewrite
+  when the key already holds the same sha256, and the potato's archive upsert skips an unchanged
+  row/`updated_at` (2026-12-24).
 - **Disk guardrails:** per-file upload cap (~25 MB), a storage number in Settings, and a warning
   before the SD card gets close. The potato has room, but not infinite room.
 - **Export:** one command writes **JSON, Markdown, and Netscape HTML**, plus a `media/` folder and
