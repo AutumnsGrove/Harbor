@@ -437,3 +437,36 @@ func TestLoadTranscriptLang(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadR2Host(t *testing.T) {
+	got, err := Load(env(merged(dockerEnv(), map[string]string{
+		EnvR2Host: " ABC123.R2.CloudflareStorage.com ",
+	})))
+	if err != nil {
+		t.Fatalf("Load() error = %v, want nil", err)
+	}
+	if got.R2Host != "abc123.r2.cloudflarestorage.com" {
+		t.Errorf("R2Host = %q, want the lowercased host", got.R2Host)
+	}
+
+	for _, bad := range []string{
+		"https://abc123.r2.cloudflarestorage.com",
+		"abc123.r2.cloudflarestorage.com/path",
+		"abc123.r2.cloudflarestorage.com:443",
+		"*.r2.cloudflarestorage.com",
+		"localhost",
+		"-bad.example.com",
+		"bad_.example.com",
+		"::1",
+	} {
+		t.Run(bad, func(t *testing.T) {
+			_, err := Load(env(merged(dockerEnv(), map[string]string{EnvR2Host: bad})))
+			if err == nil {
+				t.Fatalf("Load(%s=%q) succeeded, want an error", EnvR2Host, bad)
+			}
+			if !strings.Contains(err.Error(), EnvR2Host) {
+				t.Errorf("error = %v, want it to name %s", err, EnvR2Host)
+			}
+		})
+	}
+}

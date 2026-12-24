@@ -11,6 +11,35 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
 )
 
+// ItemsWithArchiveScreenshot says which of ids have an archive screenshot
+// stored, in one query for a page of cards (the cover preference falls back to
+// the screenshot when a page has no usable image).
+func (s *Store) ItemsWithArchiveScreenshot(ctx context.Context, ids []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT item_id FROM archives WHERE screenshot_key <> '' AND item_id IN (`+placeholders+`)`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("listing archive screenshots: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scanning archive screenshot: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // ErrItemGone is returned when a render result arrives for an item that was
 // purged while the render was in flight. The caller queues the R2 keys for
 // cleanup; the job row is already gone with the item.

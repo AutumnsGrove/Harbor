@@ -11,7 +11,9 @@ retries 15 m / 45 m then parks; a 429 waits out Retry-After without burning an a
 (no bytes through the potato), on-demand cached PDF, the `/archive/[id]` viewer with a `sandbox=""`
 iframe and the item-page Archive link. Single-file asset inlining (2026-12-24): Worker inliner
 embeds stylesheets and images as `<style>`/data URIs under a 200 KiB per-asset cap, 20 MB total cap,
-fonts skipped, counts logged. Card image preference, link badge and the link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
+fonts skipped, counts logged. Card image preference (2026-12-24): cover → archive screenshot →
+painted cover, `hasScreenshot` on list items, CSP widened to exactly `HARBOR_R2_HOST`. Link badge
+and the link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -133,7 +135,12 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       renders priority jobs first and at most one scheduled job per pass (5 s cadence), stops at
       450 s locally and on the Worker's 429, and a priority save always bypasses that line.
       2026-12-23.
-- [ ] Card image preference order: `og:image` → screenshot → placeholder; never a broken image.
+- [x] Card image preference order: `og:image` → screenshot → placeholder; never a broken image.
+      List and item DTOs carry `hasScreenshot` (one batched `archives` query per list page); the card
+      tries the page cover, falls through on error to `/api/items/{id}/archive/screenshot` and then
+      the painted cover, and `coverSource: none` stays painted. The app CSP adds exactly
+      `https://HARBOR_R2_HOST` to `img-src` and `frame-src` so R2 redirects load in the browser, and
+      the config rejects anything that is not a bare hostname. 2026-12-24.
 - [x] Viewer route: screenshot first, "view archive" loads the sandboxed iframe on demand (it is heavy),
       "download HTML" and "download PDF". `/archive/[id]` fetches `/api/items/{id}/archive`,
       shows `/archive/screenshot` first, toggles an `<iframe sandbox="" title="Archived page">`
