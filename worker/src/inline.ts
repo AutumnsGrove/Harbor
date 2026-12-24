@@ -10,7 +10,10 @@
 //
 // Rules, all recorded in constants.ts and tests:
 // - Asset URLs resolve against the page URL (and <base href> when present);
-//   private/loopback/non-http(s) URLs are refused with the same guard as /render.
+//   private/loopback/non-http(s) URLs are refused with the same guard as /render,
+//   and redirects are followed manually (max 5 hops) checking each Location
+//   with that guard before the next request. CSS url()s resolve against the
+//   stylesheet's final URL after redirects.
 // - A per-asset cap (ARCHIVE_ASSET_MAX_BYTES = 200 KiB) applies before the body
 //   is read past the cap; bigger assets are skipped and the original reference
 //   is left in place.
@@ -54,6 +57,7 @@ const ASSET_HEADERS = { accept: '*/*', 'user-agent': 'HarborArchive/0.1' };
 const FONT_PATH = /\.(woff2?|ttf|otf|eot|sfnt)$/i;
 const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]+))\s*\)/gi;
 const STYLE_ATTRS_SKIPPED = new Set(['rel', 'href', 'integrity', 'crossorigin', 'as', 'fetchpriority']);
+const MAX_ASSET_REDIRECTS = 5;
 
 const encoder = new TextEncoder();
 
@@ -183,7 +187,7 @@ function isFontURL(url: string): boolean {
 }
 
 type AssetOutcome =
-	| { ok: true; bytes: Uint8Array; mime: string }
+	| { ok: true; bytes: Uint8Array; mime: string; finalUrl: string }
 	| { ok: false; reason: string };
 
 interface Context {
@@ -274,6 +278,33 @@ async function readCapped(res: Response, cap: number): Promise<Uint8Array | null
 	return out;
 }
 
+async function performFetch(ctx: Context, startUrl: string, signal: AbortSignal): Promise<AssetOutcome> {
+	let current = startUrl;
+	for (let hop = 0; hop <= MAX_ASSET_REDIRECTS; hop++) {
+		if (!isRenderableURL(current)) return { ok: false, reason: 'asset url is not public' };
+		const res = await ctx.fetcher(current, { signal, headers: ASSET_HEADERS, redirect: 'manual' });
+		if (res.status >= 300 && res.status < 400) {
+			const location = res.headers.get('location');
+			await res.body?.cancel().catch(() => undefined);
+			if (!location) return { ok: false, reason: `http ${res.status} without location` };
+			if (hop === MAX_ASSET_REDIRECTS) return { ok: false, reason: 'too many redirects' };
+			const next = resolveRef(location, current);
+			if (!next || !isRenderableURL(next)) return { ok: false, reason: 'redirect left the public web' };
+			current = next;
+			continue;
+		}
+		if (res.status < 200 || res.status >= 300) return { ok: false, reason: `http ${res.status}` };
+		const bytes = await readCapped(res, ctx.maxAssetBytes);
+		if (bytes === null) return { ok: false, reason: 'over the per-asset cap' };
+		const mime = (res.headers.get('content-type') ?? '')
+			.split(';')[0]!
+			.trim()
+			.toLowerCase();
+		return { ok: true, bytes, mime, finalUrl: current };
+	}
+	return { ok: false, reason: 'too many redirects' };
+}
+
 async function fetchOnce(ctx: Context, url: string): Promise<AssetOutcome> {
 	const left = ctx.deadline - ctx.now();
 	if (left <= 0) return { ok: false, reason: 'inline deadline spent' };
@@ -281,8 +312,8 @@ async function fetchOnce(ctx: Context, url: string): Promise<AssetOutcome> {
 	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
-		const res = await Promise.race([
-			ctx.fetcher(url, { signal: controller.signal, headers: ASSET_HEADERS, redirect: 'follow' }),
+		return await Promise.race([
+			performFetch(ctx, url, controller.signal),
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(() => {
 					controller.abort();
@@ -290,16 +321,6 @@ async function fetchOnce(ctx: Context, url: string): Promise<AssetOutcome> {
 				}, timeoutMs);
 			}),
 		]);
-		if (!res.ok) return { ok: false, reason: `http ${res.status}` };
-		const finalUrl = res.url || url;
-		if (!isRenderableURL(finalUrl)) return { ok: false, reason: 'redirect left the public web' };
-		const bytes = await readCapped(res, ctx.maxAssetBytes);
-		if (bytes === null) return { ok: false, reason: 'over the per-asset cap' };
-		const mime = (res.headers.get('content-type') ?? '')
-			.split(';')[0]!
-			.trim()
-			.toLowerCase();
-		return { ok: true, bytes, mime };
 	} catch (err) {
 		return { ok: false, reason: err instanceof Error ? err.message : 'fetch failed' };
 	} finally {
@@ -417,12 +438,24 @@ async function inlineStylesheet(
 		ctx.skipped++;
 		return null;
 	}
+	// Snapshot so a stylesheet that will not fit (body + wrapper + any CSS
+	// image growth + </style escapes) leaves the original <link> and does not
+	// spend the budget or inflate the inlined count for work that is discarded.
+	const before = { remaining: ctx.remaining, inlined: ctx.inlined, skipped: ctx.skipped };
 	ctx.remaining -= overhead;
 	const css = new TextDecoder().decode(outcome.bytes);
-	const transformed = await transformCss(ctx, css, url);
+	const transformed = await transformCss(ctx, css, outcome.finalUrl);
 	// A stylesheet body must never close the <style> element early; escaping
 	// the slash keeps the sequence inert CSS text.
 	const escaped = transformed.replace(/<(\/style)/gi, '<\\$1');
+	const totalDelta = overhead + utf8Len(escaped);
+	if (totalDelta > before.remaining) {
+		ctx.remaining = before.remaining;
+		ctx.inlined = before.inlined;
+		ctx.skipped = before.skipped + 1;
+		return null;
+	}
+	ctx.remaining = before.remaining - totalDelta;
 	ctx.inlined++;
 	return `<style${keptAttrs}>${escaped}</style>`;
 }

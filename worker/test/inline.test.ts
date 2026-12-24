@@ -10,6 +10,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 8
 interface Route {
 	status?: number;
 	type?: string;
+	location?: string;
 	body: string | Uint8Array;
 }
 
@@ -21,9 +22,12 @@ function fakeFetcher(routes: Record<string, Route>): { fetcher: AssetFetcher; ca
 		if (!route) {
 			return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
 		}
+		const headers: Record<string, string> = {};
+		if (route.type) headers['content-type'] = route.type;
+		if (route.location) headers.location = route.location;
 		return new Response(route.body as BodyInit, {
 			status: route.status ?? 200,
-			headers: route.type ? { 'content-type': route.type } : {},
+			headers,
 		});
 	};
 	return { fetcher, calls };
@@ -189,6 +193,84 @@ describe('inlineAssets', () => {
 		expect(out.html).toContain('<p>keep</p>');
 		expect(out.html).toContain('src="/slow.png"');
 		expect(Date.now() - started).toBeLessThan(2000);
+	});
+
+	it('refuses a redirect to a private address without following it', async () => {
+		const calls: string[] = [];
+		const fetcher: AssetFetcher = async (url) => {
+			calls.push(url);
+			if (url === 'https://example.test/go.png') {
+				return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/secret.png' } });
+			}
+			return new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } });
+		};
+		const out = await inlineAssets('<img src="/go.png">', PAGE_URL, { fetcher });
+		expect(calls).toEqual(['https://example.test/go.png']);
+		expect(out.inlined).toBe(0);
+		expect(out.skipped).toBe(1);
+		expect(out.html).toContain('src="/go.png"');
+	});
+
+	it('resolves CSS urls against the final URL after a redirect', async () => {
+		const { fetcher, calls } = fakeFetcher({
+			'https://example.test/go.css': { status: 302, location: '/v2/go.css', body: '' },
+			'https://example.test/v2/go.css': {
+				type: 'text/css',
+				body: '.a{background:url(../img/bg.png)}',
+			},
+			'https://example.test/img/bg.png': { type: 'image/png', body: PNG },
+		});
+		const out = await inlineAssets('<link rel="stylesheet" href="/go.css"><p>ok</p>', PAGE_URL, {
+			fetcher,
+		});
+		expect(out.inlined).toBe(2);
+		expect(out.skipped).toBe(0);
+		expect(out.html).toContain('.a{background:url("data:image/png;base64,');
+		expect(calls).toEqual([
+			'https://example.test/go.css',
+			'https://example.test/v2/go.css',
+			'https://example.test/img/bg.png',
+		]);
+	});
+
+	it('gives up on a redirect loop after the hop limit', async () => {
+		let count = 0;
+		const fetcher: AssetFetcher = async () => {
+			count++;
+			return new Response(null, { status: 302, headers: { location: '/loop' } });
+		};
+		const out = await inlineAssets('<img src="/loop">', PAGE_URL, { fetcher });
+		expect(count).toBe(6);
+		expect(out.inlined).toBe(0);
+		expect(out.skipped).toBe(1);
+	});
+
+	it('skips a stylesheet whose body cannot fit the total cap and keeps the link', async () => {
+		const longCss = '.a{color:red}'.repeat(100);
+		const { fetcher } = fakeFetcher({
+			'https://example.test/x.css': { type: 'text/css', body: longCss },
+		});
+		const html = '<link rel="stylesheet" href="/x.css"><p>hi</p>';
+		const maxTotalBytes = new TextEncoder().encode(html).byteLength + 74;
+		const out = await inlineAssets(html, PAGE_URL, { fetcher, maxTotalBytes });
+		expect(out.inlined).toBe(0);
+		expect(out.skipped).toBe(1);
+		expect(out.html).toBe(html);
+		expect(new TextEncoder().encode(out.html).byteLength).toBeLessThanOrEqual(maxTotalBytes);
+	});
+
+	it('rolls back a stylesheet whose inlined CSS images would overflow the total cap', async () => {
+		const { fetcher } = fakeFetcher({
+			'https://example.test/x.css': { type: 'text/css', body: '.a{background:url(/big.png)}' },
+			'https://example.test/big.png': { type: 'image/png', body: PNG },
+		});
+		const html = '<link rel="stylesheet" href="/x.css"><p>hi</p>';
+		const maxTotalBytes = new TextEncoder().encode(html).byteLength + 20;
+		const out = await inlineAssets(html, PAGE_URL, { fetcher, maxTotalBytes });
+		expect(out.inlined).toBe(0);
+		expect(out.skipped).toBe(1);
+		expect(out.html).toBe(html);
+		expect(new TextEncoder().encode(out.html).byteLength).toBeLessThanOrEqual(maxTotalBytes);
 	});
 
 	it('stops fetching once the overall inline deadline is spent', async () => {
