@@ -441,6 +441,7 @@ func (s *Server) listSpaceItems(w http.ResponseWriter, r *http.Request, id strin
 	for _, item := range items {
 		response.Items = append(response.Items, toDTO(item))
 	}
+	s.withListScreenshots(r.Context(), response.Items)
 	if len(items) == limit && len(items) > 0 {
 		last := items[len(items)-1]
 		next := encodeCursor(store.Cursor{SavedAt: last.SavedAt, Seq: last.Seq})

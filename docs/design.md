@@ -1126,8 +1126,8 @@ multipart upload. The database
   (~5 minutes, `aws4fetch`, read-only R2 credential scoped to this bucket) for one known key; the
   browser fetches directly from R2, so bytes never pass through the potato **or the Worker** (a
   Worker-served signed URL would be a public read path). The app's CSP allows exactly the R2
-  host for `img-src` and `frame-src` (HARBOR_R2_HOST, hostname only; unset keeps `'self'`), and the
-  no-outside-addresses CI check whitelists it.
+  host for `img-src` and `frame-src` plus `'self'` (HARBOR_R2_HOST, hostname only; unset keeps
+  `'self'`), and the no-outside-addresses CI check whitelists it.
 - **Scheduling:** one in-process scheduler with its last runs persisted in `task_runs` (so a reboot
   never skips a day) owns purge, mirror drain, link check, suggestions, and maintenance. systemd is
   used only for the update watcher and host-side jobs (rsync).

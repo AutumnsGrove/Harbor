@@ -104,6 +104,42 @@ func TestArchiveScreenshotFlagOnListAndItem(t *testing.T) {
 		t.Errorf("list hasScreenshot = %v, want only item-1 true", flags)
 	}
 
+	// A Space's item list feeds the same cards, so it carries the flag too.
+	spaceRec := itemsRequest(h, http.MethodPost, "/api/spaces", map[string]any{"name": "Shots", "kind": "manual"})
+	if spaceRec.Code != http.StatusCreated {
+		t.Fatalf("POST /api/spaces = %d %s", spaceRec.Code, spaceRec.Body.String())
+	}
+	var space spacePayload
+	if err := json.Unmarshal(spaceRec.Body.Bytes(), &space); err != nil {
+		t.Fatalf("decode space: %v", err)
+	}
+	for _, itemID := range []string{"item-1", "item-2"} {
+		pin := itemsRequest(h, http.MethodPost, "/api/spaces/"+space.Space.ID+"/items", map[string]any{"itemId": itemID})
+		if pin.Code != http.StatusNoContent {
+			t.Fatalf("pin %s = %d %s", itemID, pin.Code, pin.Body.String())
+		}
+	}
+	spaceItems := itemsRequest(h, http.MethodGet, "/api/spaces/"+space.Space.ID+"/items", nil)
+	if spaceItems.Code != http.StatusOK {
+		t.Fatalf("space items = %d %s", spaceItems.Code, spaceItems.Body.String())
+	}
+	var spaceList struct {
+		Items []struct {
+			ID            string `json:"id"`
+			HasScreenshot bool   `json:"hasScreenshot"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(spaceItems.Body.Bytes(), &spaceList); err != nil {
+		t.Fatalf("decode space list: %v", err)
+	}
+	spaceFlags := map[string]bool{}
+	for _, it := range spaceList.Items {
+		spaceFlags[it.ID] = it.HasScreenshot
+	}
+	if !spaceFlags["item-1"] || spaceFlags["item-2"] {
+		t.Errorf("space list hasScreenshot = %v, want only item-1 true", spaceFlags)
+	}
+
 	detail := itemsRequest(h, http.MethodGet, "/api/items/item-1", nil)
 	var body struct {
 		Item itemDTO `json:"item"`

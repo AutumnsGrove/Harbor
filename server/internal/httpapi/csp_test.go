@@ -128,7 +128,7 @@ func TestCSPAllowsExactlyTheConfiguredR2Host(t *testing.T) {
 	csp := request(h, http.MethodGet, "/healthz", nil).Header().Get("Content-Security-Policy")
 	for _, want := range []string{
 		"img-src 'self' data: https://abc123.r2.cloudflarestorage.com",
-		"frame-src https://abc123.r2.cloudflarestorage.com",
+		"frame-src 'self' https://abc123.r2.cloudflarestorage.com",
 	} {
 		if !strings.Contains(csp, want) {
 			t.Errorf("CSP = %q, want it to contain %q", csp, want)

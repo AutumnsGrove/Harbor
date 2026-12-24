@@ -5,6 +5,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -307,25 +308,34 @@ func (s *Server) listItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := itemListResponse{Items: make([]itemDTO, 0, len(items))}
-	ids := make([]string, len(items))
-	for i, item := range items {
+	for _, item := range items {
 		response.Items = append(response.Items, toDTO(item))
-		ids[i] = item.ID
 	}
-	// One query for the page's archive screenshots, not one per card.
-	if shots, err := s.library.ItemsWithArchiveScreenshot(r.Context(), ids); err != nil {
-		s.log.Warn("archive screenshots for the list are unavailable", "error", err)
-	} else {
-		for i := range response.Items {
-			response.Items[i].HasScreenshot = shots[response.Items[i].ID]
-		}
-	}
+	s.withListScreenshots(r.Context(), response.Items)
 	if len(items) == limit {
 		last := items[len(items)-1]
 		next := encodeCursor(store.Cursor{SavedAt: last.SavedAt, Seq: last.Seq})
 		response.Next = &next
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// withListScreenshots fills HasScreenshot for one page of list DTOs with a
+// single archives query. Both list endpoints (/api/items and a Space's items)
+// feed the same home Card grid, so both call this.
+func (s *Server) withListScreenshots(ctx context.Context, items []itemDTO) {
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	shots, err := s.library.ItemsWithArchiveScreenshot(ctx, ids)
+	if err != nil {
+		s.log.Warn("archive screenshots for the list are unavailable", "error", err)
+		return
+	}
+	for i := range items {
+		items[i].HasScreenshot = shots[items[i].ID]
+	}
 }
 
 // --- /api/items/lookup -----------------------------------------------------

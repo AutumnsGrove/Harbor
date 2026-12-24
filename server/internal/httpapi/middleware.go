@@ -405,7 +405,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		if s.cfg.R2Host != "" {
 			r2Origin := "https://" + s.cfg.R2Host
 			directives[3] = "img-src " + imgSources + " " + r2Origin
-			directives = append(directives, "frame-src "+r2Origin)
+			directives = append(directives, "frame-src 'self' "+r2Origin)
 		}
 		directives = append(directives,
 			"form-action 'self'",
