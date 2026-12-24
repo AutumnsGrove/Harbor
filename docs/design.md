@@ -923,8 +923,8 @@ Five surfaces, no folders and no settings maze:
 - **Item** — media, AI + manual tags, Markdown note (rendered with a preview toggle), summary,
   source, archive link, and a quiet **related items** row (3–6 similar items from the embedding
   index). Every field editable: a pencil on the title, **Edit details** for the link, summary and
-  both dates, and **Change picture**, **Use the page's picture** and **Remove** for the cover; a
-  card's menu has **Rename**. **Delete** moves it to Recently deleted. **Refresh** re-runs
+  both dates, and **Change picture**, **Use the page's picture** and **Remove** for the cover.
+  Renaming happens here only: cards carry no edit control. **Delete** moves it to Recently deleted. **Refresh** re-runs
   metadata/archive.
 - **Reader** — extracted article view with select-to-highlight and an annotation field. Highlights
   are also listed on the item. **Articles only in v1**; PDFs and archived pages are view-only.
