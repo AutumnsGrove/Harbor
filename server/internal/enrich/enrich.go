@@ -499,7 +499,10 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 	}
 
 	kind := item.Kind
-	paywalled := false
+	// Preserve the stored paywall flag when classification is skipped (a
+	// manually-kinded item, a note): no new answer ran, so there is nothing to
+	// overwrite the old one with.
+	paywalled := item.Paywalled
 	if hasURL(item) && item.KindSource != model.KindSourceManual {
 		classification, err := e.Decider.Decide(ctx, e.classifyInput(item, extracted, transcriptText))
 		if err != nil {
