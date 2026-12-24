@@ -102,6 +102,10 @@ type itemDTO struct {
 	// Badges and archive availability (phase 11): the item page's archive links
 	// and viewer summary. One item only.
 	Archive *archiveSummaryDTO `json:"archive,omitempty"`
+	// HasScreenshot says the item has an archive screenshot the card may use as
+	// its cover after og:image (and before the painted cover). Filled for list
+	// and item responses so a card with no usable image still shows the page.
+	HasScreenshot bool `json:"hasScreenshot,omitempty"`
 
 	CreatedAt time.Time  `json:"createdAt"`
 	SavedAt   time.Time  `json:"savedAt"`
@@ -303,8 +307,18 @@ func (s *Server) listItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := itemListResponse{Items: make([]itemDTO, 0, len(items))}
-	for _, item := range items {
+	ids := make([]string, len(items))
+	for i, item := range items {
 		response.Items = append(response.Items, toDTO(item))
+		ids[i] = item.ID
+	}
+	// One query for the page's archive screenshots, not one per card.
+	if shots, err := s.library.ItemsWithArchiveScreenshot(r.Context(), ids); err != nil {
+		s.log.Warn("archive screenshots for the list are unavailable", "error", err)
+	} else {
+		for i := range response.Items {
+			response.Items[i].HasScreenshot = shots[response.Items[i].ID]
+		}
 	}
 	if len(items) == limit {
 		last := items[len(items)-1]
@@ -601,6 +615,9 @@ func (s *Server) detail(r *http.Request, item model.Item) itemDTO {
 	dto.TranscriptLang = item.TranscriptLang
 	dto.ReadLater = s.library.InReadLater(r.Context(), item.ID)
 	dto.Archive = s.archiveSummary(item.ID)
+	if dto.Archive != nil {
+		dto.HasScreenshot = dto.Archive.Screenshot
+	}
 	if sources, err := s.library.TagsForItemWithSource(r.Context(), item.ID); err == nil {
 		dto.TagSources = make(map[string]string, len(sources))
 		for name, source := range sources {

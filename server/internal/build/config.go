@@ -45,6 +45,7 @@ const (
 	EnvTavilyAPIKey     = "TAVILY_API_KEY"
 	EnvGlimmerURL       = "HARBOR_GLIMMER_URL"
 	EnvGlimmerToken     = "HARBOR_GLIMMER_TOKEN"
+	EnvR2Host           = "HARBOR_R2_HOST"
 )
 
 // Dev defaults. They are the only defaults: docker mode insists on being told
@@ -118,6 +119,13 @@ type Config struct {
 	// empty means no Listen control and the reader is unchanged.
 	GlimmerURL   string
 	GlimmerToken string
+
+	// R2Host is the R2 origin's hostname for presigned archive links
+	// (HARBOR_R2_HOST, e.g. <account>.r2.cloudflarestorage.com). Empty keeps
+	// the strict same-origin CSP; set, exactly this https host is added to
+	// img-src and frame-src so screenshots and the sandboxed archive iframe
+	// can load from R2 (design.md §11).
+	R2Host string
 }
 
 // Load builds a Config from getenv: os.Getenv in main, a map lookup in tests.
@@ -224,6 +232,11 @@ func Load(getenv func(string) string) (Config, error) {
 		reject("%s is set but %s is empty: there is no Glimmer to use the token on", EnvGlimmerToken, EnvGlimmerURL)
 	}
 
+	r2Host := strings.ToLower(strings.TrimSpace(getenv(EnvR2Host)))
+	if r2Host != "" && !looksLikeHostname(r2Host) {
+		reject("%s %q is not a hostname (host only, no scheme, port, path or wildcard)", EnvR2Host, r2Host)
+	}
+
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)
 	}
@@ -247,6 +260,7 @@ func Load(getenv func(string) string) (Config, error) {
 		TranscriptLang:      transcriptLang,
 		GlimmerURL:          glimmerURL,
 		GlimmerToken:        glimmerToken,
+		R2Host:              r2Host,
 	}, nil
 }
 
@@ -403,6 +417,26 @@ func parseHosts(raw string, deployment Deployment) ([]string, error) {
 		return nil, fmt.Errorf("must include 127.0.0.1 in %s mode: the container healthcheck probes it, and a 421 there would fail a healthy image", DeploymentDocker)
 	}
 	return hosts, nil
+}
+
+// looksLikeHostname accepts one lowercase DNS name: labels of letters, digits
+// and internal hyphens, at least one dot. No scheme, port, path, IPv6 literal
+// or wildcard; the CSP interpolates it verbatim.
+func looksLikeHostname(host string) bool {
+	if len(host) == 0 || len(host) > 253 || !strings.Contains(host, ".") {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func contains(values []string, want string) bool {

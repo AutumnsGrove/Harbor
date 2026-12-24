@@ -8,7 +8,9 @@ import { fallbackFeel } from '#lib/feel';
 import Card from './Card.svelte';
 
 // Issue #49: a card with a cover shows it, a card without keeps the placeholder.
-// The cover is same-origin, so the CSP does not move: img-src stays 'self'.
+// The page cover is same-origin; the archive screenshot (phase 11) comes from R2
+// through the archive route, and the card falls through cover -> screenshot ->
+// painted cover so it never shows a broken image.
 
 function item(overrides: Partial<Item> = {}): Item {
 	return {
@@ -105,6 +107,52 @@ describe('Card', () => {
 		const { container } = render(Card, { item: item() });
 
 		expect(container.querySelector('.flag')).toBeNull();
+	});
+
+	it('shows the archive screenshot when the item has no page cover', () => {
+		const { container } = render(Card, { item: item({ hasScreenshot: true }) });
+		const image = container.querySelector('img.coverimg');
+		expect(image).not.toBeNull();
+		expect(image?.getAttribute('src')).toBe('/api/items/item-1/archive/screenshot');
+		expect(image?.getAttribute('loading')).toBe('lazy');
+		expect(container.querySelector('svg.coverart')).toBeNull();
+	});
+
+	it('prefers the page cover, falls back to the screenshot, then the painted cover', async () => {
+		const { container } = render(Card, {
+			item: item({ cover: '0123456789abcdef', hasScreenshot: true })
+		});
+		let image = container.querySelector('img.coverimg');
+		expect(image?.getAttribute('src')).toBe('/api/items/item-1/cover?v=0123456789abcdef');
+
+		image?.dispatchEvent(new Event('error'));
+		await Promise.resolve();
+		image = container.querySelector('img.coverimg');
+		expect(image?.getAttribute('src')).toBe('/api/items/item-1/archive/screenshot');
+		expect(container.querySelector('svg.coverart')).toBeNull();
+
+		image?.dispatchEvent(new Event('error'));
+		await Promise.resolve();
+		expect(container.querySelector('img.coverimg')).toBeNull();
+		expect(container.querySelector('svg.coverart')).not.toBeNull();
+	});
+
+	it('does not show the archive screenshot when the person chose the painted cover', () => {
+		const { container } = render(Card, {
+			item: item({ hasScreenshot: true, coverSource: 'none' })
+		});
+		expect(container.querySelector('img.coverimg')).toBeNull();
+		expect(container.querySelector('svg.coverart')).not.toBeNull();
+	});
+
+	it('falls back to the painted cover when the screenshot fails to load', async () => {
+		const { container } = render(Card, { item: item({ hasScreenshot: true }) });
+		const image = container.querySelector('img.coverimg');
+		expect(image).not.toBeNull();
+		image?.dispatchEvent(new Event('error'));
+		await Promise.resolve();
+		expect(container.querySelector('img.coverimg')).toBeNull();
+		expect(container.querySelector('svg.coverart')).not.toBeNull();
 	});
 
 	it('falls back to the placeholder when the image fails to load', async () => {

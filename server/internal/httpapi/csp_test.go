@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -117,5 +118,30 @@ func TestCSPHashCountIsBounded(t *testing.T) {
 
 	if got := strings.Count(csp, "sha256-"); got != maxScriptHashes {
 		t.Errorf("CSP carries %d hashes, want at most %d", got, maxScriptHashes)
+	}
+}
+
+func TestCSPAllowsExactlyTheConfiguredR2Host(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.R2Host = "abc123.r2.cloudflarestorage.com"
+	h := New(cfg, slog.New(slog.DiscardHandler), testAssets()).Handler()
+	csp := request(h, http.MethodGet, "/healthz", nil).Header().Get("Content-Security-Policy")
+	for _, want := range []string{
+		"img-src 'self' data: https://abc123.r2.cloudflarestorage.com",
+		"frame-src https://abc123.r2.cloudflarestorage.com",
+	} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP = %q, want it to contain %q", csp, want)
+		}
+	}
+	if strings.Contains(csp, "img-src 'self' data: https://abc123.r2.cloudflarestorage.com https://") {
+		t.Errorf("CSP = %q, want only the one configured R2 host", csp)
+	}
+
+	// Unset keeps the strict same-origin policy with no frame-src exception.
+	plain := request(New(testConfig(t), slog.New(slog.DiscardHandler), testAssets()).Handler(),
+		http.MethodGet, "/healthz", nil).Header().Get("Content-Security-Policy")
+	if !strings.Contains(plain, "img-src 'self' data:;") || strings.Contains(plain, "frame-src") {
+		t.Errorf("CSP without HARBOR_R2_HOST = %q, want no R2 host and no frame-src", plain)
 	}
 }

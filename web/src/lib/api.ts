@@ -263,6 +263,12 @@ export type Item = {
 	 */
 	cover?: string;
 	/**
+	 * The item has an archive screenshot: the card's image after the page's own
+	 * cover (or when there is none), before the painted cover. Sent on list and
+	 * item responses; the screenshot itself is /api/items/{id}/archive/screenshot.
+	 */
+	hasScreenshot?: boolean;
+	/**
 	 * The eight-feel cover pick for a save with no picture (plans/15). Absent = the
 	 * seeded fallback draws; the item page's picker changes it.
 	 */

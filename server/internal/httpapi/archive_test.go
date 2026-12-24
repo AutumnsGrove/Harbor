@@ -73,6 +73,49 @@ func archiveHandler(t *testing.T, fake *fakeArchiveClient) (http.Handler, *store
 	return h, library, item
 }
 
+func TestArchiveScreenshotFlagOnListAndItem(t *testing.T) {
+	fake := &fakeArchiveClient{}
+	h, library, _ := archiveHandler(t, fake)
+	plainURL := "https://example.test/no-shot"
+	if _, err := library.CreateItem(context.Background(), store.ItemInput{
+		ID: "item-2", URL: &plainURL, Title: "No archive", Kind: model.KindArticle,
+	}); err != nil {
+		t.Fatalf("CreateItem(item-2): %v", err)
+	}
+
+	rec := itemsRequest(h, http.MethodGet, "/api/items", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/items = %d %s", rec.Code, rec.Body.String())
+	}
+	var list struct {
+		Items []struct {
+			ID            string `json:"id"`
+			HasScreenshot bool   `json:"hasScreenshot"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	flags := map[string]bool{}
+	for _, it := range list.Items {
+		flags[it.ID] = it.HasScreenshot
+	}
+	if !flags["item-1"] || flags["item-2"] {
+		t.Errorf("list hasScreenshot = %v, want only item-1 true", flags)
+	}
+
+	detail := itemsRequest(h, http.MethodGet, "/api/items/item-1", nil)
+	var body struct {
+		Item itemDTO `json:"item"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode item: %v", err)
+	}
+	if !body.Item.HasScreenshot {
+		t.Errorf("item hasScreenshot = false, want true for an archived screenshot")
+	}
+}
+
 func TestArchiveMetadataAndItemSummary(t *testing.T) {
 	fake := &fakeArchiveClient{}
 	h, library, _ := archiveHandler(t, fake)

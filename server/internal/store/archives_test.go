@@ -377,3 +377,35 @@ func TestApplyArchiveResultKeepsUnchangedRowAndPreservesKeys(t *testing.T) {
 		t.Errorf("parked job lost archive: %+v, err %v", kept, err)
 	}
 }
+
+func TestItemsWithArchiveScreenshot(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	archiveTestItem(t, s, "with-shot", "https://example.test/a", 0)
+	archiveTestItem(t, s, "html-only", "https://example.test/b", 0)
+	archiveTestItem(t, s, "no-archive", "https://example.test/c", 0)
+
+	if _, err := s.ApplyArchiveResult(ctx, "with-shot", ArchiveResult{
+		HTMLKey: "archives/with-shot/html", ScreenshotKey: "archives/with-shot/screenshot",
+		ContentHash: "h1", State: model.ArchiveDone,
+	}); err != nil {
+		t.Fatalf("ApplyArchiveResult(with-shot): %v", err)
+	}
+	if _, err := s.ApplyArchiveResult(ctx, "html-only", ArchiveResult{
+		HTMLKey: "archives/html-only/html", ContentHash: "h2", State: model.ArchiveDone,
+	}); err != nil {
+		t.Fatalf("ApplyArchiveResult(html-only): %v", err)
+	}
+
+	got, err := s.ItemsWithArchiveScreenshot(ctx, []string{"with-shot", "html-only", "no-archive", "missing"})
+	if err != nil {
+		t.Fatalf("ItemsWithArchiveScreenshot: %v", err)
+	}
+	if len(got) != 1 || !got["with-shot"] {
+		t.Errorf("screenshots = %v, want only with-shot", got)
+	}
+	empty, err := s.ItemsWithArchiveScreenshot(ctx, nil)
+	if err != nil || len(empty) != 0 {
+		t.Errorf("empty lookup = %v, %v; want empty map, nil", empty, err)
+	}
+}

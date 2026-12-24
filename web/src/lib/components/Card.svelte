@@ -17,10 +17,23 @@
 	const seed = $derived(seedOf(item.id));
 	const ratio = $derived(coverRatio(item.kind, seed));
 
-	// A cover that fails to load is the same as no cover: one silent fallback,
-	// not a broken-image icon.
+	// A cover that fails to load is never a broken image: the card tries the
+	// archive screenshot next when there is one, then the painted cover.
+	// `none` means the person chose the painted cover, so no screenshot either.
 	let coverFailed = $state(false);
-	const showCover = $derived(Boolean(item.cover) && !coverFailed);
+	let screenshotFailed = $state(false);
+	const coverSrc = $derived(item.cover && !coverFailed ? `/api/items/${item.id}/cover?v=${item.cover}` : null);
+	const screenshotSrc = $derived(
+		item.hasScreenshot && item.coverSource !== 'none' && !screenshotFailed
+			? `/api/items/${item.id}/archive/screenshot`
+			: null
+	);
+	const imageSrc = $derived(coverSrc ?? screenshotSrc);
+
+	function coverError() {
+		if (coverSrc) coverFailed = true;
+		else if (screenshotSrc) screenshotFailed = true;
+	}
 
 	const kindNames: Record<string, string> = {
 		article: 'Article',
@@ -102,16 +115,16 @@
 		</div>
 	{:else}
 		<div class="cover" style:--ratio={ratio}>
-			{#if showCover}
+			{#if imageSrc}
 				<img
 					class="coverimg"
-					src={`/api/items/${item.id}/cover?v=${item.cover}`}
+					src={imageSrc}
 					alt=""
 					width="640"
 					height="400"
 					loading="lazy"
 					decoding="async"
-					onerror={() => (coverFailed = true)}
+					onerror={coverError}
 				/>
 			{:else}
 				<CoverArt id={item.id} coverFeel={item.coverFeel} />

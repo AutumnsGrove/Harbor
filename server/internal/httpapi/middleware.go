@@ -389,19 +389,31 @@ func acceptsGzip(r *http.Request) bool {
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headers := w.Header()
-		headers.Set("Content-Security-Policy", strings.Join([]string{
+		// Presigned archive bytes come straight from R2, never through the potato
+		// (design.md §11): only that one https host is added, and only when
+		// HARBOR_R2_HOST names it.
+		imgSources := "'self' data:"
+		directives := []string{
 			"default-src 'self'",
 			"script-src " + s.scriptSources(),
 			"style-src 'self'",
-			"img-src 'self' data:",
+			"img-src " + imgSources,
 			"font-src 'self'",
 			"connect-src 'self'",
 			"media-src 'self'",
+		}
+		if s.cfg.R2Host != "" {
+			r2Origin := "https://" + s.cfg.R2Host
+			directives[3] = "img-src " + imgSources + " " + r2Origin
+			directives = append(directives, "frame-src "+r2Origin)
+		}
+		directives = append(directives,
 			"form-action 'self'",
 			"frame-ancestors 'none'",
 			"base-uri 'none'",
 			"object-src 'none'",
-		}, "; "))
+		)
+		headers.Set("Content-Security-Policy", strings.Join(directives, "; "))
 		headers.Set("X-Content-Type-Options", "nosniff")
 		headers.Set("Referrer-Policy", "no-referrer")
 		headers.Set("Cross-Origin-Opener-Policy", "same-origin")

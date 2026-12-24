@@ -1096,7 +1096,12 @@ multipart upload. The database
   `<base href>` and relative resolution). Anything skipped keeps its original reference and is
   counted; the route logs `{inlined, skipped}` per render. Inlined CSS is escaped so it cannot
   close its `<style>` block; external asset fetch happens after the browser session ends, so it
-  never spends Browser Rendering time. Worker `renders` rows are transient proof for
+  never spends Browser Rendering time.
+- **Card image preference (2026-12-24):** `og:image` (or a custom/still cover via `coverRef`) →
+  archive screenshot → painted cover, never a broken image. List items carry `hasScreenshot` from
+  one `archives` query per page; a failed cover falls through to the screenshot and a failed
+  screenshot to the painted cover, while `coverSource: none` stays painted. Screenshots load from
+  R2 only when `HARBOR_R2_HOST` is set. Worker `renders` rows are transient proof for
   `/presign` and the orphan sweep; the potato's `archives` row is authoritative. Browser time is
   counted per UTC day in `browser_usage`; scheduled renders (link checker and backfill) stop at
   450 s (75% of the free 600 s) while new saves and PDF requests are never blocked by that line. A
@@ -1121,7 +1126,8 @@ multipart upload. The database
   (~5 minutes, `aws4fetch`, read-only R2 credential scoped to this bucket) for one known key; the
   browser fetches directly from R2, so bytes never pass through the potato **or the Worker** (a
   Worker-served signed URL would be a public read path). The app's CSP allows exactly the R2
-  host for `img-src` and `frame-src`, and the no-outside-addresses CI check whitelists it.
+  host for `img-src` and `frame-src` (HARBOR_R2_HOST, hostname only; unset keeps `'self'`), and the
+  no-outside-addresses CI check whitelists it.
 - **Scheduling:** one in-process scheduler with its last runs persisted in `task_runs` (so a reboot
   never skips a day) owns purge, mirror drain, link check, suggestions, and maintenance. systemd is
   used only for the update watcher and host-side jobs (rsync).
