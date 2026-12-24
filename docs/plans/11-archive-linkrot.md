@@ -190,8 +190,11 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       job generation; notes get none), and the Worker's `storeArtifact` hashes the staged bytes
       first and skips the R2 `put`/`renders` row rewrite when the key already holds the same sha256 —
       the potato's `ApplyArchiveResult` already leaves an unchanged archive row and `updated_at`
-      alone. Tests cover bulk priority requeue and a repeated render doing zero R2 puts while a
-      changed page rewrites only the changed artifact. 2026-12-24.
+      alone. `ApplyArchiveResult` now compares the reported HTML/screenshot against the existing archive
+      before treating the render as a new cycle, so an unchanged Refresh keeps a cached PDF and does
+      not rewrite the row/`updated_at`. Tests cover bulk priority requeue, a repeated render doing
+      zero R2 puts while a changed page rewrites only the changed artifact, and unchanged Refresh
+      with a cached PDF. 2026-12-24.
 - [x] R2 lifecycle: old archive keys on overwrite, orphan sweep extended to `archives/` prefix. The
       fixed key `archives/<item-id>/<kind>` is overwritten in place, so there is no superseded key;
       `/objects` deletes archive keys and their `renders` proof; the daily sweep deletes
