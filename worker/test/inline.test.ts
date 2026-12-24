@@ -197,14 +197,24 @@ describe('inlineAssets', () => {
 
 	it('refuses a redirect to a private address without following it', async () => {
 		const calls: string[] = [];
-		const fetcher: AssetFetcher = async (url) => {
+		const redirects: (string | undefined)[] = [];
+		const fetcher: AssetFetcher = async (url, init) => {
 			calls.push(url);
+			redirects.push(init.redirect);
 			if (url === 'https://example.test/go.png') {
-				return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/secret.png' } });
+				const target = 'http://127.0.0.1/secret.png';
+				if (init.redirect !== 'manual') {
+					// What fetch does with redirect: 'follow' (the SSRF bug): the
+					// Worker connects to the private target before seeing res.url.
+					calls.push(target);
+					return new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } });
+				}
+				return new Response(null, { status: 302, headers: { location: target } });
 			}
 			return new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } });
 		};
 		const out = await inlineAssets('<img src="/go.png">', PAGE_URL, { fetcher });
+		expect(redirects).toEqual(['manual']);
 		expect(calls).toEqual(['https://example.test/go.png']);
 		expect(out.inlined).toBe(0);
 		expect(out.skipped).toBe(1);
