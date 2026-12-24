@@ -26,6 +26,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/fetch"
 	"github.com/AutumnsGrove/Harbor/server/internal/glimmer"
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
+	"github.com/AutumnsGrove/Harbor/server/internal/linkcheck"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/queue"
 	"github.com/AutumnsGrove/Harbor/server/internal/search"
@@ -288,6 +289,11 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 
 	go (&purge.Loop{Store: library, DataDir: cfg.DataDir, Objects: objects, Log: log}).Run(workCtx)
 	go (&spaces.Loop{Store: library, Log: log}).Run(workCtx)
+	go (&linkcheck.Checker{
+		Store:   library,
+		Fetcher: linkcheck.HTTPFetcher{Client: fetch.New(fetch.WithDocumentCap(extract.IsDocumentBody))},
+		Log:     log,
+	}).Run(workCtx)
 
 	var embedder httpapi.QueryEmbedder
 	if cfg.OpenRouterAPIKey != "" {

@@ -12,8 +12,10 @@ retries 15 m / 45 m then parks; a 429 waits out Retry-After without burning an a
 iframe and the item-page Archive link. Single-file asset inlining (2026-12-24): Worker inliner
 embeds stylesheets and images as `<style>`/data URIs under a 200 KiB per-asset cap, 20 MB total cap,
 fonts skipped, counts logged. Card image preference (2026-12-24): cover → archive screenshot →
-painted cover, `hasScreenshot` on list items, CSP widened to exactly `HARBOR_R2_HOST`. Link badge
-and the link checker remain · **Design refs:** [§5](../design.md#5-save-path) (archives),
+painted cover, `hasScreenshot` on list items, CSP widened to exactly `HARBOR_R2_HOST`. Link checker
+(2026-12-24): `internal/linkcheck` staggered, ≤50/day, >30 days old / 7-day recheck,
+text-hash gate queues one scheduled re-render only on change, `task_runs` + `last_link_check` on
+`/api/status`. Link badge polish (paywalled/error/archived-on) remains · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -153,9 +155,19 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       cleared `pdf_key` cannot leave its R2 object behind. 2026-12-23.
 - [ ] Link badge: dead (amber), paywalled (amber, from `is_paywalled`), error (amber, quieter). Dead
       badge appears on the card and the item page, with "archived on <date>" beside it.
-- [ ] Link checker registered in the in-process scheduler (state in `task_runs`), staggered, capped,
+- [x] Link checker registered in the in-process scheduler (state in `task_runs`), staggered, capped,
       decoupled from rendering as described above, with a Status page line ("last link check", "next
-      batch").
+      batch"). Built as `server/internal/linkcheck` (`TaskName = "link_check"`): ready URL items
+      saved >30 days ago and not checked in the last 7 days, ordered never-checked → oldest-checked →
+      oldest-saved, ≤50 per UTC day counted from `last_checked_at` (so a restart cannot reset the
+      cap). It fetches with the same `fetch.Client` caps/guard as enrichment, extracts text, and
+      queues a scheduled archive job (`Store.QueueArchiveJob(id, true)`) only when the text hash
+      changed, then the archive loop renders within the shared 450 s/day budget; 404/410/NXDOMAIN
+      is `dead`, other failures `error` (a transient failure never turns `dead` into `error`), 2xx is
+      `ok`; the archive row is untouched. Each item is stamped as it is checked and `task_runs` is
+      recorded only when a pass completes, so a crash resumes with the remaining slice; `/api/status`
+      reads `last_link_check` from `task_runs`. Status-page "next batch" line waits on phase 12b.
+      2026-12-24.
 - [~] Re-archive on manual Refresh reuses the same path and the same content-hash rule.
       `Store.QueueArchiveJob` and URL edits queue a fresh priority job; the Refresh endpoint's call
       and the content-hash skip wait for the viewer/refresh slice.

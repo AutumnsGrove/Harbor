@@ -1138,17 +1138,24 @@ multipart upload. The database
   the whole thing as abuse-dampening, not a hard guarantee.
 - **Cost guardrails:** cap LLM tokens per page, cap page bytes, cap archive size; alert if D1/R2
   usage moves.
-- **Link checking / re-archive:** a daily scheduler picks a **staggered slice** of older items
-  (aged >30 days, capped ~50/day) and re-fetches them **on the potato** (cheap), hashing the
-  extracted text. Only a changed hash asks the Worker to re-render, because Browser Rendering's
-  free plan is 10 browser-minutes a day: S4 measured 2.9–4.9 s wall per page in one session
-  (~4 s typical), so new saves (~13 s/day for 100/month) and occasional changed pages fit
-  comfortably, while 50 changed renders would use ~3.3 of the 10 minutes and a bulk archive
-  backfill must be batched (see plans/11). Scheduled renders stop at **450 s a UTC day (75% of the
-  free 600 s)**, leaving 150 s for new saves, which are never blocked by that line. It records
-  `link_status` and `last_checked_at`. A 404/410 sets `dead` and keeps the last archive; a
-  transient error sets `error` and retries later. Re-archive only writes when the archive
-  `content_hash` changes, to limit churn.
+- **Link checking / re-archive (2026-12-24):** `internal/linkcheck` runs once per UTC day (state in
+  `task_runs`, name `link_check`; `/api/status` reports `last_link_check`) and picks a **staggered
+  slice** of ready URL items saved **>30 days ago** and not checked in the **last 7 days**,
+  ordered never-checked → oldest-checked → oldest-saved → seq, capped at **50 a UTC day** counted
+  from `last_checked_at` so a restart cannot reset the budget. It re-fetches each item **on the
+  potato** with the same caps/SSRF guard as enrichment (cheap) and hashes the extracted text; only
+  a changed hash queues one **scheduled** archive job (`Store.QueueArchiveJob(id, true)`), which the
+  archive loop renders inside the shared browser budget — because Browser Rendering's free plan is
+  10 browser-minutes a day: S4 measured 2.9–4.9 s wall per page in one session (~4 s typical), so
+  new saves (~13 s/day for 100/month) and occasional changed pages fit comfortably, while 50
+  changed renders would use ~3.3 of the 10 minutes and a bulk archive backfill must be batched (see
+  plans/11). Scheduled renders stop at **450 s a UTC day (75% of the free 600 s)**, leaving 150 s
+  for new saves, which are never blocked by that line. Each item is stamped as it is checked and
+  the task run is recorded only after a pass completes, so a crash resumes with the remainder. It
+  records `link_status` and `last_checked_at`, leaving the archive row untouched. A 404/410/NXDOMAIN
+  sets `dead` and keeps the last archive; a transient error sets `error` (a previous `dead` is
+  confirmed, never reset to `error`); a 2xx sets `ok`, reviving a dead link. A re-render is queued only
+  when the text hash changes, to limit churn.
 - **Observability:** structured JSON logs to stdout (captured by Docker) plus a Settings **Status**
   page fed by the same counters. No telemetry, no external logging. The status page is the answer
   to "is it actually working?" without reading `docker logs`.

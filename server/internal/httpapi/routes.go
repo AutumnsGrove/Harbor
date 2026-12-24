@@ -1,11 +1,14 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"path/filepath"
 	"time"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/build"
+	"github.com/AutumnsGrove/Harbor/server/internal/linkcheck"
+	"github.com/AutumnsGrove/Harbor/server/internal/store"
 )
 
 // healthResponse is deliberately two fields. /healthz is the Docker
@@ -96,6 +99,13 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	// The filesystem numbers are the box's, not the database's, so they are read
 	// even when the library is unusable — that is the state a full disk creates.
 	// A stat that fails omits the field rather than claiming 0% full.
+	if s.library != nil {
+		if run, err := s.library.TaskRun(r.Context(), linkcheck.TaskName); err == nil {
+			response.LastLinkCheck = run.LastRunAt
+		} else if !errors.Is(err, store.ErrNotFound) {
+			s.log.Warn("last link check unavailable", "error", err)
+		}
+	}
 	response.DiskUsedPct = diskUsedPct(s.cfg.DataDir)
 	response.LastBackup = lastBackupAt(filepath.Join(s.cfg.DataDir, "backups"))
 
