@@ -124,3 +124,9 @@ exit criterion is re-run on the potato with the next walk.
 - **Uploads grow the cover store.** Same size cap as fetched covers; replaced objects are removed.
 - **Sticky edits hide a better summary.** A **Reset to the model's version** on a field clears its
   edited mark and lets the next pass run.
+
+## Later change: no rename on cards
+
+The card menu's **Rename** was removed. It held only that one action, which is too rare to earn a
+control on every card. Renaming is done from the item page; the card steps above are the record of
+what was built and demoed at the time.
