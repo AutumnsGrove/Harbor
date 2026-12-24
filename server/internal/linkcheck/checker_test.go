@@ -2,6 +2,8 @@ package linkcheck_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"strings"
@@ -219,7 +221,7 @@ func TestTransientErrorsSetErrorAndRecover(t *testing.T) {
 				t.Errorf("status = %q, want %q", item.LinkStatus, want)
 			}
 			// Put it back to ok and make it due again for the next case.
-			if err := s.ApplyLinkCheck(context.Background(), "item-1", model.LinkOK, now.Add(-8*24*time.Hour)); err != nil {
+			if err := s.ApplyLinkCheck(context.Background(), "item-1", model.LinkOK, "", now.Add(-8*24*time.Hour)); err != nil {
 				t.Fatal(err)
 			}
 			now = now.Add(24 * time.Hour)
@@ -241,7 +243,7 @@ func TestSchedulerAgeRecheckCapAndResume(t *testing.T) {
 	// A too-young item and a recently checked one are not fetched.
 	seedLinkItem(t, s, "young", "https://example.test/young", now.Add(-10*24*time.Hour), text)
 	seedLinkItem(t, s, "recent", "https://example.test/recent", old, text)
-	if err := s.ApplyLinkCheck(context.Background(), "recent", model.LinkOK, now.Add(-5*24*time.Hour)); err != nil {
+	if err := s.ApplyLinkCheck(context.Background(), "recent", model.LinkOK, "", now.Add(-5*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -417,4 +419,62 @@ func twoDigit(i int) string {
 		return "0" + string(rune('0'+i))
 	}
 	return string(rune('0'+i/10)) + string(rune('0'+i%10))
+}
+
+func TestChangedPageDoesNotQueueAnotherRenderOnEveryRecheck(t *testing.T) {
+	s := openStore(t)
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	old := now.Add(-40 * 24 * time.Hour)
+	pageURL := "https://example.test/moves"
+	oldText := extractText(t, pageURL, fixedHTML)
+	seedLinkItem(t, s, "item-1", pageURL, old, oldText)
+
+	newHTML := `<html><body><p>The article was updated once and then stayed put.</p></body></html>`
+	fetcher := &fakeFetcher{resp: func(_ context.Context, u string) (*linkcheck.Page, error) {
+		return htmlPage(t, u, newHTML), nil
+	}}
+	checker := &linkcheck.Checker{Store: s, Fetcher: fetcher, Now: func() time.Time { return now }}
+	if n, err := checker.Pass(context.Background()); err != nil || n != 1 {
+		t.Fatalf("day1 Pass = %d, %v; want 1", n, err)
+	}
+	firstJobs := dueArchiveJobs(t, s, now)
+	if len(firstJobs) != 1 {
+		t.Fatalf("day1 archive jobs = %d, want the changed page queued once", len(firstJobs))
+	}
+	loop := &archive.Loop{Store: s, Renderer: &fakeRenderer{}, Now: func() time.Time { return now }}
+	if _, err := loop.Pass(context.Background()); err != nil {
+		t.Fatalf("archive Pass: %v", err)
+	}
+	rendered, err := s.ArchiveJobForItem(context.Background(), "item-1")
+	if err != nil {
+		t.Fatalf("ArchiveJobForItem: %v", err)
+	}
+	if rendered.State != model.ArchiveDone {
+		t.Fatalf("archive job state = %q, want done", rendered.State)
+	}
+
+	// Eight days later the page is still the new one: due again, but unchanged
+	// against the last observed text hash, so no second render is queued.
+	now = now.Add(8 * 24 * time.Hour)
+	if n, err := checker.Pass(context.Background()); err != nil || n != 1 {
+		t.Fatalf("day9 Pass = %d, %v; want 1", n, err)
+	}
+	if jobs := dueArchiveJobs(t, s, now); len(jobs) != 0 {
+		t.Fatalf("day9 queued archive jobs = %+v, want none (unchanged since last check)", jobs)
+	}
+	after, _ := s.ArchiveJobForItem(context.Background(), "item-1")
+	if after.State != model.ArchiveDone || after.Generation != rendered.Generation {
+		t.Errorf("archive job after day9 = state %q gen %d, want done gen %d untouched", after.State, after.Generation, rendered.Generation)
+	}
+	item, _ := s.GetItem(context.Background(), "item-1")
+	if item.LastTextHash != textHashForTest(newHTML, pageURL, t) {
+		t.Errorf("last_text_hash = %q, want the observed new-page hash", item.LastTextHash)
+	}
+}
+
+func textHashForTest(htmlText, pageURL string, t *testing.T) string {
+	t.Helper()
+	text := extractText(t, pageURL, htmlText)
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
 }

@@ -58,7 +58,12 @@ type Item struct {
 
 	LinkStatus    string     `db:"link_status"` // ok|dead|error
 	LastCheckedAt *time.Time `db:"last_checked_at"`
-	DeletedAt     *time.Time `db:"deleted_at"` // nil = live
+	// LastTextHash is the sha256 of the extracted text the link checker last
+	// observed for this item (phase 11). Enrichment owns content_text and never
+	// rewrites it from a check, so this is the comparison baseline that keeps a
+	// changed page from queueing a re-render every 7 days.
+	LastTextHash string     `db:"last_text_hash"`
+	DeletedAt    *time.Time `db:"deleted_at"` // nil = live
 	// attention_dismissed_at is when a person dismissed this failure from Needs
 	// attention (phase 14). NULL = it shows; a retry or a new failure clears it.
 	AttentionDismissedAt *time.Time `db:"attention_dismissed_at"`

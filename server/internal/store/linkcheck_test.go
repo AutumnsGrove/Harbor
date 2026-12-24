@@ -39,16 +39,16 @@ func TestDueLinkChecksRespectsAgeRecheckAndOrder(t *testing.T) {
 
 	readyLinkItem(t, s, "never", "https://example.test/never", old, "a")
 	readyLinkItem(t, s, "checked-old", "https://example.test/old", old, "b")
-	if err := s.ApplyLinkCheck(ctx, "checked-old", model.LinkOK, now.Add(-10*24*time.Hour)); err != nil {
+	if err := s.ApplyLinkCheck(ctx, "checked-old", model.LinkOK, "", now.Add(-10*24*time.Hour)); err != nil {
 		t.Fatalf("ApplyLinkCheck(checked-old): %v", err)
 	}
 	readyLinkItem(t, s, "checked-recent", "https://example.test/recent", old, "c")
-	if err := s.ApplyLinkCheck(ctx, "checked-recent", model.LinkOK, now.Add(-6*24*time.Hour)); err != nil {
+	if err := s.ApplyLinkCheck(ctx, "checked-recent", model.LinkOK, "", now.Add(-6*24*time.Hour)); err != nil {
 		t.Fatalf("ApplyLinkCheck(checked-recent): %v", err)
 	}
 	readyLinkItem(t, s, "young", "https://example.test/young", young, "d")
 	readyLinkItem(t, s, "checked-today", "https://example.test/today", old, "e")
-	if err := s.ApplyLinkCheck(ctx, "checked-today", model.LinkOK, now.Add(-time.Hour)); err != nil {
+	if err := s.ApplyLinkCheck(ctx, "checked-today", model.LinkOK, "", now.Add(-time.Hour)); err != nil {
 		t.Fatalf("ApplyLinkCheck(checked-today): %v", err)
 	}
 	// A queued (not ready) old row is not checked.
@@ -99,7 +99,7 @@ func TestApplyLinkCheckWritesVerdictAndCheckTimeOnly(t *testing.T) {
 	before, _ := s.GetItem(ctx, item.ID)
 
 	checkedAt := now.Add(-3 * time.Hour)
-	if err := s.ApplyLinkCheck(ctx, item.ID, model.LinkDead, checkedAt); err != nil {
+	if err := s.ApplyLinkCheck(ctx, item.ID, model.LinkDead, "hash-observed", checkedAt); err != nil {
 		t.Fatalf("ApplyLinkCheck: %v", err)
 	}
 	after, _ := s.GetItem(ctx, item.ID)
@@ -108,6 +108,20 @@ func TestApplyLinkCheckWritesVerdictAndCheckTimeOnly(t *testing.T) {
 	}
 	if after.LastCheckedAt == nil || !after.LastCheckedAt.Equal(checkedAt) {
 		t.Errorf("last_checked_at = %v, want %v", after.LastCheckedAt, checkedAt)
+	}
+	if after.LastTextHash != "hash-observed" {
+		t.Errorf("last_text_hash = %q, want hash-observed", after.LastTextHash)
+	}
+	// An empty observed hash (404/error) leaves the baseline alone.
+	if err := s.ApplyLinkCheck(ctx, item.ID, model.LinkError, "", now); err != nil {
+		t.Fatalf("ApplyLinkCheck(no hash): %v", err)
+	}
+	after, _ = s.GetItem(ctx, item.ID)
+	if after.LastTextHash != "hash-observed" {
+		t.Errorf("last_text_hash after error = %q, want hash-observed preserved", after.LastTextHash)
+	}
+	if err := s.ApplyLinkCheck(ctx, item.ID, model.LinkDead, "hash-observed", checkedAt); err != nil {
+		t.Fatalf("ApplyLinkCheck(restore): %v", err)
 	}
 	if !after.UpdatedAt.Equal(before.UpdatedAt) {
 		t.Errorf("updated_at moved from %v to %v; a check is not an edit", before.UpdatedAt, after.UpdatedAt)
@@ -120,10 +134,10 @@ func TestApplyLinkCheckWritesVerdictAndCheckTimeOnly(t *testing.T) {
 		t.Errorf("archive changed after a dead verdict: %+v", archive)
 	}
 
-	if err := s.ApplyLinkCheck(ctx, item.ID, "nonsense", now); err == nil {
+	if err := s.ApplyLinkCheck(ctx, item.ID, "nonsense", "", now); err == nil {
 		t.Error("ApplyLinkCheck accepted a status outside ok|dead|error")
 	}
-	if err := s.ApplyLinkCheck(ctx, "missing", model.LinkOK, now); !errors.Is(err, ErrNotFound) {
+	if err := s.ApplyLinkCheck(ctx, "missing", model.LinkOK, "", now); !errors.Is(err, ErrNotFound) {
 		t.Errorf("ApplyLinkCheck(missing) = %v, want ErrNotFound", err)
 	}
 }
@@ -138,9 +152,9 @@ func TestCountLinkChecksBetween(t *testing.T) {
 	for _, id := range []string{"yesterday", "today-a", "today-b"} {
 		readyLinkItem(t, s, id, "https://example.test/"+id, old, "x")
 	}
-	_ = s.ApplyLinkCheck(ctx, "yesterday", model.LinkOK, dayStart.Add(-time.Minute))
-	_ = s.ApplyLinkCheck(ctx, "today-a", model.LinkOK, dayStart)
-	_ = s.ApplyLinkCheck(ctx, "today-b", model.LinkOK, dayEnd.Add(-time.Second))
+	_ = s.ApplyLinkCheck(ctx, "yesterday", model.LinkOK, "", dayStart.Add(-time.Minute))
+	_ = s.ApplyLinkCheck(ctx, "today-a", model.LinkOK, "", dayStart)
+	_ = s.ApplyLinkCheck(ctx, "today-b", model.LinkOK, "", dayEnd.Add(-time.Second))
 	n, err := s.CountLinkChecksBetween(ctx, dayStart, dayEnd)
 	if err != nil {
 		t.Fatalf("CountLinkChecksBetween: %v", err)

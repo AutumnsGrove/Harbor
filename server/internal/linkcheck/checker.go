@@ -188,7 +188,8 @@ func (c *Checker) checkItem(ctx context.Context, item model.Item, now time.Time)
 			// the checker's own) into `error`: it might be the site's bad day.
 			status = model.LinkDead
 		}
-		return c.Store.ApplyLinkCheck(ctx, item.ID, status, now)
+		// No text observed, so the baseline stays where it was.
+		return c.Store.ApplyLinkCheck(ctx, item.ID, status, "", now)
 	}
 	defer func() { _ = page.Close() }()
 
@@ -201,17 +202,29 @@ func (c *Checker) checkItem(ctx context.Context, item model.Item, now time.Time)
 		if item.LinkStatus == model.LinkDead {
 			status = model.LinkDead
 		}
-		return c.Store.ApplyLinkCheck(ctx, item.ID, status, now)
+		return c.Store.ApplyLinkCheck(ctx, item.ID, status, "", now)
 	}
-	if readable && textHash(text) != textHash(item.ContentText) {
-		// The page changed. Queue the scheduled archive re-render rather than
-		// rendering here: the archive loop owns retries and the shared daily
-		// browser budget, and unchanged pages never reach this branch.
-		if err := c.Store.QueueArchiveJob(ctx, item.ID, true); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
+	observed := ""
+	if readable {
+		observed = textHash(text)
+		// Compare against the last text a check observed; before the first
+		// check, enrichment's content_text is the baseline. The observed hash is
+		// stored on every readable 2xx so a changed page queues one render, not
+		// one every 7 days.
+		baseline := item.LastTextHash
+		if baseline == "" {
+			baseline = textHash(item.ContentText)
+		}
+		if observed != baseline {
+			// The page changed. Queue the scheduled archive re-render rather than
+			// rendering here: the archive loop owns retries and the shared daily
+			// browser budget, and unchanged pages never reach this branch.
+			if err := c.Store.QueueArchiveJob(ctx, item.ID, true); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
 		}
 	}
-	return c.Store.ApplyLinkCheck(ctx, item.ID, model.LinkOK, now)
+	return c.Store.ApplyLinkCheck(ctx, item.ID, model.LinkOK, observed, now)
 }
 
 func isDeadFetch(err error) bool {

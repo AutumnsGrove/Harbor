@@ -860,7 +860,7 @@ Later columns live in their phase's migration, never in the block above —
 `TestMigration0001IsDesignSection7Verbatim` and `TestStructsMatchDesignDDL` hold that block to the
 shipped `0001_init.sql` verbatim. So far: phase 14 adds `space_groups(id, name, position,
 created_at)`, `spaces.icon`, `spaces.group_id` and `items.attention_dismissed_at`; phase 15 adds
-`items.cover_feel`.
+`items.cover_feel`; phase 11 adds `items.last_text_hash` (the link checker's observed-text baseline).
 
 Still undecided: multiple attachments per item (the table allows it; the UI picks).
 
@@ -1152,7 +1152,10 @@ multipart upload. The database
   plans/11). Scheduled renders stop at **450 s a UTC day (75% of the free 600 s)**, leaving 150 s
   for new saves, which are never blocked by that line. Each item is stamped as it is checked and
   the task run is recorded only after a pass completes, so a crash resumes with the remainder. It
-  records `link_status` and `last_checked_at`, leaving the archive row untouched. A 404/410/NXDOMAIN
+  records `link_status`, `last_checked_at` and (on a readable 2xx) `last_text_hash`, the last
+  observed extracted-text hash — the comparison baseline, so a changed page queues one re-render
+  rather than one every 7 days; enrichment's `content_text` is never rewritten and the archive row
+  is left untouched. A 404/410/NXDOMAIN
   sets `dead` and keeps the last archive; a transient error sets `error` (a previous `dead` is
   confirmed, never reset to `error`); a 2xx sets `ok`, reviving a dead link. A re-render is queued only
   when the text hash changes, to limit churn.

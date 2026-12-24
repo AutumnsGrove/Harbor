@@ -61,19 +61,22 @@ func (s *Store) CountLinkChecksBetween(ctx context.Context, start, end time.Time
 	return n, nil
 }
 
-// ApplyLinkCheck writes one verdict and its check time. It deliberately leaves
-// updated_at (the edit clock), the archive row and the item's state alone:
-// a checker run is not an edit and a dead page keeps the archive it has.
-func (s *Store) ApplyLinkCheck(ctx context.Context, itemID, status string, now time.Time) error {
+// ApplyLinkCheck writes one verdict and its check time, and advances the
+// observed-text baseline when observedHash is non-empty (a 2xx with readable
+// text). It deliberately leaves updated_at (the edit clock), content_text, the
+// archive row and the item's state alone: a checker run is not an edit and a
+// dead page keeps the archive it has.
+func (s *Store) ApplyLinkCheck(ctx context.Context, itemID, status, observedHash string, now time.Time) error {
 	switch status {
 	case model.LinkOK, model.LinkDead, model.LinkError:
 	default:
 		return fmt.Errorf("store: %q is not a link status", status)
 	}
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE items SET link_status = ?, last_checked_at = ?
+		UPDATE items SET link_status = ?, last_checked_at = ?,
+		  last_text_hash = CASE WHEN ? <> '' THEN ? ELSE last_text_hash END
 		WHERE id = ? AND deleted_at IS NULL`,
-		status, Stamp(now.UTC()), itemID)
+		status, Stamp(now.UTC()), observedHash, observedHash, itemID)
 	if err != nil {
 		return fmt.Errorf("recording link check for %s: %w", itemID, err)
 	}

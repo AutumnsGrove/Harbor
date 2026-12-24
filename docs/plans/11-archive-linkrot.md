@@ -162,12 +162,15 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       oldest-saved, ≤50 per UTC day counted from `last_checked_at` (so a restart cannot reset the
       cap). It fetches with the same `fetch.Client` caps/guard as enrichment, extracts text, and
       queues a scheduled archive job (`Store.QueueArchiveJob(id, true)`) only when the text hash
-      changed, then the archive loop renders within the shared 450 s/day budget; 404/410/NXDOMAIN
+      changed (compared against `items.last_text_hash`, set on every readable 2xx; first check
+      falls back to the sha256 of enrichment's `content_text`), then the archive loop renders
+      within the shared 450 s/day budget; 404/410/NXDOMAIN
       is `dead`, other failures `error` (a transient failure never turns `dead` into `error`), 2xx is
       `ok`; the archive row is untouched. Each item is stamped as it is checked and `task_runs` is
       recorded only when a pass completes, so a crash resumes with the remaining slice; `/api/status`
       reads `last_link_check` from `task_runs`. Status-page "next batch" line waits on phase 12b.
-      2026-12-24.
+      Migration `0010_link_check_hash.sql` adds `items.last_text_hash`, the checker's baseline, so a
+      changed page queues one re-render and not one every 7 days. 2026-12-24.
 - [~] Re-archive on manual Refresh reuses the same path and the same content-hash rule.
       `Store.QueueArchiveJob` and URL edits queue a fresh priority job; the Refresh endpoint's call
       and the content-hash skip wait for the viewer/refresh slice.
