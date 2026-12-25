@@ -128,6 +128,13 @@ type Config struct {
 	R2Host string
 }
 
+// Secrets lists every credential this config carries, for the log handler to
+// redact. One place, so a token added to Config later is not left out of the
+// redaction list by omission.
+func (c Config) Secrets() []string {
+	return []string{c.WorkerToken, c.OpenRouterAPIKey, c.TavilyAPIKey, c.GlimmerToken}
+}
+
 // Load builds a Config from getenv: os.Getenv in main, a map lookup in tests.
 // Every problem is reported at once, because a container that refuses to boot
 // should not make the operator find its mistakes one restart at a time.

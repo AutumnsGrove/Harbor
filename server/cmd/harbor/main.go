@@ -27,6 +27,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/glimmer"
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
 	"github.com/AutumnsGrove/Harbor/server/internal/linkcheck"
+	"github.com/AutumnsGrove/Harbor/server/internal/logsafe"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/queue"
 	"github.com/AutumnsGrove/Harbor/server/internal/search"
@@ -201,7 +202,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		return fmt.Errorf("configuration is not usable:\n%w", err)
 	}
 
-	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := logsafe.New(stdout, slog.LevelInfo, cfg.Secrets()...)
 
 	// One owner per data directory. serve holds this for its whole life, so a
 	// restore can tell "the database is in use" without guessing from a pidfile
@@ -311,7 +312,9 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 			return fmt.Errorf("Glimmer listen setup: %w", err)
 		}
 		glimmerOpt = httpapi.WithGlimmer(client)
-		log.Info("glimmer listen is on", "url", cfg.GlimmerURL)
+		// The address is not a secret but it is still a URL: the log says the
+		// control is on rather than where Glimmer lives (logsafe redacts URLs).
+		log.Info("glimmer listen is on", "env", build.EnvGlimmerURL)
 	} else {
 		log.Info("glimmer listen is off; the reader has no Listen control", "env", build.EnvGlimmerURL)
 		glimmerOpt = httpapi.WithGlimmer(nil)
