@@ -20,6 +20,18 @@ verify the backups, and never run two Harbors against one data directory.
 | The lock | `~/Harbor/data/.lock`, held by `serve` for its whole life |
 | Compose project | `harbor` |
 | Port | 8897 → 8080, loopback, behind `tailscale serve` |
+| Box env | `~/Harbor/.env`, mode 600 (`sudo grep …` to read; never paste secrets). `HARBOR_R2_HOST` must be set to the R2 account host for archive screenshots and the archived-HTML iframe to load — the CSP widens `img-src`/`frame-src` to exactly that https host |
+
+---
+
+## Start here: Settings → Status
+
+Open **Settings → Status** (`/settings/status`) before reading a log. It answers, in one page: last
+Worker poll and why it is failing, enrichment queue depth, Needs attention count, mirror-pending
+count, last backup and its size (amber when missing or older than 36 h), last link check, disk
+used/left against the `HARBOR_DISK_WARN_PCT` guardrail (default 85%), the search vector cache,
+version/uptime and next maintenance. `docker compose logs` is for when this page says something is
+wrong, not the first stop.
 
 ---
 
@@ -278,12 +290,86 @@ restore the `pre-update.db` snapshot the update took, then pull the previous dig
 |---|---|---|
 | The container | Yes | `docker compose up -d` |
 | The image | Yes | it is on `ghcr.io`, digest-pinned in `.env` |
-| The Worker | Yes, with a gap | saves made while it was down are lost; everything already ingested is on the potato |
-| R2 | Yes, for media | originals are content-addressed on the potato once mirrored; remote-only intake blobs are the gap |
-| The potato | Yes, if the backups left it | restore the newest `harbor-<UTC>.db.zst` and the media directory; run `harbor replay --since` |
+| The Worker | Yes, with a gap | script/secrets rebuild; D1 jobs not yet pulled are the gap — see [Lost Worker](#lost-worker) |
+| R2 | Partly | local media and local backups survive; remote-only intake blobs and R2-only archives do not — see [Lost R2](#lost-r2) |
+| The potato | Yes, if the backups left it | restore the newest `harbor-<UTC>.db.zst` and the media directory; run `harbor replay --since` — see [Lost potato](#lost-potato) |
 | The potato **and** the backups | Only what you exported | `harbor export --out … --include-media` is the copy that needs nothing else |
 
 That last row is why the export exists. Keep one somewhere that is neither the potato nor R2.
+
+### Lost Worker
+
+**What still works:** the potato, the library, in-app saves and enrichment, local media, and
+everything already in `harbor.db`. **What stops:** Telegram/Shortcut saves (their `/save` has nowhere
+to land), archive renders and PDFs, mirroring new media, backup uploads, and R2 presign; the poll
+loop logs `worker rejected the potato token` or a transport error and Settings → Status shows the
+poll loop failing with its last error.
+
+**What is recoverable:**
+
+- The Worker script, buckets and secrets are configuration. Rebuild from `worker/README.md`'s
+  first-deploy list: `wrangler d1 create harbor`, `wrangler r2 bucket create harbor-intake` and
+  `harbor-backups`, `wrangler d1 migrations apply harbor --remote`, the R2/Telegram secrets, then
+  `pnpm deploy` (or let a `worker/**` push on `main` deploy it).
+- **Worker D1 migrations are manual.** `deploy-worker` ships code only; whenever a
+  `worker/migrations/*.sql` merges, run `cd worker && pnpm migrate` on a machine with wrangler auth
+  before the new Worker relies on the column.
+- If R2 survived, backups, saved archives and mirrored media are still there; a restored Worker
+  presigns them again. Check `HARBOR_R2_HOST` in `~/Harbor/.env` is still set, or archive
+  screenshots and the viewer iframe are blocked by the CSP.
+- Jobs sitting in D1 are pulled after the poll loop reconnects (Settings → Status turns from
+  Failing/Stale back to Polling).
+
+**What is not recoverable:** if D1 is gone too, jobs that never reached the potato are gone. Saves
+made through Telegram or the Shortcut while the Worker was down have no queue to wait in; in-app
+saves are local and unaffected. Door tokens live hashed in D1, so a fresh D1 needs new tokens
+(Settings → Doors, or `worker/scripts/mint-token.mjs` per `worker/README.md`) and the telegram and
+shortcut doors updated to match.
+
+### Lost R2
+
+**What still works:** the library and local media on the potato (the UI serves media from the local
+copy), backups in `~/Harbor/data/backups/` and the rsync copy on the MacBook Air, and all app
+features that do not need presigned R2 URLs.
+
+**What is recoverable:**
+
+- Local media originals are content-addressed under `~/Harbor/data/media/` and survive; the mirror
+  is a copy, not the source.
+- Archives (HTML, screenshot, PDF) live only in R2; they are re-rendered from the saved URLs by
+  Refresh / the archive backfill (bounded by the 450 s/day browser budget), not restored.
+- Backups in `harbor-backups` are gone, but the thirty local snapshots and the Mac's copy remain;
+  the next nightly run starts filling a new bucket.
+- Recreate the buckets per `worker/README.md` (private `harbor-intake` and `harbor-backups`) and put
+  the R2 API token secrets back. `mirror_pending` and disk are the numbers to watch on Settings →
+  Status while the mirror catches up.
+
+**What is not recoverable:** intake blobs for jobs the potato had not pulled yet (remote saves
+still in D1 with only an R2 key), and archive artifacts for old items until they are rendered again.
+
+### Lost potato
+
+The SD card, the board or the whole box. The database is the irreplaceable part; media is the
+second thing that must come back, because the DB alone shows broken images and documents.
+
+**What is recoverable:**
+
+- `harbor.db` from the newest `harbor-<UTC>.db.zst` in `harbor-backups` (via the Worker's presigned
+  GET) or the Mac's rsync copy, restored with `harbor restore <snapshot> --yes` into a fresh
+  `data/` (see [Restore from a backup](#restore-from-a-backup)).
+- Media from a backup that copied `data/media/` (`./deploy/harbor-rsync.sh --media`) or from a
+  `harbor export --include-media` folder. The manifest checks corruption on the way back.
+- Remote saves made after the snapshot: with the Worker's D1 intact, run
+  `harbor replay --since <snapshot time>` as the restore prints.
+- R2 archive artifacts survive as long as the bucket does; restored `archives` rows point at them
+  again. Cache/derived files are rebuilt; a cached PDF can be rendered on demand.
+- Rebuild the box from the repo: copy `~/Harbor/.env` (including `HARBOR_R2_HOST`), restore `data/`,
+  `docker compose up -d`, then read Settings → Status to confirm the poll loop, backup and disk.
+
+**What is not recoverable:** anything saved after the newest backup that the Worker no longer holds
+(in-app saves from that window), and media or archives that existed only on the dead potato — no
+backup, no rsync copy, no export. Keep the `--media` rsync or an export with media so that list
+stays empty.
 
 ## The copy on the MacBook Air
 
@@ -319,4 +405,4 @@ launchd job:
 | `fetch: … address is not allowed: 0.0.0.0` | a resolver answer of `0.0.0.0`, which is what a filtering DNS says for "blocked". The container pins `dns: [1.1.1.1, 1.0.0.1]` in `docker-compose.yml` and does not use the host's AdGuard/unbound chain, so this should mean the pin was lost — check `docker inspect harbor-harbor-1 --format '{{.HostConfig.Dns}}'` |
 | Backups stop appearing | `harbor backup` by hand: the error is printed, not swallowed |
 | `data/.lock` exists but nothing runs | harmless: the lock dies with the process, and the file is only a handle |
-| Disk full | export, prune archives, delete media; the storage guardrail lands in 12b |
+| Disk full | Settings → Status warns at `HARBOR_DISK_WARN_PCT` (default 85%) with what to do: export a copy, prune old archives, delete media. Saves still work; the warning appears on the page and in the Disk used row |
