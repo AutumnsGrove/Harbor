@@ -212,8 +212,13 @@ Rules that make it a real export rather than a data dump:
       enrichment with seeded title/URL/note/secrets and scans the encoder's output; fetch guard and
       dead-link errors stop repeating the hostname. Unit tests cover groups, credential shapes, URL
       tails and short secrets.
-- [ ] Storage guardrail warning at a configurable threshold, with a one-line "what to do" (export,
+- [x] Storage guardrail warning at a configurable threshold, with a one-line "what to do" (export,
       prune archives, delete media).
+      2026-12-25: `HARBOR_DISK_WARN_PCT` (1–100, default 85) validated at boot and reported as
+      `disk_warn_pct` on `/api/status`; Settings → Status shows an amber callout at or above the
+      threshold ("Disk is X% full (warning at N%)… export a copy, prune old archives, or delete media
+      files — saves still work") and a pill in the Disk used row. A status test pins the reported
+      threshold and that a save still returns 201 above it (warns, never blocks).
 - [ ] Meridian wiring on deploy day per the checklist (after `/healthz` and `/api/status` are real),
       not before.
 - [ ] `docs/runbook.md` covers: deploy, update, rollback, backup verify, restore, lost Worker, lost R2,

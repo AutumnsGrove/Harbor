@@ -41,6 +41,8 @@ export type StatusResponse = {
 	needs_attention: number;
 	mirror_pending: number;
 	disk_used_pct?: number;
+	/** Configured storage guardrail threshold (HARBOR_DISK_WARN_PCT, default 85). */
+	disk_warn_pct: number;
 	last_backup: string | null;
 	last_backup_bytes?: number;
 	last_link_check: string | null;

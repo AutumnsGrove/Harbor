@@ -73,9 +73,12 @@ type statusResponse struct {
 	SavedThisWeek int     `json:"saved_this_week"`
 	// NeedsAttention counts undismissed failures (state failed, live rows);
 	// Failed is every failed row, dismissed or not.
-	NeedsAttention  int        `json:"needs_attention"`
-	MirrorPending   int        `json:"mirror_pending"`
-	DiskUsedPct     *float64   `json:"disk_used_pct,omitempty"`
+	NeedsAttention int      `json:"needs_attention"`
+	MirrorPending  int      `json:"mirror_pending"`
+	DiskUsedPct    *float64 `json:"disk_used_pct,omitempty"`
+	// DiskWarnPct is the configured storage guardrail threshold, so Settings →
+	// Status can draw the warning without hard-coding a number.
+	DiskWarnPct     int        `json:"disk_warn_pct"`
 	LastBackup      *time.Time `json:"last_backup"`
 	LastBackupBytes *int64     `json:"last_backup_bytes,omitempty"`
 	LastLinkCheck   *time.Time `json:"last_link_check"`
@@ -164,6 +167,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	// even when the library is unusable — that is the state a full disk creates.
 	// A stat that fails omits the field rather than claiming 0% full.
 	response.DiskUsedPct = diskUsedPct(s.cfg.DataDir)
+	response.DiskWarnPct = s.cfg.DiskWarnPct
 	response.LastBackup, response.LastBackupBytes = lastBackupInfo(filepath.Join(s.cfg.DataDir, "backups"))
 
 	writeJSON(w, http.StatusOK, response)

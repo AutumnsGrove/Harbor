@@ -113,6 +113,14 @@
 	{#if !loaded}
 		<div class="callout"><span>Reading status…</span></div>
 	{:else if status}
+		{#if status.disk_used_pct !== undefined && status.disk_used_pct >= status.disk_warn_pct}
+			<div class="callout amb" role="status">
+				<span>
+					Disk is {status.disk_used_pct.toFixed(1)}% full (warning at {status.disk_warn_pct}%). Export
+					a copy, prune old archives, or delete media files — saves still work.
+				</span>
+			</div>
+		{/if}
 		<section class="panel" aria-label="Deployment">
 			<div class="row wrap">
 				<div class="grow">
@@ -205,6 +213,9 @@
 				<dd>
 					{#if status.disk_used_pct !== undefined}
 						{status.disk_used_pct.toFixed(1)}% ({Math.max(0, 100 - status.disk_used_pct).toFixed(1)}% left)
+						{#if status.disk_used_pct >= status.disk_warn_pct}
+							<span class="pill amb">Above {status.disk_warn_pct}% guardrail</span>
+						{/if}
 					{:else}
 						unavailable
 					{/if}

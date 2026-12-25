@@ -21,6 +21,7 @@ function statusFixture(overrides: Partial<StatusResponse> = {}): StatusResponse 
 		needs_attention: 1,
 		mirror_pending: 0,
 		disk_used_pct: 19.1,
+		disk_warn_pct: 85,
 		last_backup: new Date().toISOString(),
 		last_backup_bytes: 2 * 1024 * 1024,
 		last_link_check: '2026-12-25T00:04:24Z',
@@ -76,6 +77,27 @@ describe('settings status page', () => {
 		expect(text).toContain('worker unreachable');
 		expect(text).toContain('Stale');
 		expect(container.querySelectorAll('.pill.amb').length).toBeGreaterThanOrEqual(2);
+	});
+
+	it('warns above the storage guardrail with what to do, and stays quiet below it', async () => {
+		stubStatus(statusFixture({ disk_used_pct: 91.2, disk_warn_pct: 85 }));
+		const { container } = render(Page);
+		await waitFor(() => expect(container.textContent).toContain('Disk is 91.2% full'));
+		const text = container.textContent ?? '';
+		expect(text).toContain('warning at 85%');
+		expect(text).toMatch(/Export\s+a copy, prune old archives, or delete media files/);
+		expect(text).toContain('saves still work');
+		expect(text).toContain('Above 85% guardrail');
+		expect(container.querySelector('.callout.amb')).not.toBeNull();
+	});
+
+	it('shows no storage warning below the guardrail', async () => {
+		stubStatus(statusFixture({ disk_used_pct: 19.1, disk_warn_pct: 85 }));
+		const { container } = render(Page);
+		await waitFor(() => expect(container.textContent).toContain('19.1%'));
+		const text = container.textContent ?? '';
+		expect(text).not.toContain('Disk is 19.1% full');
+		expect(text).not.toContain('guardrail');
 	});
 
 	it('says when there is no Worker configured and shows what is waiting', async () => {

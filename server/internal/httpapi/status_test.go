@@ -133,6 +133,33 @@ func TestDiskUsedPctOmittedWhenTheFilesystemCannotBeRead(t *testing.T) {
 	}
 }
 
+// The storage guardrail is a warning threshold, never a save gate: /api/status
+// reports the configured percentage and a save still succeeds when the disk is
+// already above it.
+func TestStatusReportsDiskWarnPctAndSavesStillWork(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.DiskWarnPct = 1 // a threshold any real disk is already over
+	library, err := store.Open(cfg.DataDir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = library.Close() })
+
+	h := New(cfg, slog.New(slog.DiscardHandler), testAssets(), WithStore(library)).Handler()
+	body := decode(t, request(h, http.MethodGet, "/api/status", nil))
+	if body["disk_warn_pct"] != float64(1) {
+		t.Errorf("disk_warn_pct = %v, want 1", body["disk_warn_pct"])
+	}
+	if _, present := body["disk_used_pct"]; !present {
+		t.Error("disk_used_pct is missing; the page cannot compare it with the threshold")
+	}
+
+	rec := itemsRequest(h, http.MethodPost, "/api/items", map[string]any{"note": "still saves"})
+	if rec.Code != http.StatusCreated {
+		t.Errorf("POST /api/items above the guardrail = %d, want 201 (body %s)", rec.Code, rec.Body.String())
+	}
+}
+
 // A database that cannot be read must not make /api/status fail: the status
 // page is how "is it working?" gets answered, so it has to answer about a
 // broken database too (design.md §3).
