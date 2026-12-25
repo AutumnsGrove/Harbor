@@ -1083,13 +1083,24 @@ multipart upload. The database
   any restore, `harbor replay --since <snapshot time>` re-ingests the Worker's retained done jobs,
   so the gap between the snapshot and the disaster is refilled for every remote save. The app should never replace
   the database it is currently running on.
-- **Archive history:** one archive per item (`archives` PK is `item_id`). Scheduled re-archive
-  overwrites only when `content_hash` changes, so there is no version history — latest copy only.
+- **Archive history and retention (2026-12-24):** one archive per item (`archives` PK is
+  `item_id`); latest copy only, no version history. Because the R2 key scheme is fixed
+  (`archives/<item-id>/<kind>`), a changed page overwrites the same key in place — there are no
+  superseded keys to retain or expire. An object orphaned by a purge or failed write is deleted
+  through `cleanup_queue` or the daily Worker orphan sweep, which removes `archives/` objects with
+  no `renders` row; a purge queues all three fixed keys. Re-archive writes only when the normalised
+  `content_hash` changes (HTML) or bytes change (screenshot), so an unchanged page leaves the
+  archive row, `updated_at`, a cached PDF, and the R2 object alone.
 - **Archive render (2026-12-23):** `POST /render` runs one Browser Rendering session per page on the
   Worker, never the potato. It stores sanitised HTML (scripts, inline handlers and `javascript:`
   URLs removed), a 1200×630 JPEG screenshot and an on-demand A4 PDF straight to R2 at
   `archives/<item-id>/{html,screenshot,pdf}`, each capped at 20 MB and each stage independent so a
-  failed screenshot does not lose the HTML.
+  failed screenshot does not lose the HTML. Every changed-page render retakes the screenshot in the
+  same session; identical bytes are not rewritten. HTML's churn hash is over the sanitised HTML
+  after masking per-render volatile tokens (`mermaid-<epoch>` ids and their CSS selectors, CSP
+  `nonce`s, long numeric id/for/ARIA suffixes) via `normaliseForHash` in `worker/src/render.ts`;
+  D1 migration 0005 adds `renders.content_hash` while each artifact's `sha256` stays the digest of
+  the stored bytes.
 - **Single-file archive HTML (2026-12-24):** after the browser closes, the Worker's own inliner
   (no new dependency; +6.3 KiB raw / +3.2 KiB gzip in the bundle) fetches each external
   `<link rel=stylesheet>` and `<img src>` plus CSS `url()` images and embeds them as `<style>` blocks
@@ -1104,11 +1115,13 @@ multipart upload. The database
   archive screenshot → painted cover, never a broken image. List items carry `hasScreenshot` from
   one `archives` query per page; a failed cover falls through to the screenshot and a failed
   screenshot to the painted cover, while `coverSource: none` stays painted. Screenshots load from
-  R2 only when `HARBOR_R2_HOST` is set. Worker `renders` rows are transient proof for
+  R2 only when `HARBOR_R2_HOST` is set, which widens the CSP `img-src`/`frame-src` to exactly that
+  origin (keeping `'self'`).
+- **Archive queue, budget and viewer (2026-12-24):** Worker `renders` rows are transient proof for
   `/presign` and the orphan sweep; the potato's `archives` row is authoritative. Browser time is
   counted per UTC day in `browser_usage`; scheduled renders (link checker and backfill) stop at
-  450 s (75% of the free 600 s) while new saves and PDF requests are never blocked by that line. A
-  save queues an `archive_jobs` row in its own transaction; the archive loop drains priority jobs
+  **450 s (75% of the free 600 s)** while new saves and PDF requests are never blocked by that line.
+  A save queues an `archive_jobs` row in its own transaction; the archive loop drains priority jobs
   first and at most one scheduled job per pass, retries a failed or incomplete render 15 m then
   45 m, parks after three attempts and waits out a 429's Retry-After without counting an attempt.
   `SeedArchiveBackfill` queues existing URL items with no archive as scheduled jobs in batches.
@@ -1116,13 +1129,8 @@ multipart upload. The database
   only through short-lived presigned 302 redirects (HTML downloadable as an attachment, PDF generated
   once on demand and cached); the archived HTML appears only in an `<iframe sandbox="">`. A manual
   Refresh queues a fresh priority archive job for URL items in the same transaction as the
-  enrichment requeue; the Worker hashes each staged artifact and skips the R2 put/`renders` rewrite
-  when the key already holds the same sha256, and the potato's archive upsert skips an unchanged
-  row/`updated_at` (2026-12-24). HTML's churn hash is over the sanitised HTML after masking
-  per-render volatile tokens (`mermaid-<epoch>` ids and their CSS selectors, CSP `nonce`s, long
-  numeric id/for/ARIA suffixes) so generated diagram ids do not look like a change every render;
-  the mask list lives in `normaliseForHash` (`worker/src/render.ts`, migration 0005 adds
-  `renders.content_hash`).
+  enrichment requeue; the Worker skips the R2 `put`/`renders` rewrite when the key already holds the
+  same bytes or normalised hash, and the potato's archive upsert skips an unchanged row/`updated_at`.
 - **Disk guardrails:** per-file upload cap (~25 MB), a storage number in Settings, and a warning
   before the SD card gets close. The potato has room, but not infinite room.
 - **Export:** one command writes **JSON, Markdown, and Netscape HTML**, plus a `media/` folder and
