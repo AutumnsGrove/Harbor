@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/enrich"
 	"github.com/AutumnsGrove/Harbor/server/internal/fetch"
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
-	"github.com/AutumnsGrove/Harbor/server/internal/logsafe"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 	"github.com/AutumnsGrove/Harbor/web"
 )
@@ -39,7 +37,7 @@ func (f failingFetcher) Fetch(context.Context, string) (*enrich.FetchedPage, err
 // request log must still carry its request id, and no seed may survive.
 func TestLogsCarryRequestIDsAndNoSeededContent(t *testing.T) {
 	title := "PRIVATE-TITLE-" + redactionSeed
-	url := "https://private-" + redactionSeed + ".example/story"
+	url := "https://private-" + redactionSeed + ".example/story_(part,2)"
 	note := "PRIVATE-NOTE-" + redactionSeed
 
 	cfg := build.Config{
@@ -55,7 +53,7 @@ func TestLogsCarryRequestIDsAndNoSeededContent(t *testing.T) {
 		GlimmerToken:     "glimmer-" + redactionSeed,
 	}
 	var logged bytes.Buffer
-	log := logsafe.New(&logged, slog.LevelDebug, cfg.Secrets()...)
+	log := newLogger(&logged, cfg)
 
 	library, err := store.OpenWith(cfg.DataDir, log)
 	if err != nil {
@@ -146,24 +144,27 @@ func TestLogsCarryRequestIDsAndNoSeededContent(t *testing.T) {
 		t.Error("the log lost the item id, so it stopped being diagnostic")
 	}
 
-	// The seed must not appear anywhere: not in the title, the URL, the note,
-	// the query embedding path, a stored token, nor the fetch error's URL.
-	if strings.Contains(logged.String(), redactionSeed) {
-		for name, value := range map[string]string{
-			"title":      title,
-			"url":        url,
-			"note":       note,
-			"worker":     cfg.WorkerToken,
-			"openrouter": cfg.OpenRouterAPIKey,
-			"tavily":     cfg.TavilyAPIKey,
-			"glimmer":    cfg.GlimmerToken,
-			"url host":   "private-" + redactionSeed + ".example",
-			"summary":    "PRIVATE-SUMMARY-" + redactionSeed,
-		} {
-			if strings.Contains(logged.String(), value) {
-				t.Errorf("the %s leaked into the log", name)
-			}
+	// No seeded value may appear anywhere: not the title, the URL (parentheses
+	// and comma included), the note, a stored token, nor the fetch error's URL.
+	leaked := false
+	for name, value := range map[string]string{
+		"title":      title,
+		"url":        url,
+		"url host":   "private-" + redactionSeed + ".example",
+		"url tail":   "(part,2)",
+		"note":       note,
+		"summary":    "PRIVATE-SUMMARY-" + redactionSeed,
+		"worker":     cfg.WorkerToken,
+		"openrouter": cfg.OpenRouterAPIKey,
+		"tavily":     cfg.TavilyAPIKey,
+		"glimmer":    cfg.GlimmerToken,
+	} {
+		if strings.Contains(logged.String(), value) {
+			t.Errorf("the %s leaked into the log", name)
+			leaked = true
 		}
+	}
+	if leaked {
 		t.Fatalf("the log repeated a seeded value:\n%s", logged.String())
 	}
 	// The failed fetch was logged with its URL scrubbed rather than dropped.

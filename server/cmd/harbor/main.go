@@ -194,6 +194,14 @@ func enrichmentProcessor(cfg build.Config, library *store.Store, log *slog.Logge
 	return pipeline
 }
 
+// newLogger is the one logger Harbor runs on: JSON to w, with saved content
+// and configured secrets kept out of every line. serve calls it and the
+// seeded-content test calls it too, so dropping the redaction from production
+// fails that test rather than leaving it green against its own logger.
+func newLogger(w io.Writer, cfg build.Config) *slog.Logger {
+	return logsafe.New(w, slog.LevelInfo, cfg.Secrets()...)
+}
+
 // serve is the container's whole life: load the environment contract, build the
 // handler, listen, and stop cleanly when the orchestrator asks.
 func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) error {
@@ -202,7 +210,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		return fmt.Errorf("configuration is not usable:\n%w", err)
 	}
 
-	log := logsafe.New(stdout, slog.LevelInfo, cfg.Secrets()...)
+	log := newLogger(stdout, cfg)
 
 	// One owner per data directory. serve holds this for its whole life, so a
 	// restore can tell "the database is in use" without guessing from a pidfile

@@ -201,12 +201,15 @@ Rules that make it a real export rather than a data dump:
 - [x] Structured JSON logs with request ids; no titles, URLs, notes, or token material in logs (a test
       that scans the log encoder's output for a seeded secret).
       2026-12-25: `server/internal/logsafe` wraps the JSON handler with a `ReplaceAttr` that redacts
-      content and credential keys, scrubs URLs, bearer/query tokens and DNS lookup hostnames, and
-      replaces every configured secret (`build.Config.Secrets()`); `serve` builds its one logger
-      through it. `TestLogsCarryRequestIDsAndNoSeededContent` drives the HTTP surface and a failing
+      content and credential keys, scrubs URLs (through parentheses, commas and semicolons), bearer/query
+      tokens and DNS lookup hostnames, and replaces every configured secret (`build.Config.Secrets()`);
+      `serve` and the test both build the logger through `newLogger`, so dropping the wiring fails the
+      test. Model prose no longer enters errors or logs: `nova.writeShapeError` reports a short sha256
+      digest of an unreadable answer instead of its opening bytes, and model-provided kind/feel values
+      are not logged. `TestLogsCarryRequestIDsAndNoSeededContent` drives the HTTP surface and a failing
       enrichment with seeded title/URL/note/secrets and scans the encoder's output; fetch guard and
-      dead-link errors stop repeating the hostname. Unit tests cover groups, credential shapes and
-      short secrets.
+      dead-link errors stop repeating the hostname. Unit tests cover groups, credential shapes, URL
+      tails and short secrets.
 - [ ] Storage guardrail warning at a configurable threshold, with a one-line "what to do" (export,
       prune archives, delete media).
 - [ ] Meridian wiring on deploy day per the checklist (after `/healthz` and `/api/status` are real),

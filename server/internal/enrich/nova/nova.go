@@ -5,7 +5,9 @@ package nova
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +24,6 @@ import (
 	"github.com/AutumnsGrove/nova/provider"
 	provideror "github.com/AutumnsGrove/nova/provider/openrouter"
 
-	"github.com/AutumnsGrove/Harbor/server/internal/clip"
 	"github.com/AutumnsGrove/Harbor/server/internal/enrich"
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
@@ -246,7 +247,9 @@ func (c *Client) Feel(ctx context.Context, input enrich.FeelInput) (model.Feel, 
 	}
 	feel := model.Feel(strings.ToLower(strings.TrimSpace(answer.Choice)))
 	if !feel.Valid() {
-		return "", fmt.Errorf("nova feel: %q is not one of the eight", answer.Choice)
+		// The answer is model text; the error is logged, so it says only that
+		// the answer was outside the eight, not what it said (plans/12).
+		return "", errors.New("nova feel: the answer is not one of the eight")
 	}
 	return feel, nil
 }
@@ -343,6 +346,11 @@ func (c *Client) writeOnce(ctx context.Context, system string, input enrich.Cont
 // finish reason and the completion length are the whole difference between "the
 // model rambled", "the cap cut it off" and "the provider sent nothing", and the
 // bare JSON error on the item hid all three (issue #78).
+//
+// The answer itself is never repeated: this error is logged and stored in
+// items.last_error, and a malformed answer can begin with the page's title or
+// summary. A short digest keeps two attempts comparable without echoing model
+// prose (plans/12, log redaction).
 func writeShapeError(resp *provider.Response, parseErr error) error {
 	answer := strings.TrimSpace(resp.Message.Content)
 	switch {
@@ -353,8 +361,8 @@ func writeShapeError(resp *provider.Response, parseErr error) error {
 		return fmt.Errorf("nova write: the model answered with nothing (%s, %d completion tokens); the page was not the problem",
 			finishLabel(resp.FinishReason), resp.Usage.CompletionTokens)
 	default:
-		return fmt.Errorf("nova write: the answer was not JSON (%s, %d bytes, %d completion tokens): %w; it began %q",
-			finishLabel(resp.FinishReason), len(answer), resp.Usage.CompletionTokens, parseErr, head(answer, 80))
+		return fmt.Errorf("nova write: the answer was not JSON (%s, %d bytes, %d completion tokens, sha256 %s): %w",
+			finishLabel(resp.FinishReason), len(answer), resp.Usage.CompletionTokens, answerFingerprint(answer), parseErr)
 	}
 }
 
@@ -367,11 +375,12 @@ func finishLabel(reason string) string {
 	return "finish " + reason
 }
 
-// head returns the first n bytes of an answer, on a line, for an error message.
-// The cut lands on a rune: a model answering in a non-Latin script must not put a
-// broken byte into items.last_error (issue #90).
-func head(answer string, n int) string {
-	return clip.Text(strings.Join(strings.Fields(answer), " "), n)
+// answerFingerprint is the short digest an unreadable answer is reported by, so
+// a reader can tell whether two attempts returned the same shape without the
+// answers themselves reaching a log line or an error.
+func answerFingerprint(answer string) string {
+	sum := sha256.Sum256([]byte(answer))
+	return hex.EncodeToString(sum[:6])
 }
 
 // Embed turns one text into a vector. Nova's Roles enforces 1024 dimensions;

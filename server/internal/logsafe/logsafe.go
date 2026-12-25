@@ -36,9 +36,11 @@ var sensitiveKeys = map[string]bool{
 // The patterns scrub catches what a typed key cannot: a URL or a credential
 // inside an error message.
 var (
-	// urlPattern matches a scheme and everything up to whitespace or a
-	// delimiter; a URL in a log line is always incidental, never load-bearing.
-	urlPattern = regexp.MustCompile(`(?i)\b(?:https?|ftp|wss?)://[^\s"'<>(),;]+`)
+	// urlPattern matches a scheme and everything up to whitespace, a quote or an
+	// angle bracket. Parentheses, commas and semicolons stay inside the match:
+	// saved URLs routinely contain them (Wikipedia's `_(planet)`), and stopping
+	// at one would leave the tail of the URL in the line.
+	urlPattern = regexp.MustCompile(`(?i)\b(?:https?|ftp|wss?)://[^\s"'<>]+`)
 	// bearerPattern matches an Authorization header value if one ever reaches
 	// an error string.
 	bearerPattern = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+`)

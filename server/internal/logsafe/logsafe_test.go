@@ -75,6 +75,29 @@ func TestRedactScrubsCredentialShapes(t *testing.T) {
 	}
 }
 
+// A saved URL can carry parentheses, commas and semicolons; none of its tail
+// may survive after the scheme is replaced.
+func TestURLScrubTakesTheWholeURL(t *testing.T) {
+	cases := []struct{ name, input, tail string }{
+		{"wikipedia parens", "fetch: https://en.wikipedia.org/wiki/Mercury_(planet) answered 503", "(planet)"},
+		{"comma", "fetch: https://example.test/a,b answered 503", ",b"},
+		{"semicolon", "fetch: https://example.test/a;b answered 503", ";b"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			log := New(&out, slog.LevelInfo)
+			log.Warn("fetch failed", "error", errors.New(tc.input))
+			if strings.Contains(out.String(), tc.tail) {
+				t.Errorf("the URL tail %q survived: %s", tc.tail, out.String())
+			}
+			if !strings.Contains(out.String(), "[url]") {
+				t.Errorf("the URL was not replaced: %s", out.String())
+			}
+		})
+	}
+}
+
 // A group attribute is descended into; the handler must not let a title inside
 // one through just because its key is not at the top level.
 func TestRedactDescendsIntoGroups(t *testing.T) {

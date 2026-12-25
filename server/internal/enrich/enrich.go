@@ -511,7 +511,9 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		kind = classification.Kind
 		paywalled = classification.Paywalled
 		if !kind.Valid() {
-			e.Log.Warn("model returned a kind outside the twelve; using article", "item", item.ID, "kind", kind)
+			// The value is model text and could be anything the model wrote;
+			// the log says only that it was outside the twelve (plans/12).
+			e.Log.Warn("model returned a kind outside the twelve; using article", "item", item.ID)
 			kind = model.KindArticle
 		}
 	}
@@ -620,7 +622,7 @@ func (e *Enricher) enrich(ctx context.Context, item model.Item) error {
 		} else if feel.Valid() {
 			enrichment.CoverFeel = feel
 		} else {
-			e.Log.Warn("feel answer outside the eight; the seeded cover draws", "item", item.ID, "feel", feel)
+			e.Log.Warn("feel answer outside the eight; the seeded cover draws", "item", item.ID)
 		}
 	}
 	// ApplyEnrichment re-anchors the item's reader highlights in the same
