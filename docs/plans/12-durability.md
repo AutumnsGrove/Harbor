@@ -1,7 +1,10 @@
 # Phase 12 — Durability: export, backup, restore, status
 
 **Status:** 12a built and drilled on the potato 2026-11-23 (1,476 saves, backup → restore → identical
-counts); the clean-box-from-R2 half needs only the drill run; 12b planned · **Design refs:** [§11](../design.md#11-operations),
+counts); the clean-box-from-R2 half needs only the drill run; 12b in progress — status endpoint
+extended (needs_attention, real mirror_pending, last_backup_bytes, next_maintenance, poll loop state,
+vector cache) and Settings → Status page landed 2026-12-25; log redaction, storage guardrail,
+Meridian wiring and runbook additions remain · **Design refs:** [§11](../design.md#11-operations),
 [E2/E3/M4/L4](../open-questions.md) · **Depends on:** phase 2 · **Gate:** none · **Est:** ongoing, but the first pass is a weekend. This
 phase is built in **two passes** (below): 12a lands before the first real import, 12b alongside the
 later phases.
@@ -184,9 +187,17 @@ Rules that make it a real export rather than a data dump:
 
 **Status and guardrails**
 
-- [ ] `/api/status` exactly per meridian.md; `/healthz` still static and two-field.
-- [ ] Settings → Status: last poll, queue depth, needs-attention count, mirror pending, last backup,
+- [x] `/api/status` exactly per meridian.md; `/healthz` still static and two-field. 2026-12-25: the
+      meridian.md fields are all present; operational fields added for the Status page —
+      `needs_attention` (undismissed), real `mirror_pending` (media with no R2 key), `last_backup_bytes`,
+      `next_maintenance` (next 03:10 UTC backup slot), `poll_configured`/`last_poll`/`last_poll_ok`/
+      `next_poll`/`poll_error`, `vector_cache {vectors,dims,model,embedder}`. Tests pin the key
+      allowlist and a closed DB still answers 200; `/healthz` unchanged.
+- [x] Settings → Status: last poll, queue depth, needs-attention count, mirror pending, last backup,
       last link check, vector cache state, disk used, item count, version, next maintenance.
+      2026-12-25: `/settings/status` (linked from the Settings nav) polls `/api/status` every 15 s,
+      shows all fields, marks a failing/stale poll loop and a >36 h backup amber, and links Needs
+      attention when it is non-zero. 3 page tests cover the healthy, stale/failing and no-Worker states.
 - [ ] Structured JSON logs with request ids; no titles, URLs, notes, or token material in logs (a test
       that scans the log encoder's output for a seeded secret).
 - [ ] Storage guardrail warning at a configurable threshold, with a one-line "what to do" (export,

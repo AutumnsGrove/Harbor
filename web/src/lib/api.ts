@@ -22,6 +22,13 @@ export type VersionResponse = {
 };
 
 /** The counts-only contract in docs/meridian.md; the home page reads items_total. */
+export type VectorCacheStatus = {
+	vectors: number;
+	dims: number;
+	model: string;
+	embedder: boolean;
+};
+
 export type StatusResponse = {
 	status: string;
 	version: string;
@@ -30,10 +37,20 @@ export type StatusResponse = {
 	queue_depth: number;
 	failed: number;
 	saved_this_week: number;
+	/** Undismissed failures only; `failed` counts every failed row. */
+	needs_attention: number;
 	mirror_pending: number;
 	disk_used_pct?: number;
 	last_backup: string | null;
+	last_backup_bytes?: number;
 	last_link_check: string | null;
+	next_maintenance: string;
+	poll_configured: boolean;
+	last_poll: string | null;
+	last_poll_ok: string | null;
+	next_poll?: string;
+	poll_error?: string;
+	vector_cache: VectorCacheStatus;
 };
 
 export type AvailableResponse = {

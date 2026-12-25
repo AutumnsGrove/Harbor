@@ -381,7 +381,9 @@ func TestStatusIsCountsOnly(t *testing.T) {
 		switch key {
 		case "status", "version", "uptimeSeconds",
 			"items_total", "queue_depth", "failed", "saved_this_week",
-			"mirror_pending", "disk_used_pct", "last_backup", "last_link_check":
+			"needs_attention", "mirror_pending", "disk_used_pct", "last_backup", "last_backup_bytes",
+			"last_link_check", "next_maintenance", "poll_configured", "last_poll", "last_poll_ok",
+			"next_poll", "poll_error", "vector_cache":
 		default:
 			t.Errorf("GET /api/status exposes %q; the header-less exemption is counts only", key)
 		}

@@ -115,6 +115,20 @@ type Server struct {
 	// archiveClient presigns archive R2 keys and renders an on-demand PDF. Nil
 	// means the viewer says archives are not configured.
 	archiveClient ArchiveClient
+
+	// pollStatus reports the Worker poll loop's health for Settings → Status;
+	// nil means no Worker is configured.
+	pollStatus func() PollStatus
+}
+
+// PollStatus is what the Status page shows about the poll loop. Configured is
+// false when no Worker is set, so the page can say that instead of "never".
+type PollStatus struct {
+	Configured bool
+	LastPollAt time.Time
+	LastOKAt   time.Time
+	NextPollAt time.Time
+	LastError  string
 }
 
 // PendingSource is the Worker's read-only pending list (design.md §5). It is an
@@ -148,6 +162,11 @@ func WithPending(source PendingSource) Option {
 // implementation and threshold.
 func WithSimilarity(sim spaces.Similarity) Option {
 	return func(s *Server) { s.similarity = sim }
+}
+
+// WithPollStatus gives /api/status the Worker poll loop's last poll and error.
+func WithPollStatus(status func() PollStatus) Option {
+	return func(s *Server) { s.pollStatus = status }
 }
 
 // WithObjects lets a purge ask the Worker to delete R2 keys.

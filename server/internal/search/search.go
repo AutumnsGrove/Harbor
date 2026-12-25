@@ -193,6 +193,13 @@ func (c *Cache) Dims() int {
 	return 0
 }
 
+func (c *Cache) Model() string {
+	if s := c.snap.Load(); s != nil {
+		return s.model
+	}
+	return ""
+}
+
 // Upsert adds or replaces one item's vector, normalising on write.
 func (c *Cache) Upsert(itemID, model string, vec []float32) error {
 	if itemID == "" {

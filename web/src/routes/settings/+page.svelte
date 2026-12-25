@@ -275,6 +275,7 @@
 		<a href="/needs-attention">Needs attention</a>
 		<a href="#ai-usage">AI usage</a>
 		<a href="#recently-deleted">Recently deleted</a>
+		<a href="/settings/status">Status</a>
 	</nav>
 
 	<div class="sbody">

@@ -1178,9 +1178,15 @@ multipart upload. The database
   sets `dead` and keeps the last archive; a transient error sets `error` (a previous `dead` is
   confirmed, never reset to `error`); a 2xx sets `ok`, reviving a dead link. A re-render is queued only
   when the text hash changes, to limit churn.
-- **Observability:** structured JSON logs to stdout (captured by Docker) plus a Settings **Status**
-  page fed by the same counters. No telemetry, no external logging. The status page is the answer
-  to "is it actually working?" without reading `docker logs`.
+- **Observability (2026-12-25):** structured JSON logs to stdout (captured by Docker) plus a Settings
+  **Status** page at `/settings/status` fed by `/api/status`. No telemetry, no external logging. The
+  page shows version/uptime, item count/saved this week, enrichment queue depth, undismissed Needs
+  attention count, real mirror-pending count, the Worker poll loop's last poll/last good poll/next
+  poll/error, last backup with its size (amber when missing or older than 36 h), last link check,
+  disk used/left, vector cache {vectors, dims, model, embedder} and the next maintenance slot (next
+  03:10 UTC backup). `/api/status` stays counts/timestamps/loop state only — never titles or URLs —
+  and answers 200 even with a closed database. The page is the answer to "is it actually working?"
+  without reading `docker logs`.
 - **Deployment:** Docker Compose alongside the other potato services. `/healthz` stays static and
   two-field; the poll loop's last-success timestamp lives on `/api/status` and the Status page.
 
