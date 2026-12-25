@@ -1185,7 +1185,8 @@ multipart upload. The database
   DNS lookup hostnames are scrubbed from error text, and the configured secrets
   (`build.Config.Secrets()`) are replaced, so a log line never carries a title, URL, note or token.
   Model-produced prose is kept out at the call site too: an unreadable Nova answer is reported by its
-  sha256 digest rather than its opening bytes. The
+  sha256 digest rather than its opening bytes, and decider validation errors drop the quoted model
+  values they carry. The
   page shows version/uptime, item count/saved this week, enrichment queue depth, undismissed Needs
   attention count, real mirror-pending count, the Worker poll loop's last poll/last good poll/next
   poll/error, last backup with its size (amber when missing or older than 36 h), last link check,

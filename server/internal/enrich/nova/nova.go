@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -191,7 +192,7 @@ func (c *Client) Decide(ctx context.Context, input enrich.ClassifyInput) (enrich
 		if resp != nil {
 			c.recordIfBilled(ctx, "classify", classifyModel, resp.Model, resp.Usage)
 		}
-		return enrich.Classification{}, fmt.Errorf("nova classify: %w", err)
+		return enrich.Classification{}, deciderError("classify", err)
 	}
 	// Recorded before the answer is validated: the provider answered and billed,
 	// and a rejected answer is still a paid call (issue #52).
@@ -237,7 +238,7 @@ func (c *Client) Feel(ctx context.Context, input enrich.FeelInput) (model.Feel, 
 		if resp != nil {
 			c.recordIfBilled(ctx, "feel", classifyModel, resp.Model, resp.Usage)
 		}
-		return "", fmt.Errorf("nova feel: %w", err)
+		return "", deciderError("feel", err)
 	}
 	c.logUsage(ctx, "feel", classifyModel, resp.Model, resp.Usage)
 
@@ -253,6 +254,30 @@ func (c *Client) Feel(ctx context.Context, input enrich.FeelInput) (model.Feel, 
 	}
 	return feel, nil
 }
+
+// deciderQuotePattern matches one Go-quoted string in a decider error. Nova's
+// validation errors quote the value the model wrote — the invalid choice, a
+// probability key, an answer kind, an unasked question — with %q.
+var deciderQuotePattern = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// deciderError wraps a decider failure with the surface name and replaces the
+// quoted values in it. Those values are model text and can be anything the
+// model wrote, including a page's title or summary; the error is logged and
+// stored on the row, so it keeps the diagnosis (which question failed and how)
+// and loses the model's words (plans/12, log redaction).
+func deciderError(surface string, err error) error {
+	return fmt.Errorf("nova %s: %w", surface, quotedTextFree{err: err})
+}
+
+// quotedTextFree is an error with the same cause and a message whose quoted
+// values are replaced. Unwrap keeps errors.Is and errors.As working.
+type quotedTextFree struct{ err error }
+
+func (e quotedTextFree) Error() string {
+	return deciderQuotePattern.ReplaceAllString(e.err.Error(), `"[redacted]"`)
+}
+
+func (e quotedTextFree) Unwrap() error { return e.err }
 
 // Write asks for the cleaned title, summary and tags as one strict JSON object.
 //

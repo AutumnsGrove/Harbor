@@ -104,9 +104,12 @@ func TestFeelRejectsAnInventedOrMissingAnswer(t *testing.T) {
 	}
 	// A wire validation rejection (the real decider rejecting the response) is
 	// just an error here; the pipeline swallows it and the fallback cover draws.
-	_, err := testClient(&fakeDecide{err: errors.New("answer chose \"purple\", which is not one of its criteria")}).
+	_, err := testClient(&fakeDecide{err: errors.New(`decide: answer "feel" chose "purple", which is not one of its criteria`)}).
 		Feel(context.Background(), enrich.FeelInput{Title: "T"})
 	if err == nil || !strings.Contains(err.Error(), "not one of its criteria") {
 		t.Errorf("wire rejection error = %v, want it surfaced", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "purple") {
+		t.Errorf("wire rejection error = %v, want the model's choice dropped", err)
 	}
 }

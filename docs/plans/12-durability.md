@@ -206,7 +206,9 @@ Rules that make it a real export rather than a data dump:
       `serve` and the test both build the logger through `newLogger`, so dropping the wiring fails the
       test. Model prose no longer enters errors or logs: `nova.writeShapeError` reports a short sha256
       digest of an unreadable answer instead of its opening bytes, and model-provided kind/feel values
-      are not logged. `TestLogsCarryRequestIDsAndNoSeededContent` drives the HTTP surface and a failing
+      are not logged. Decider validation errors drop their quoted model values (invalid choices,
+      probability keys, answer kinds, unasked question names) before `Decide`/`Feel` wrap them, keeping
+      the diagnosis and the error chain. `TestLogsCarryRequestIDsAndNoSeededContent` drives the HTTP surface and a failing
       enrichment with seeded title/URL/note/secrets and scans the encoder's output; fetch guard and
       dead-link errors stop repeating the hostname. Unit tests cover groups, credential shapes, URL
       tails and short secrets.
