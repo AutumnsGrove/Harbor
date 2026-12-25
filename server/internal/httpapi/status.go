@@ -44,15 +44,31 @@ func diskUsedPct(dir string) *float64 {
 //
 // nil means there has never been a backup, which is the fact the tile should
 // show rather than a confident zero.
-func lastBackupAt(dir string) *time.Time {
+func lastBackupInfo(dir string) (when *time.Time, bytes *int64) {
 	backups, err := backup.List(dir)
 	if err != nil || len(backups) == 0 {
 		// A missing directory means no backup has ever been taken, which is the
 		// same answer as a directory with nothing in it. A read error is rare
 		// enough that a null field is better than a failed status page.
-		return nil
+		return nil, nil
 	}
 	// List is newest first and each Date comes from the name.
 	newest := backups[0].Date.UTC()
-	return &newest
+	size := backups[0].Bytes
+	return &newest, &size
+}
+
+func lastBackupAt(dir string) *time.Time {
+	when, _ := lastBackupInfo(dir)
+	return when
+}
+
+// nextMaintenanceAt is the next nightly backup slot (03:10 UTC, the host timer
+// in deploy/harbor-backup.timer). The Status page calls it "next maintenance".
+func nextMaintenanceAt(now time.Time) time.Time {
+	t := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 3, 10, 0, 0, time.UTC)
+	if !t.After(now.UTC()) {
+		t = t.AddDate(0, 0, 1)
+	}
+	return t
 }

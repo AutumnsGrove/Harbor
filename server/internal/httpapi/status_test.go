@@ -6,10 +6,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/linkcheck"
+	"github.com/AutumnsGrove/Harbor/server/internal/model"
+	"github.com/AutumnsGrove/Harbor/server/internal/search"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
 )
 
@@ -168,5 +171,93 @@ func TestStatusReportsLastLinkCheck(t *testing.T) {
 	body := decode(t, request(h, http.MethodGet, "/api/status", nil))
 	if got := body["last_link_check"]; got != "2026-12-24T09:30:00Z" {
 		t.Errorf("last_link_check = %v, want 2026-12-24T09:30:00Z", got)
+	}
+}
+
+func TestStatusReportsOperationalFields(t *testing.T) {
+	cfg := testConfig(t)
+	library, err := store.Open(cfg.DataDir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = library.Close() })
+	ctx := context.Background()
+
+	for _, id := range []string{"a", "b"} {
+		if _, err := library.CreateItem(ctx, store.ItemInput{ID: id, Note: "x"}); err != nil {
+			t.Fatalf("CreateItem(%s): %v", id, err)
+		}
+	}
+	if _, err := library.RecordEnrichmentFailure(ctx, "a", "boom", nil); err != nil {
+		t.Fatalf("RecordEnrichmentFailure(a): %v", err)
+	}
+	if err := library.DismissAttention(ctx, "a"); err != nil {
+		t.Fatalf("DismissAttention: %v", err)
+	}
+	if _, err := library.RecordEnrichmentFailure(ctx, "b", "boom", nil); err != nil {
+		t.Fatalf("RecordEnrichmentFailure(b): %v", err)
+	}
+	sha := strings.Repeat("a", 64)
+	if _, err := library.AddMedia(ctx, model.Media{
+		ItemID: "a", Kind: model.MediaImage, SHA256: sha, LocalPath: "aa/" + sha,
+	}); err != nil {
+		t.Fatalf("AddMedia: %v", err)
+	}
+
+	backups := filepath.Join(cfg.DataDir, "backups")
+	if err := os.MkdirAll(backups, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(backups, "harbor-20261224T031000Z.db.zst"), []byte("zipped!"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cache := search.NewCache()
+	if err := cache.Load([]search.Embedding{{ItemID: "a", Model: "test-model", Vec: []float32{3, 4}}}); err != nil {
+		t.Fatalf("cache.Load: %v", err)
+	}
+	pollAt := time.Date(2026, 12, 24, 3, 0, 0, 0, time.UTC)
+	srv := New(cfg, slog.New(slog.DiscardHandler), testAssets(),
+		WithStore(library), WithSearch(cache, nil),
+		WithPollStatus(func() PollStatus {
+			return PollStatus{
+				Configured: true, LastPollAt: pollAt, LastOKAt: pollAt.Add(-time.Minute),
+				NextPollAt: pollAt.Add(30 * time.Second), LastError: "worker unreachable",
+			}
+		}))
+	srv.now = func() time.Time { return time.Date(2026, 12, 24, 2, 0, 0, 0, time.UTC) }
+
+	body := decode(t, request(srv.Handler(), http.MethodGet, "/api/status", nil))
+	if body["failed"] != float64(2) || body["needs_attention"] != float64(1) {
+		t.Errorf("failed/needs_attention = %v/%v, want 2/1", body["failed"], body["needs_attention"])
+	}
+	if body["mirror_pending"] != float64(1) {
+		t.Errorf("mirror_pending = %v, want 1", body["mirror_pending"])
+	}
+	if body["last_backup_bytes"] != float64(7) {
+		t.Errorf("last_backup_bytes = %v, want 7", body["last_backup_bytes"])
+	}
+	if body["poll_configured"] != true || body["last_poll"] != "2026-12-24T03:00:00Z" ||
+		body["last_poll_ok"] != "2026-12-24T02:59:00Z" || body["poll_error"] != "worker unreachable" ||
+		body["next_poll"] != "2026-12-24T03:00:30Z" {
+		t.Errorf("poll fields = configured %v last %v ok %v next %v err %v", body["poll_configured"], body["last_poll"], body["last_poll_ok"], body["next_poll"], body["poll_error"])
+	}
+	if body["next_maintenance"] != "2026-12-24T03:10:00Z" {
+		t.Errorf("next_maintenance = %v, want 03:10 UTC", body["next_maintenance"])
+	}
+	vc, ok := body["vector_cache"].(map[string]any)
+	if !ok || vc["vectors"] != float64(1) || vc["dims"] != float64(2) || vc["model"] != "test-model" || vc["embedder"] != false {
+		t.Errorf("vector_cache = %v", body["vector_cache"])
+	}
+}
+
+func TestNextMaintenanceRollsPastTheSlot(t *testing.T) {
+	before := time.Date(2026, 12, 24, 2, 0, 0, 0, time.UTC)
+	after := time.Date(2026, 12, 24, 4, 0, 0, 0, time.UTC)
+	if got := nextMaintenanceAt(before); !got.Equal(time.Date(2026, 12, 24, 3, 10, 0, 0, time.UTC)) {
+		t.Errorf("before slot = %v", got)
+	}
+	if got := nextMaintenanceAt(after); !got.Equal(time.Date(2026, 12, 25, 3, 10, 0, 0, time.UTC)) {
+		t.Errorf("after slot = %v", got)
 	}
 }

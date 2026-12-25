@@ -421,3 +421,25 @@ func TestCreatedAtIsStoredInThePackageLayout(t *testing.T) {
 		t.Errorf("created_at = %v, want %v", parsed, m.CreatedAt.UTC())
 	}
 }
+
+func TestMirrorPendingCount(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	url := "https://example.test/m"
+	if _, err := s.CreateItem(ctx, ItemInput{ID: "m", URL: &url, Title: "m"}); err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+	if n, err := s.MirrorPendingCount(ctx); err != nil || n != 0 {
+		t.Fatalf("empty MirrorPendingCount = %d, %v", n, err)
+	}
+	shaA, shaB := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if _, err := s.AddMedia(ctx, model.Media{ItemID: "m", Kind: model.MediaImage, SHA256: shaA, LocalPath: "aa/" + shaA}); err != nil {
+		t.Fatalf("AddMedia(a): %v", err)
+	}
+	if _, err := s.AddMedia(ctx, model.Media{ItemID: "m", Kind: model.MediaImage, SHA256: shaB, LocalPath: "bb/" + shaB, R2Key: "media/bb/" + shaB}); err != nil {
+		t.Fatalf("AddMedia(b): %v", err)
+	}
+	if n, err := s.MirrorPendingCount(ctx); err != nil || n != 1 {
+		t.Errorf("MirrorPendingCount = %d, %v; want 1 unmirrored", n, err)
+	}
+}

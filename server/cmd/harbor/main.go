@@ -269,6 +269,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 	var doors httpapi.DoorSource
 	var objects purge.ObjectDeleter
 	var archiveClient httpapi.ArchiveClient
+	var pollLoop *queue.Loop
 	switch {
 	case cfg.WorkerURL == "" && cfg.WorkerToken == "":
 		log.Warn("no Worker configured; remote saves will not be pulled", "env", build.EnvWorkerURL)
@@ -283,7 +284,8 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		doors = client
 		objects = client
 		archiveClient = client
-		go queue.NewLoop(queue.NewIngestor(client, library, log)).Run(workCtx)
+		pollLoop = queue.NewLoop(queue.NewIngestor(client, library, log))
+		go pollLoop.Run(workCtx)
 		go (&archive.Loop{Store: library, Renderer: client, Log: log}).Run(workCtx)
 	}
 
@@ -316,8 +318,24 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 	}
 
 	server := &http.Server{
-		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithArchiveClient(archiveClient), httpapi.WithSimilarity(spaces.CacheSimilarity{Cache: searchCache, Threshold: cfg.SimilarityThreshold}), httpapi.WithSearch(searchCache, embedder), glimmerOpt).Handler(),
+		Addr: fmt.Sprintf(":%d", cfg.Port),
+		Handler: httpapi.New(cfg, log, web.Assets(),
+			httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors),
+			httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithArchiveClient(archiveClient),
+			httpapi.WithSimilarity(spaces.CacheSimilarity{Cache: searchCache, Threshold: cfg.SimilarityThreshold}),
+			httpapi.WithSearch(searchCache, embedder),
+			httpapi.WithPollStatus(func() httpapi.PollStatus {
+				if pollLoop == nil {
+					return httpapi.PollStatus{}
+				}
+				st := pollLoop.Status()
+				return httpapi.PollStatus{
+					Configured: true, LastPollAt: st.LastPollAt, LastOKAt: st.LastOKAt,
+					NextPollAt: st.NextPollAt, LastError: st.LastError,
+				}
+			}),
+			glimmerOpt,
+		).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,
