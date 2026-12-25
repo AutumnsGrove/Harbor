@@ -4,7 +4,8 @@
 counts); the clean-box-from-R2 half needs only the drill run; 12b in progress — status endpoint
 extended (needs_attention, real mirror_pending, last_backup_bytes, next_maintenance, poll loop state,
 vector cache) and Settings → Status page landed 2026-12-25; log redaction landed 2026-12-25; storage
-guardrail, Meridian wiring and runbook additions remain · **Design refs:** [§11](../design.md#11-operations),
+guardrail landed 2026-12-25; runbook disaster-recovery sections landed 2026-12-25; Meridian wiring
+check remains · **Design refs:** [§11](../design.md#11-operations),
 [E2/E3/M4/L4](../open-questions.md) · **Depends on:** phase 2 · **Gate:** none · **Est:** ongoing, but the first pass is a weekend. This
 phase is built in **two passes** (below): 12a lands before the first real import, 12b alongside the
 later phases.
@@ -221,8 +222,14 @@ Rules that make it a real export rather than a data dump:
       threshold and that a save still returns 201 above it (warns, never blocks).
 - [ ] Meridian wiring on deploy day per the checklist (after `/healthz` and `/api/status` are real),
       not before.
-- [ ] `docs/runbook.md` covers: deploy, update, rollback, backup verify, restore, lost Worker, lost R2,
+- [x] `docs/runbook.md` covers: deploy, update, rollback, backup verify, restore, lost Worker, lost R2,
       lost potato (what's recoverable and what isn't).
+      2026-12-25: added a "Start here: Settings → Status" pointer (with the `HARBOR_R2_HOST` env note),
+      and Disaster recovery sections for Lost Worker (rebuild from worker/README, manual
+      `pnpm migrate`, D1 gap, door-token hashes), Lost R2 (local media survives, archives/intake do
+      not, re-render + recreate buckets) and Lost potato (DB + media together, `harbor replay
+      --since`, what exists only on the dead SD card). Disk-full symptom now points at the
+      `HARBOR_DISK_WARN_PCT` guardrail.
 
 ## Exit criteria
 
