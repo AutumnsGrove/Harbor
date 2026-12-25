@@ -1,6 +1,6 @@
 # Phase 11 — Archive and link rot
 
-**Status:** in progress — slice 1 (2026-12-23): the Worker `/render` route (one Browser
+**Status:** ✅ complete (2026-12-24) — slice 1 (2026-12-23): the Worker `/render` route (one Browser
 Rendering session per page, per-stage HTML/screenshot/PDF into `archives/<item-id>/<kind>`, scripts
 stripped, 20 MB caps), the `renders`/`browser_usage` D1 migration, archive presigning and orphan
 sweep, and the 450 s scheduled browser budget are in. Slice 2 (2026-12-23): the server `archive`
