@@ -46,6 +46,7 @@ const (
 	EnvGlimmerURL       = "HARBOR_GLIMMER_URL"
 	EnvGlimmerToken     = "HARBOR_GLIMMER_TOKEN"
 	EnvR2Host           = "HARBOR_R2_HOST"
+	EnvDiskWarnPct      = "HARBOR_DISK_WARN_PCT"
 )
 
 // Dev defaults. They are the only defaults: docker mode insists on being told
@@ -69,6 +70,11 @@ const (
 	// repeated here because build owns the environment contract and does not
 	// import feature packages.
 	defaultSimilarityThreshold = 0.75
+
+	// defaultDiskWarnPct is the disk-usage percentage that turns on the storage
+	// guardrail warning on Settings → Status. It only warns; a save is never
+	// refused because of the disk (plans/12).
+	defaultDiskWarnPct = 85
 )
 
 // Config is the whole environment contract of the binary (design.md §3). Load
@@ -126,6 +132,11 @@ type Config struct {
 	// img-src and frame-src so screenshots and the sandboxed archive iframe
 	// can load from R2 (design.md §11).
 	R2Host string
+
+	// DiskWarnPct is the filesystem-used percentage at which Settings → Status
+	// shows the storage guardrail warning (HARBOR_DISK_WARN_PCT, 1–100, default
+	// 85). The UI warns; the server never blocks a save on the disk.
+	DiskWarnPct int
 }
 
 // Secrets lists every credential this config carries, for the log handler to
@@ -244,6 +255,11 @@ func Load(getenv func(string) string) (Config, error) {
 		reject("%s %q is not a hostname (host only, no scheme, port, path or wildcard)", EnvR2Host, r2Host)
 	}
 
+	diskWarnPct, err := parseInt(getenv(EnvDiskWarnPct), defaultDiskWarnPct, 1, 100)
+	if err != nil {
+		reject("%s: %v", EnvDiskWarnPct, err)
+	}
+
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)
 	}
@@ -268,6 +284,7 @@ func Load(getenv func(string) string) (Config, error) {
 		GlimmerURL:          glimmerURL,
 		GlimmerToken:        glimmerToken,
 		R2Host:              r2Host,
+		DiskWarnPct:         diskWarnPct,
 	}, nil
 }
 

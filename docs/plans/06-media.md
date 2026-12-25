@@ -121,7 +121,8 @@ web/src/lib/components/MediaGrid.svelte, Lightbox.svelte, PdfBadge.svelte
 - [ ] Worker `PUT /mirror/<key>` (potato scope; scope-matrix test; 25 MB cap) and the mirror loop:
       batch of 10, exponential retry, `mirror_pending` count for the Status page.
 - [ ] Storage accounting: bytes by kind, count of files, disk free; the guardrail warning at a
-      configurable threshold (design §11).
+      configurable threshold (design §11). 2026-12-25: the disk-free/guardrail half landed in 12b
+      (`HARBOR_DISK_WARN_PCT` and the Settings → Status warning); bytes by kind and file counts remain.
 - [ ] Composer now actually attaches images; item page shows the gallery; lightbox with keyboard
       navigation; PDF card shows a page-count/first-page thumbnail.
 - [ ] Settings → Data shows storage numbers; `docs/storage.md` explains the layout and the recovery

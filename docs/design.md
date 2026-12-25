@@ -1132,7 +1132,10 @@ multipart upload. The database
   enrichment requeue; the Worker skips the R2 `put`/`renders` rewrite when the key already holds the
   same bytes or normalised hash, and the potato's archive upsert skips an unchanged row/`updated_at`.
 - **Disk guardrails:** per-file upload cap (~25 MB), a storage number in Settings, and a warning
-  before the SD card gets close. The potato has room, but not infinite room.
+  before the SD card gets close. The potato has room, but not infinite room. The threshold is
+  `HARBOR_DISK_WARN_PCT` (1–100, default 85, exposed as `disk_warn_pct` on `/api/status`) and
+  Settings → Status shows the amber callout with a one-line what-to-do: export a copy, prune old
+  archives, or delete media files. Saves still work — the guardrail warns, never blocks a save.
 - **Export:** one command writes **JSON, Markdown, and Netscape HTML**, plus a `media/` folder and
   manifest so the export is restorable and readable without the app. Data ownership is the point —
   never build a roach motel like mymind's one-way export.
@@ -1190,7 +1193,7 @@ multipart upload. The database
   page shows version/uptime, item count/saved this week, enrichment queue depth, undismissed Needs
   attention count, real mirror-pending count, the Worker poll loop's last poll/last good poll/next
   poll/error, last backup with its size (amber when missing or older than 36 h), last link check,
-  disk used/left, vector cache {vectors, dims, model, embedder} and the next maintenance slot (next
+  disk used/left and the storage guardrail warning against the configured threshold, vector cache {vectors, dims, model, embedder} and the next maintenance slot (next
   03:10 UTC backup). `/api/status` stays counts/timestamps/loop state only — never titles or URLs —
   and answers 200 even with a closed database. The page is the answer to "is it actually working?"
   without reading `docker logs`.

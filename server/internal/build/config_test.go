@@ -44,6 +44,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 defaultGID,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 			},
 		},
 		{
@@ -63,6 +64,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 1001,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 			},
 		},
 		{
@@ -80,6 +82,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 defaultGID,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 				DevNoAuth:           true,
 			},
 		},
@@ -102,6 +105,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 defaultGID,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 			},
 		},
 		{
@@ -122,6 +126,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 defaultGID,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 				WorkerURL:           "https://harbor-worker.example.workers.dev",
 				WorkerToken:         "door-token",
 				OpenRouterAPIKey:    "sk-or-test",
@@ -407,6 +412,30 @@ func TestLoadSimilarityThreshold(t *testing.T) {
 	for _, bad := range []string{"0", "-0.2", "1.5", "NaN", "high"} {
 		if _, err := Load(env(merged(dockerEnv(), map[string]string{EnvSimilarity: bad}))); err == nil {
 			t.Errorf("%s=%q was accepted", EnvSimilarity, bad)
+		}
+	}
+}
+
+// The storage guardrail threshold is configurable and validated at boot: a
+// zero or over-100 percentage would either warn on every page or never warn.
+func TestLoadDiskWarnPct(t *testing.T) {
+	cfg, err := Load(env(merged(dockerEnv(), map[string]string{EnvDiskWarnPct: "90"})))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.DiskWarnPct != 90 {
+		t.Errorf("DiskWarnPct = %d, want 90", cfg.DiskWarnPct)
+	}
+	unset, err := Load(env(dockerEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if unset.DiskWarnPct != defaultDiskWarnPct {
+		t.Errorf("DiskWarnPct = %d, want the %d default", unset.DiskWarnPct, defaultDiskWarnPct)
+	}
+	for _, bad := range []string{"0", "101", "-5", "eighty"} {
+		if _, err := Load(env(merged(dockerEnv(), map[string]string{EnvDiskWarnPct: bad}))); err == nil {
+			t.Errorf("%s=%q was accepted", EnvDiskWarnPct, bad)
 		}
 	}
 }
