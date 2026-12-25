@@ -19,8 +19,16 @@ text-hash gate queues one scheduled re-render only on change, `task_runs` + `las
 on cards and item page, `items.paywalled` persisted from the classifier (migration 0011),
 `archive.updatedAt` and "archived on <date>" beside a dead badge. Manual Refresh re-archive
 (2026-12-24): `BulkRefresh` queues a priority archive job for URL items, and the Worker skips the
-R2 put/renders rewrite when the artifact's hash is unchanged. Remaining: phase finish (demo, design
-caps/retention, progress tick) · **Design refs:** [§5](../design.md#5-save-path) (archives),
+R2 put/renders rewrite when the artifact's normalised hash/bytes are unchanged; `normaliseForHash`
+masks per-render volatile tokens (`mermaid-<epoch>` ids/CSS selectors, nonces, long numeric id
+suffixes) so generated ids do not churn (migration `0005_render_content_hash.sql`). **Phase finish
+(2026-12-24):** design §11 records the caps, retention and scheduler parameters; real-library demo
+run against r595.808b927 / Worker 4f7be2f — screenshot 1200×630 from R2, sandboxed iframe rendered
+the archived article, HTML download attachment script-free with inlined data URIs, dead link badge
++ archived date with archive retained, quieter error badge, cached/on-demand PDF 200
+`application/pdf`, and a live double render returning identical normalised `content_hash` without
+rewriting `renders`. Known pre-existing console noise: app-wide `style-src` inline-style notices
+from layout/wordmark/SvelteKit announcer, unrelated to archive routes · **Design refs:** [§5](../design.md#5-save-path) (archives),
 [§11](../design.md#11-operations) (link checking, archive history), [C2/K5/L3](../open-questions.md)
 **Depends on:** phases 1, 3 · **Gate:**
 [S4](spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session) · **Est:** a weekend
@@ -205,8 +213,13 @@ web/src/lib/components/LinkBadge.svelte     dead / paywalled / error
       `/objects` deletes archive keys and their `renders` proof; the daily sweep deletes
       `archives/` objects with no renders row. `/presign` signs an archive key only when a renders
       row proves the Worker wrote it. 2026-12-23.
-- [ ] Update design.md §11 with the exact caps, the retention rule for superseded archives, and the
-      scheduler's parameters as built.
+- [x] Update design.md §11 with the exact caps, the retention rule for superseded archives, and the
+      scheduler's parameters as built. 2026-12-24: §11 has the 20 MB artifact/archive caps, 200 KiB
+      per-asset inlining cap with 5 s/10 s timeouts, 450 s scheduled browser budget, 30-day min age,
+      7-day recheck, 50/day checker cap, stable ordering and `task_runs` state; archive history and
+      retention records fixed keys overwritten in place only on a changed normalised hash/bytes,
+      latest copy only, purge queues all three keys, daily orphan sweep removes `archives/` objects
+      with no `renders` proof.
 
 ## Exit criteria
 
@@ -264,8 +277,19 @@ Demo:
   body read capped before over-cap bytes stay in memory), finished HTML under 20 MB; 5 s per-asset
   timeout and 10 s overall inline deadline; skipped assets keep their original URL and are counted
   (`inlined`/`skipped` logged per render).
-- Superseded-archive retention (delete immediately vs 30-day sweep).
-- Scheduler parameters: age threshold, daily cap, re-check interval.
+- Superseded-archive retention — **settled 2026-12-24:** fixed key per kind is overwritten in
+  place only when the normalised `content_hash`/bytes change; no superseded keys exist and no
+  version history is kept. Purge queues all three fixed keys; the daily orphan sweep deletes any
+  `archives/` object with no `renders` row.
+- Scheduler parameters — **settled 2026-12-24:** ready URL items saved >30 days ago and not checked
+  in 7 days, ordered never-checked → oldest-checked → oldest-saved → seq, **≤50 per UTC day** counted
+  from `last_checked_at`, one pass per UTC day recorded in `task_runs` (`link_check`); an interrupted
+  slice resumes because each item is stamped as it goes and the task run is written only on a
+  complete pass.
+- Whether screenshots are re-taken on every re-archive — **settled 2026-12-24:** every changed-page
+  render retakes the screenshot in the same browser session; the link checker only queues a render
+  on a changed text hash, a manual Refresh renders but identical screenshot bytes are not put to R2,
+  and a cached PDF is cleared only when HTML or screenshot actually changed.
 - Daily browser budget — **settled 2026-12-23:** 450 s scheduled per UTC day (75% of the 600 s free
   allowance), 150 s left for new saves; tracked in the Worker.
 - Archive request shape (2026-12-23): `{item_id, url, kinds?, scheduled?}` — `item_id` is needed for
@@ -283,4 +307,3 @@ Demo:
   A purge while a render is in flight queues the Worker's returned keys into `cleanup_queue` inside
   the same transaction that detects the missing item; if that write fails the loop retries the
   keys from memory on the next pass.
-- Whether screenshots are re-taken on every re-archive or only when the page changed.
