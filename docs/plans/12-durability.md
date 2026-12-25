@@ -1,11 +1,11 @@
 # Phase 12 — Durability: export, backup, restore, status
 
 **Status:** 12a built and drilled on the potato 2026-11-23 (1,476 saves, backup → restore → identical
-counts); the clean-box-from-R2 half needs only the drill run; 12b in progress — status endpoint
-extended (needs_attention, real mirror_pending, last_backup_bytes, next_maintenance, poll loop state,
-vector cache) and Settings → Status page landed 2026-12-25; log redaction landed 2026-12-25; storage
-guardrail landed 2026-12-25; runbook disaster-recovery sections landed 2026-12-25; Meridian wiring
-check remains · **Design refs:** [§11](../design.md#11-operations),
+counts); the clean-box-from-R2 half needs only the drill run; 12b built and live 2026-12-25 — status
+endpoint extended (needs_attention, real mirror_pending, last_backup_bytes, next_maintenance, poll
+loop state, vector cache) and Settings → Status page, log redaction, storage guardrail, runbook
+disaster-recovery sections and Meridian wiring verified; human demo items remain (stale-backup amber,
+`/healthz` under load) · **Design refs:** [§11](../design.md#11-operations),
 [E2/E3/M4/L4](../open-questions.md) · **Depends on:** phase 2 · **Gate:** none · **Est:** ongoing, but the first pass is a weekend. This
 phase is built in **two passes** (below): 12a lands before the first real import, 12b alongside the
 later phases.
@@ -220,8 +220,16 @@ Rules that make it a real export rather than a data dump:
       threshold ("Disk is X% full (warning at N%)… export a copy, prune old archives, or delete media
       files — saves still work") and a pill in the Disk used row. A status test pins the reported
       threshold and that a save still returns 201 above it (warns, never blocks).
-- [ ] Meridian wiring on deploy day per the checklist (after `/healthz` and `/api/status` are real),
+- [x] Meridian wiring on deploy day per the checklist (after `/healthz` and `/api/status` are real),
       not before.
+      2026-12-25 read-only check on the potato: `~/Meridian/config.yaml` has the `harbor` tile (health
+      `/healthz` status=ok, vital `saved_this_week`, control restart/stop/start/update),
+      `/etc/meridian/targets.json` has `targets.harbor` (compose `/home/autumn/Harbor`, service
+      `harbor`, update unit `harbor-update.service`), `/etc/meridian/observe.json` lists
+      `harbor-update.path`, and `meridian doctor --allowlist` reports Harbor environment/url/health/
+      saved/control all ok (saved: 6). `~/Meridian/control/outbox/audit.jsonl` has successful harbor
+      restart/update entries. Doctor's one warning is unrelated (`host` target not in config). No
+      Meridian or homelab repo files touched.
 - [x] `docs/runbook.md` covers: deploy, update, rollback, backup verify, restore, lost Worker, lost R2,
       lost potato (what's recoverable and what isn't).
       2026-12-25: added a "Start here: Settings → Status" pointer (with the `HARBOR_R2_HOST` env note),

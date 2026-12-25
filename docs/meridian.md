@@ -201,7 +201,12 @@ The homelab repo's rule is: the same change as the install, never ahead of it.
 - [ ] The GHCR package is public, or the potato is logged in to GHCR
 - [ ] `harbor-update.service` can pull by digest and roll back on a deliberately broken image
 - [ ] A restore from R2 + the media mirror works
-- [ ] Meridian's tile shows green, the vital shows a number, and a restart appears in the audit log
+- [x] Meridian's tile shows green, the vital shows a number, and a restart appears in the audit log
+      (checked read-only on the potato 2026-12-25: `meridian doctor --allowlist` reports Harbor
+      environment/url/health/saved/control all ok with `saved: 6`, and `audit.jsonl` has successful
+      harbor restart/update entries; the tile is in `~/Meridian/config.yaml`, `targets.harbor` in
+      `/etc/meridian/targets.json`, `harbor-update.path` in `/etc/meridian/observe.json`. Doctor's
+      one warning is unrelated: allowlist target `host` is not in the config)
 - [ ] The homelab health check and README match reality in the same change
 
 ## Open questions for deploy day
