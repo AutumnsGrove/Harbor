@@ -322,13 +322,19 @@ poll loop failing with its last error.
 
 **What is not recoverable:** if D1 is gone too, jobs that never reached the potato are gone. Saves
 made through Telegram or the Shortcut while the Worker was down have no queue to wait in; in-app
-saves are local and unaffected. Door tokens — including the potato's own — live hashed in D1, so a
-fresh D1 needs new ones and the UI (Settings → Sources and tokens, `/settings/doors`) cannot mint
-them: it authenticates with the potato scope the empty D1 rejects. Mint directly per
-`worker/README.md` (`node scripts/mint-token.mjs potato potato`, `shortcut door`, `telegram door`),
-apply the printed SQL, put the new potato token in `HARBOR_WORKER_TOKEN` in `~/Harbor/.env`
-(`docker compose up -d` so the container sees it), and update the Telegram bot and the Shortcut to
-their new door tokens. Without the potato token the poll loop claims nothing.
+saves are local and unaffected. All tokens — including the potato's own — live hashed in D1; the UI
+(Settings → Sources and tokens, `/settings/doors`) cannot mint them because it authenticates with
+the rejected potato scope. Recover in this order:
+
+1. Mint the potato token directly per `worker/README.md` (`node scripts/mint-token.mjs potato
+   potato`), apply the SQL it prints, put the token in `HARBOR_WORKER_TOKEN` in `~/Harbor/.env`, and
+   recreate the container (`docker compose up -d`). The poll loop claims again and the UI works.
+2. Rotate the Telegram and Shortcut doors from **Settings → Sources and tokens**. Rotating Telegram
+   mints the webhook secret and calls `setWebhook` with it (the Worker needs its
+   `TELEGRAM_BOT_TOKEN` secret for that call; if the dialog says Telegram could not be told, set the
+   secret and rotate again). Copy the new Shortcut token into the Shortcut. These UI rotations need
+   no manual `mint-token.mjs` step and no BotFather change — the door token is Telegram's webhook
+   `secret_token`, not the bot token.
 
 ### Lost R2
 
