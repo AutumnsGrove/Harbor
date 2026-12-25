@@ -322,9 +322,13 @@ poll loop failing with its last error.
 
 **What is not recoverable:** if D1 is gone too, jobs that never reached the potato are gone. Saves
 made through Telegram or the Shortcut while the Worker was down have no queue to wait in; in-app
-saves are local and unaffected. Door tokens live hashed in D1, so a fresh D1 needs new tokens
-(Settings → Doors, or `worker/scripts/mint-token.mjs` per `worker/README.md`) and the telegram and
-shortcut doors updated to match.
+saves are local and unaffected. Door tokens — including the potato's own — live hashed in D1, so a
+fresh D1 needs new ones and the UI (Settings → Sources and tokens, `/settings/doors`) cannot mint
+them: it authenticates with the potato scope the empty D1 rejects. Mint directly per
+`worker/README.md` (`node scripts/mint-token.mjs potato potato`, `shortcut door`, `telegram door`),
+apply the printed SQL, put the new potato token in `HARBOR_WORKER_TOKEN` in `~/Harbor/.env`
+(`docker compose up -d` so the container sees it), and update the Telegram bot and the Shortcut to
+their new door tokens. Without the potato token the poll loop claims nothing.
 
 ### Lost R2
 
@@ -334,15 +338,22 @@ features that do not need presigned R2 URLs.
 
 **What is recoverable:**
 
-- Local media originals are content-addressed under `~/Harbor/data/media/` and survive; the mirror
-  is a copy, not the source.
-- Archives (HTML, screenshot, PDF) live only in R2; they are re-rendered from the saved URLs by
-  Refresh / the archive backfill (bounded by the 450 s/day browser budget), not restored.
+- Local media originals are content-addressed under `~/Harbor/data/media/` and survive; the UI
+  keeps serving them from there. The R2 mirror does not rebuild itself: existing rows already carry
+  a `r2_key` (the dead bucket's key), `mirror_pending` counts only rows with an empty key, so it
+  stays 0, and `serve` has no mirror loop to re-upload anyway. Re-mirroring old media needs a
+  separate pass (clearing `r2_key` or a future tool), not a wait on the Status count.
+- Archives (HTML, screenshot, PDF) live only in R2. The potato's `archives` rows survive, and the
+  archive backfill only queues items with neither an `archives` nor an `archive_jobs` row — so it
+  skips every item that was archived before the loss. Re-render by selecting items in the library
+  and using the bulk **Refresh** action, which is capped at 50 items per call; a Refresh also
+  requeues enrichment, so re-rendering the whole library costs model calls as well as browser time.
+  Renders need the Worker and its browser binding.
 - Backups in `harbor-backups` are gone, but the thirty local snapshots and the Mac's copy remain;
   the next nightly run starts filling a new bucket.
 - Recreate the buckets per `worker/README.md` (private `harbor-intake` and `harbor-backups`) and put
-  the R2 API token secrets back. `mirror_pending` and disk are the numbers to watch on Settings →
-  Status while the mirror catches up.
+  the R2 API token secrets back. New remote saves land in intake again; the old media mirror and
+  archives do not refill on their own.
 
 **What is not recoverable:** intake blobs for jobs the potato had not pulled yet (remote saves
 still in D1 with only an R2 key), and archive artifacts for old items until they are rendered again.
@@ -358,7 +369,12 @@ second thing that must come back, because the DB alone shows broken images and d
   GET) or the Mac's rsync copy, restored with `harbor restore <snapshot> --yes` into a fresh
   `data/` (see [Restore from a backup](#restore-from-a-backup)).
 - Media from a backup that copied `data/media/` (`./deploy/harbor-rsync.sh --media`) or from a
-  `harbor export --include-media` folder. The manifest checks corruption on the way back.
+  `harbor export --include-media` folder. The export is not an import: its blobs sit flat under
+  `media/<sha256>` and the manifest only records the hashes written at export time (nothing verifies
+  them on restore), and Harbor has no import-from-export path. To rebuild `data/media/`, copy each
+  `media/<sha256>` to `data/media/<path>` using the `path` value in that blob's entry under
+  `items[].media[]` in `library.json` (normally `<sha[:2]>/<sha256>`), and check the hash yourself
+  (`shasum -a 256`) before trusting a copied blob.
 - Remote saves made after the snapshot: with the Worker's D1 intact, run
   `harbor replay --since <snapshot time>` as the restore prints.
 - R2 archive artifacts survive as long as the bucket does; restored `archives` rows point at them
