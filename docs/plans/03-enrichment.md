@@ -493,5 +493,7 @@ miss looked exactly like a page that will not read.
 - The error now carries what the provider did — finish reason, completion tokens, answer length, and
   the first 80 bytes when it was prose — and how many calls were made. A parked item says `asked 2
   times`, so the next reader can tell one empty answer from a provider that gave nothing twice.
+  (2026-12-25: the opening bytes were replaced with a short sha256 digest of the answer — the error is
+  logged and stored on the row, and model prose can carry the page's title or summary; plans/12.)
 - Both calls are billed, so both are recorded in `usage_calls`; the cost of a retry is visible rather
   than absorbed.

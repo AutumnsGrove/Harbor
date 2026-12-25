@@ -3,8 +3,8 @@
 **Status:** 12a built and drilled on the potato 2026-11-23 (1,476 saves, backup → restore → identical
 counts); the clean-box-from-R2 half needs only the drill run; 12b in progress — status endpoint
 extended (needs_attention, real mirror_pending, last_backup_bytes, next_maintenance, poll loop state,
-vector cache) and Settings → Status page landed 2026-12-25; log redaction, storage guardrail,
-Meridian wiring and runbook additions remain · **Design refs:** [§11](../design.md#11-operations),
+vector cache) and Settings → Status page landed 2026-12-25; log redaction landed 2026-12-25; storage
+guardrail, Meridian wiring and runbook additions remain · **Design refs:** [§11](../design.md#11-operations),
 [E2/E3/M4/L4](../open-questions.md) · **Depends on:** phase 2 · **Gate:** none · **Est:** ongoing, but the first pass is a weekend. This
 phase is built in **two passes** (below): 12a lands before the first real import, 12b alongside the
 later phases.
@@ -198,8 +198,20 @@ Rules that make it a real export rather than a data dump:
       2026-12-25: `/settings/status` (linked from the Settings nav) polls `/api/status` every 15 s,
       shows all fields, marks a failing/stale poll loop and a >36 h backup amber, and links Needs
       attention when it is non-zero. 3 page tests cover the healthy, stale/failing and no-Worker states.
-- [ ] Structured JSON logs with request ids; no titles, URLs, notes, or token material in logs (a test
+- [x] Structured JSON logs with request ids; no titles, URLs, notes, or token material in logs (a test
       that scans the log encoder's output for a seeded secret).
+      2026-12-25: `server/internal/logsafe` wraps the JSON handler with a `ReplaceAttr` that redacts
+      content and credential keys, scrubs URLs (through parentheses, commas and semicolons), bearer/query
+      tokens and DNS lookup hostnames, and replaces every configured secret (`build.Config.Secrets()`);
+      `serve` and the test both build the logger through `newLogger`, so dropping the wiring fails the
+      test. Model prose no longer enters errors or logs: `nova.writeShapeError` reports a short sha256
+      digest of an unreadable answer instead of its opening bytes, and model-provided kind/feel values
+      are not logged. Decider validation errors drop their quoted model values (invalid choices,
+      probability keys, answer kinds, unasked question names) before `Decide`/`Feel` wrap them, keeping
+      the diagnosis and the error chain. `TestLogsCarryRequestIDsAndNoSeededContent` drives the HTTP surface and a failing
+      enrichment with seeded title/URL/note/secrets and scans the encoder's output; fetch guard and
+      dead-link errors stop repeating the hostname. Unit tests cover groups, credential shapes, URL
+      tails and short secrets.
 - [ ] Storage guardrail warning at a configurable threshold, with a one-line "what to do" (export,
       prune archives, delete media).
 - [ ] Meridian wiring on deploy day per the checklist (after `/healthz` and `/api/status` are real),

@@ -198,7 +198,9 @@ func (c *Client) parseVision(raw string) (enrich.Vision, error) {
 
 	kind := model.Kind(strings.ToLower(strings.TrimSpace(parsed.Kind)))
 	if !kind.Valid() {
-		c.log.Warn("vision returned a kind outside the twelve; using image", "kind", parsed.Kind)
+		// The model's answer is untrusted text; the log does not repeat it
+		// (plans/12, log redaction).
+		c.log.Warn("vision returned a kind outside the twelve; using image")
 		kind = model.KindImage
 	}
 	return enrich.Vision{

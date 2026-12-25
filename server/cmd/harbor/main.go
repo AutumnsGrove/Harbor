@@ -27,6 +27,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/glimmer"
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
 	"github.com/AutumnsGrove/Harbor/server/internal/linkcheck"
+	"github.com/AutumnsGrove/Harbor/server/internal/logsafe"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/queue"
 	"github.com/AutumnsGrove/Harbor/server/internal/search"
@@ -193,6 +194,14 @@ func enrichmentProcessor(cfg build.Config, library *store.Store, log *slog.Logge
 	return pipeline
 }
 
+// newLogger is the one logger Harbor runs on: JSON to w, with saved content
+// and configured secrets kept out of every line. serve calls it and the
+// seeded-content test calls it too, so dropping the redaction from production
+// fails that test rather than leaving it green against its own logger.
+func newLogger(w io.Writer, cfg build.Config) *slog.Logger {
+	return logsafe.New(w, slog.LevelInfo, cfg.Secrets()...)
+}
+
 // serve is the container's whole life: load the environment contract, build the
 // handler, listen, and stop cleanly when the orchestrator asks.
 func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) error {
@@ -201,7 +210,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		return fmt.Errorf("configuration is not usable:\n%w", err)
 	}
 
-	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := newLogger(stdout, cfg)
 
 	// One owner per data directory. serve holds this for its whole life, so a
 	// restore can tell "the database is in use" without guessing from a pidfile
@@ -311,7 +320,9 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 			return fmt.Errorf("Glimmer listen setup: %w", err)
 		}
 		glimmerOpt = httpapi.WithGlimmer(client)
-		log.Info("glimmer listen is on", "url", cfg.GlimmerURL)
+		// The address is not a secret but it is still a URL: the log says the
+		// control is on rather than where Glimmer lives (logsafe redacts URLs).
+		log.Info("glimmer listen is on", "env", build.EnvGlimmerURL)
 	} else {
 		log.Info("glimmer listen is off; the reader has no Listen control", "env", build.EnvGlimmerURL)
 		glimmerOpt = httpapi.WithGlimmer(nil)

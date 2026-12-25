@@ -1179,7 +1179,14 @@ multipart upload. The database
   confirmed, never reset to `error`); a 2xx sets `ok`, reviving a dead link. A re-render is queued only
   when the text hash changes, to limit churn.
 - **Observability (2026-12-25):** structured JSON logs to stdout (captured by Docker) plus a Settings
-  **Status** page at `/settings/status` fed by `/api/status`. No telemetry, no external logging. The
+  **Status** page at `/settings/status` fed by `/api/status`. No telemetry, no external logging. Every
+  request log line carries a request id, and the one logger `serve` builds goes through
+  `server/internal/logsafe`: content and credential keys are redacted, URLs, bearer/query tokens and
+  DNS lookup hostnames are scrubbed from error text, and the configured secrets
+  (`build.Config.Secrets()`) are replaced, so a log line never carries a title, URL, note or token.
+  Model-produced prose is kept out at the call site too: an unreadable Nova answer is reported by its
+  sha256 digest rather than its opening bytes, and decider validation errors drop the quoted model
+  values they carry. The
   page shows version/uptime, item count/saved this week, enrichment queue depth, undismissed Needs
   attention count, real mirror-pending count, the Worker poll loop's last poll/last good poll/next
   poll/error, last backup with its size (amber when missing or older than 36 h), last link check,

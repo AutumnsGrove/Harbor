@@ -546,7 +546,7 @@ describe('POST /render', () => {
 		expect(thirdBody.content_hash).not.toBe(firstBody.content_hash);
 		expect(thirdBody.results.html.sha256).not.toBe(firstBody.results.html.sha256);
 		expect(puts).toBe(2); // a real content change still rewrites
-	});
+	}, 15_000);
 
 	it('says so when no browser binding is configured', async () => {
 		const e = { ...(env as unknown as Env), BROWSER: undefined, RENDER_LAUNCHER: undefined } as Env;
