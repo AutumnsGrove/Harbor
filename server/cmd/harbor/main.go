@@ -202,6 +202,57 @@ func newLogger(w io.Writer, cfg build.Config) *slog.Logger {
 	return logsafe.New(w, slog.LevelInfo, cfg.Secrets()...)
 }
 
+// embeddingSource is the part of the library the boot cache load reads: the
+// vectors themselves and the count they should add up to.
+type embeddingSource interface {
+	AllEmbeddings(ctx context.Context) ([]store.EmbeddingRow, error)
+	CountEmbeddings(ctx context.Context) (int, error)
+}
+
+// loadSearchCache fills the vector cache from item_embeddings at boot. If the
+// loaded count disagrees with the live table (a write racing the read, or a
+// vector the cache skipped as unusable), it rebuilds once and logs that one
+// line; a cache that cannot load leaves search keyword-only, not broken.
+//
+// plans/10 test 8: the cache lifecycle includes this rebuild, and Load swaps
+// snapshots atomically so a query never sees a half-built list.
+func loadSearchCache(ctx context.Context, source embeddingSource, cache *search.Cache, log *slog.Logger) {
+	if err := fillSearchCache(ctx, source, cache); err != nil {
+		log.Warn("search cache not loaded; search will be keyword-only", "error", err)
+		return
+	}
+	table, err := source.CountEmbeddings(ctx)
+	if err != nil {
+		log.Warn("search cache count unavailable", "error", err)
+		return
+	}
+	before := cache.Len()
+	if before == table {
+		return
+	}
+	if err := fillSearchCache(ctx, source, cache); err != nil {
+		log.Warn("search cache not loaded; search will be keyword-only", "error", err)
+		return
+	}
+	// One rebuild, one line: a mismatch is either a write that raced the read
+	// (the rebuild picks it up) or a vector the cache cannot normalise (the
+	// rebuild skips it again). Retrying again would not change the answer.
+	log.Warn("search cache count mismatch; rebuilt once",
+		"before", before, "after", cache.Len(), "table", table)
+}
+
+func fillSearchCache(ctx context.Context, source embeddingSource, cache *search.Cache) error {
+	rows, err := source.AllEmbeddings(ctx)
+	if err != nil {
+		return err
+	}
+	embeddings := make([]search.Embedding, 0, len(rows))
+	for _, row := range rows {
+		embeddings = append(embeddings, search.Embedding{ItemID: row.ItemID, Model: row.Model, Vec: row.Vec})
+	}
+	return cache.Load(embeddings)
+}
+
 // serve is the container's whole life: load the environment contract, build the
 // handler, listen, and stop cleanly when the orchestrator asks.
 func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) error {
@@ -239,20 +290,11 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 	}()
 
 	// Hybrid search: the embedding cache is loaded once at boot and kept in step
-	// by the store's hook after every committing write. A cache that cannot
-	// load (mixed models, a broken table) degrades search to FTS only.
+	// by the store's hook after every committing write. A cache whose count
+	// disagrees with the table is rebuilt once and logged (plans/10); one that
+	// cannot load (mixed models, a broken table) degrades search to FTS only.
 	searchCache := search.NewCache()
-	if rows, err := library.AllEmbeddings(context.Background()); err != nil {
-		log.Warn("search cache not loaded; search will be keyword-only", "error", err)
-	} else {
-		embeddings := make([]search.Embedding, 0, len(rows))
-		for _, row := range rows {
-			embeddings = append(embeddings, search.Embedding{ItemID: row.ItemID, Model: row.Model, Vec: row.Vec})
-		}
-		if err := searchCache.Load(embeddings); err != nil {
-			log.Warn("search cache not loaded; search will be keyword-only", "error", err)
-		}
-	}
+	loadSearchCache(context.Background(), library, searchCache, log)
 	library.SetEmbeddingHook(&searchHook{cache: searchCache, log: log})
 
 	// Two goroutines, two queues (design.md §5): ingest pulls the Worker, and

@@ -93,8 +93,14 @@ web/src/routes/+page.svelte         chips + instant results + masonry + pending
 
 - [x] Implement S3's chosen variant exactly, and put its measured numbers in a comment above the cache
       so nobody "optimises" it back.
-- [ ] Boot: load vectors; if the count mismatches `item_embeddings`, rebuild and log once (loads at boot and
+- [x] Boot: load vectors; if the count mismatches `item_embeddings`, rebuild and log once (loads at boot and
       logs failures, but no count-mismatch rebuild yet).
+      2026-12-25: `loadSearchCache` (cmd/harbor) loads through `store.AllEmbeddings`, compares
+      `cache.Len()` with the new `store.CountEmbeddings` (live items only, so a soft-deleted row's
+      retained vector is not a permanent mismatch), rebuilds once on a mismatch and logs a single
+      line carrying `before`/`after`/`table`; a failed load still degrades to keyword-only. Tests in
+      `cmd/harbor/searchcache_test.go` cover the skipped-vector shortfall, a racing write repaired by
+      the rebuild, soft-delete exclusion and a failed read.
 - [x] Indexer: append on write, remove on delete/purge, update on re-embed (content hash).
 - [x] `GET /api/search` with cursor pagination over the fused list; total count is not required (it is
       expensive and unused) — return `has_more`.
