@@ -37,9 +37,13 @@ const (
 	// same prompt, so no prompt version moved with it.
 	classifyRole  = "classify"
 	classifyModel = "typesafe/jev-1.16"
-	// chatModel moved from the 1017 snapshot to 1214 on 2026-12-25 when
-	// 1017 was superseded. Same 1M context, tool support and image input,
-	// and the cheapest served endpoint is half the price on output.
+	// chatModel moved from the 1017 snapshot to 1214 on 2026-12-26 when 1017
+	// was superseded. Same 1M context, tool support and image input, and the
+	// cheapest served endpoint halves the output price. **The scored set has
+	// not been re-run on 1214**: `make enrich-score` is the operator's check
+	// and needs her key, so the recorded tag-recall numbers are still the 1017
+	// snapshot's until it runs. That re-score is what closes the gap in the
+	// rule above, not a reason to read 1214 as scored.
 	chatModel = "deepseek/deepseek-v4.1-flash-1214"
 	embedRole = "index"
 

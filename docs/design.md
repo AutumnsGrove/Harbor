@@ -1285,7 +1285,7 @@ the first real import. Details, the milestone, and the cut list are in
 - Classification uses Jev (`typesafe/jev-1.16`) through Nova's `decide`; tags/summary/title use
   `deepseek/deepseek-v4.1-flash-1214` through `provider/openrouter`.
 - Tags/summary/title and image reading moved from `deepseek/deepseek-v4.1-flash-1017` to
-  `deepseek/deepseek-v4.1-flash-1214` on 2026-12-25, when 1017 was superseded: same 1M context, tool
+  `deepseek/deepseek-v4.1-flash-1214` on 2026-12-26, when 1017 was superseded: same 1M context, tool
   support and image input, and the cheapest served endpoint halves the output price ($0.02/$0.10
   against 1017's $0.02/$0.20; DeepSeek's own endpoint is $0.15/$0.60). The scored set has not been
   re-run on 1214 yet, so every recorded tag-recall number in the plans is still 1017's.
