@@ -37,8 +37,11 @@ const (
 	// same prompt, so no prompt version moved with it.
 	classifyRole  = "classify"
 	classifyModel = "typesafe/jev-1.16"
-	chatModel     = "deepseek/deepseek-v4.1-flash-1017"
-	embedRole     = "index"
+	// chatModel moved from the 1017 snapshot to 1214 on 2026-12-25 when
+	// 1017 was superseded. Same 1M context, tool support and image input,
+	// and the cheapest served endpoint is half the price on output.
+	chatModel = "deepseek/deepseek-v4.1-flash-1214"
+	embedRole = "index"
 
 	// EmbedModel is exported because the pipeline records it in
 	// item_embeddings.model. There is one constant, and the role below and the

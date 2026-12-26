@@ -77,7 +77,7 @@ pulls one digest-pinned image like every other service in the homelab.
   harness, with one OpenRouter key. Three surfaces:
   - `decide` + `typesafe/jev-1.16` for **classification** (typed choice questions, probabilities,
     no generated text).
-  - `provider/openrouter` + `deepseek/deepseek-v4.1-flash-1017` for **tags, summary, title**, and
+  - `provider/openrouter` + `deepseek/deepseek-v4.1-flash-1214` for **tags, summary, title**, and
     the same model (it accepts image input) for **OCR / image description / image tags**.
   - `embed` + `perplexity/pplx-embed-v1-0.6b` (1024 dims) for **vectors**. Nova's embed primitive
     has landed (`embed`, `embed/openrouter`; issue
@@ -521,7 +521,7 @@ Per job:
    its criteria, so a missing or invented feel can only fail *this* call — the pipeline logs it, files
    the item with `cover_feel` blank and the seeded fallback draws. The answer is stored in
    `items.cover_feel` when empty and recorded in `usage_calls` under `feel`.
-5. **Tag + summarize** with `deepseek/deepseek-v4.1-flash-1017`: 3–6 tags, a two-sentence summary,
+5. **Tag + summarize** with `deepseek/deepseek-v4.1-flash-1214`: 3–6 tags, a two-sentence summary,
    a cleaned title. Free-form text, strict JSON schema, prompt version stored.
 6. **Embed** with Nova's `embed` surface and `perplexity/pplx-embed-v1-0.6b` (1024 dims). The
    vector is unnormalized, so compare with cosine; store it as a BLOB.
@@ -594,7 +594,7 @@ they travel depends on where they started:
 2. **Store locally**, content-addressed at `data/media/<sha256>` (dedupe for free), and generate a
    thumbnail. The hash computed during the download becomes the `media.sha256` and the local
    filename.
-3. **Look** with `deepseek/deepseek-v4.1-flash-1017` (image input): kind, tags, OCR text, a
+3. **Look** with `deepseek/deepseek-v4.1-flash-1214` (image input): kind, tags, OCR text, a
    one-line description, dominant colours. Thumbnails (max 1600px) are generated on the potato
    with Go's `image` package, so the Worker stays tiny.
 4. **Embed** OCR + description with the same `pplx-embed-v1-0.6b` model so images are searchable
@@ -611,7 +611,7 @@ pasted into the app) is stored once, whichever door got there first.
 1. **Extract the text layer locally** with a pure-Go PDF library; that text feeds FTS5 and the
    embedding.
 2. **Detect a scan:** if the text layer is empty or tiny relative to the page count, render the
-   first ~10 pages and OCR them with `deepseek/deepseek-v4.1-flash-1017` (image input). Cap the
+   first ~10 pages and OCR them with `deepseek/deepseek-v4.1-flash-1214` (image input). Cap the
    pages per document so a 400-page scan cannot run up a bill.
 3. **Store the file** content-addressed like any other blob; PDF archives stay on demand.
 4. **Write** the media row plus the extracted text, mark the job done.
@@ -1283,7 +1283,12 @@ the first real import. Details, the milestone, and the cut list are in
   down to the potato.
 - All AI goes through Nova with one OpenRouter key. Nothing runs locally.
 - Classification uses Jev (`typesafe/jev-1.16`) through Nova's `decide`; tags/summary/title use
-  `deepseek/deepseek-v4.1-flash-1017` through `provider/openrouter`.
+  `deepseek/deepseek-v4.1-flash-1214` through `provider/openrouter`.
+- Tags/summary/title and image reading moved from `deepseek/deepseek-v4.1-flash-1017` to
+  `deepseek/deepseek-v4.1-flash-1214` on 2026-12-25, when 1017 was superseded: same 1M context, tool
+  support and image input, and the cheapest served endpoint halves the output price ($0.02/$0.10
+  against 1017's $0.02/$0.20; DeepSeek's own endpoint is $0.15/$0.60). The scored set has not been
+  re-run on 1214 yet, so every recorded tag-recall number in the plans is still 1017's.
 - Classification moved from `typesafe/jev-1.14` to `typesafe/jev-1.16` on 2026-12-16: Jev 1.16 is
   TypeSafe's first LTSafe release (24-month lifespan, 12 months' retirement notice) and costs half
   as much ($0.021/M input). The 41-case scored set was re-run first and held at 95.1% kind accuracy
@@ -1297,7 +1302,7 @@ the first real import. Details, the milestone, and the cut list are in
   embeddings at a configured threshold, default **0.75** (`HARBOR_SIMILARITY_THRESHOLD`, never a
   UI slider), excluding the seed item itself. Phase 9 scans `item_embeddings`; phase 10 swaps in the
   cache behind the same interface (2026-12-16).
-- Images are read by the same `deepseek/deepseek-v4.1-flash-1017` model as text enrichment;
+- Images are read by the same `deepseek/deepseek-v4.1-flash-1214` model as text enrichment;
   thumbnails (max 1600px) are generated locally with Go's `image` package.
 - Home is search + Spaces + pending + a **masonry** recent grid.
 - Archiving: single-file HTML + screenshot on every save; PDF on demand.
@@ -1638,6 +1643,6 @@ Nova's `embed` prerequisite is no longer a blocker.
   [R2 pricing](https://developers.cloudflare.com/r2/pricing/) ·
   [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
 - [Jev on OpenRouter](https://openrouter.ai/docs/guides/community/jev) ·
-  [DeepSeek V4.1 Flash 1017](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017) ·
+  [DeepSeek V4.1 Flash 1214](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1214) ·
   [Perplexity embeddings](https://docs.perplexity.ai/docs/embeddings/quickstart)
 - Full cited list: [research-thread.md](research-thread.md)

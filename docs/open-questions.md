@@ -88,7 +88,7 @@ Different model types for different jobs:
 - **Classification:** Jev (`typesafe/jev-1.16`, moved from `jev-1.14` on 2026-12-16) through Nova's `decide` — a `choice` question over
   the kind taxonomy, plus optional `noul` checks. Typed answers with probabilities; nothing to
   parse.
-- **Tags, summary, title:** `deepseek/deepseek-v4.1-flash-1017` through Nova's
+- **Tags, summary, title:** `deepseek/deepseek-v4.1-flash-1214` through Nova's
   `provider/openrouter` — 3–6 tags, a two-sentence summary, a cleaned title, strict JSON schema,
   prompt version stored for re-enrichment.
 
@@ -254,7 +254,7 @@ Polaris opening `harbor.db` directly.
 ## H. Opened by the v1 scope answers
 
 ### H1. ~~Image pipeline details~~ — **settled**
-- **Model:** `deepseek/deepseek-v4.1-flash-1017`, reused from text enrichment because it accepts
+- **Model:** `deepseek/deepseek-v4.1-flash-1214`, reused from text enrichment because it accepts
   image input. One call returns `{kind, tags, ocr_text, description, colors}`.
 - **Tradeoff accepted:** a recent OCR benchmark put DeepSeek V4.1 Flash at ~80% versus Ling 3.0
   Flash VL at 90–93%. If screenshot/receipt OCR turns out too weak in practice, swap in
@@ -351,7 +351,7 @@ A document under 50 characters per page over at least 3 pages, or with no text a
 with a badge and no model call (issue #74).
 
 If the text layer is empty or tiny compared to the page count, OCR the first ~10 pages with
-`deepseek/deepseek-v4.1-flash-1017`, capped per document. **Not built, and not buildable as written:**
+`deepseek/deepseek-v4.1-flash-1214`, capped per document. **Not built, and not buildable as written:**
 no pure-Go library rasterises a PDF page, so "OCR the first N pages" needs poppler in the image or a
 page renderer as a dependency, and OpenRouter's own PDF parsing needs a document part Nova does not
 carry yet ([nova#153](https://github.com/AutumnsGrove/nova/issues/153)). Issue #99 holds the decision.

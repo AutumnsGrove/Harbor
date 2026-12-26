@@ -30,9 +30,9 @@ func TestUsageReportAddsUpAndSplitsBySurface(t *testing.T) {
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 
 	record(t, s, now.Add(-2*time.Hour), "classify", "typesafe/jev-1.14", "item-a", 0.0004)
-	record(t, s, now.Add(-2*time.Hour), "write", "deepseek/deepseek-v4.1-flash-1017", "item-a", 0.0010)
+	record(t, s, now.Add(-2*time.Hour), "write", "deepseek/deepseek-v4.1-flash-1214", "item-a", 0.0010)
 	record(t, s, now.Add(-1*time.Hour), "embed", "perplexity/pplx-embed-v1-0.6b", "item-a", 0.0001)
-	record(t, s, now.Add(-1*time.Hour), "write", "deepseek/deepseek-v4.1-flash-1017", "item-b", 0.0010)
+	record(t, s, now.Add(-1*time.Hour), "write", "deepseek/deepseek-v4.1-flash-1214", "item-b", 0.0010)
 
 	report, err := s.UsageReport(ctx, now, 30)
 	if err != nil {
