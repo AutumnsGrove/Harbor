@@ -40,7 +40,7 @@ func TestUsageServesThePanelInOneRoundTrip(t *testing.T) {
 	now := time.Now().UTC()
 	for _, call := range []store.Usage{
 		{At: now, Surface: "classify", RequestedModel: "typesafe/jev-1.14", ServedModel: "typesafe/jev-1.14", PromptTokens: 900, CostUSD: 0.0004, ItemID: "a"},
-		{At: now, Surface: "write", RequestedModel: "deepseek/deepseek-v4.1-flash-1017", ServedModel: "deepseek/deepseek-v4.1-flash-1017", PromptTokens: 1800, CompletionTokens: 300, CostUSD: 0.0010, ItemID: "a"},
+		{At: now, Surface: "write", RequestedModel: "deepseek/deepseek-v4.1-flash-1214", ServedModel: "deepseek/deepseek-v4.1-flash-1214", PromptTokens: 1800, CompletionTokens: 300, CostUSD: 0.0010, ItemID: "a"},
 		{At: now, Surface: "embed", RequestedModel: "perplexity/pplx-embed-v1-0.6b", ServedModel: "perplexity/pplx-embed-v1-0.6b", PromptTokens: 700, CostUSD: 0.0001, ItemID: "a"},
 	} {
 		if err := library.RecordUsage(ctx, call); err != nil {

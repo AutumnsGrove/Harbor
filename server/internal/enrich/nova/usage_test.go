@@ -39,7 +39,7 @@ func TestLogUsageRecordsWhatTheProviderReported(t *testing.T) {
 
 	reported := provider.Usage{PromptTokens: 1234, CompletionTokens: 56, CostUSD: 0.001234}
 	ctx := enrich.WithUsageItem(context.Background(), "item-7")
-	client.logUsage(ctx, "write", "deepseek/deepseek-v4.1-flash-1017", "deepseek/deepseek-v4.1-flash-1017", reported)
+	client.logUsage(ctx, "write", "deepseek/deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash-1214", reported)
 
 	if len(sink.rows) != 1 {
 		t.Fatalf("recorded %d rows, want 1", len(sink.rows))
