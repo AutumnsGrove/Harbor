@@ -1,6 +1,10 @@
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig, loadEnv } from 'vite';
+import { buildRevision } from '@autumnsgrove/shell/node';
+import { fileURLToPath } from 'node:url';
+
+const webRoot = fileURLToPath(new URL('.', import.meta.url));
 
 // One static SPA, served by the Go binary that embeds web/build. No SSR, no
 // Node at runtime, and no asset origin: the shell, its assets and the API share
@@ -18,7 +22,12 @@ export default defineConfig(({ mode }) => ({
 				fallback: 'index.html',
 				precompress: false,
 				strict: false
-			})
+			}),
+			// Pinned to the house digest of the build's sources so two builds from the same source are
+			// byte-identical, the cache turns over on any change (the shell and static files keep their paths
+			// forever, so their contents have to be in it), and SvelteKit's _app/version.json still moves on a
+			// source-only release.
+			version: { name: buildRevision(webRoot) }
 		})
 	],
 	// Kit 3's postbuild analysis imports the server bundle in Node, where the

@@ -21,20 +21,27 @@ export function presignConfigured(env: Env): boolean {
 }
 
 /**
- * A key is either a job blob, which D1 has to prove, or a backup, which its own
- * name proves: the bucket holds snapshots the database never saw and must not
- * need a row to be restorable (issue #60).
+ * A key is either a job blob, which D1 has to prove, an archive artifact, which
+ * the `renders` row proves (one fixed key per item and kind), or a backup, which
+ * its own name proves: the bucket holds snapshots the database never saw and
+ * must not need a row to be restorable (issue #60).
  */
-export type KeyScope = 'job' | 'backup';
+export type KeyScope = 'job' | 'backup' | 'archive';
 
 /** Only the prefixes this Worker writes, and only keys that look like them. */
 export function presignKeyScope(key: string): KeyScope | null {
 	if (!key || key.length > 512) return null;
-	if (key.includes('..') || key.startsWith('/')) return null;
+	if (key.startsWith('/') || key.includes('\\')) return null;
+	// Reject traversal segments, not any key containing dots: a contract-valid
+	// item id like `a..b` lives inside one segment and is safe.
+	if (key.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
 	if (key.startsWith('backups/')) {
 		return validName(key.slice('backups/'.length)) ? 'backup' : null;
 	}
-	return /^(incoming|media|archives)\/[A-Za-z0-9._\-/]+$/.test(key) ? 'job' : null;
+	if (key.startsWith('archives/')) {
+		return /^archives\/[A-Za-z0-9][A-Za-z0-9._-]*\/(html|screenshot|pdf)$/.test(key) ? 'archive' : null;
+	}
+	return /^(incoming|media)\/[A-Za-z0-9._\-/]+$/.test(key) ? 'job' : null;
 }
 
 /**
@@ -47,7 +54,7 @@ export function bucketFor(env: Env, scope: KeyScope): string {
 	return env.R2_BUCKET;
 }
 
-export async function presign(env: Env, key: string, bucket: string, now: number): Promise<PresignResult> {
+export async function presign(env: Env, key: string, bucket: string, now: number, download = false): Promise<PresignResult> {
 	if (!presignConfigured(env)) throw new Error('presign is not configured');
 	const client = new AwsClient({
 		accessKeyId: env.R2_ACCESS_KEY_ID as string,
@@ -59,6 +66,13 @@ export async function presign(env: Env, key: string, bucket: string, now: number
 	const encoded = key.split('/').map(encodeURIComponent).join('/');
 	const url = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${bucket}/${encoded}`);
 	url.searchParams.set('X-Amz-Expires', String(PRESIGN_TTL_SECONDS));
+	if (download) {
+		// Only archives are ever downloadable: an archived HTML document must
+		// not open as a page from R2; the app's viewer sandboxes it instead.
+		const kind = key.split('/').pop() ?? '';
+		const names: Record<string, string> = { html: 'archive.html', screenshot: 'screenshot.jpg', pdf: 'archive.pdf' };
+		url.searchParams.set('response-content-disposition', `attachment; filename="${names[kind] ?? 'archive'}"`);
+	}
 
 	// aws4fetch signs the query rather than the headers, which is what makes the
 	// URL itself the capability.

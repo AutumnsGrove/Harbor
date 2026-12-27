@@ -4,9 +4,12 @@ The refinement agenda, worked through on 2026-11-03. Almost everything is now se
 answers are folded into [design.md](design.md) and recorded here with the reasoning that produced
 them.
 
-**Still open:** hybrid ranking weights and the remaining spikes in section G (S1–S4, S6, S8, S12).
-S5, S7, S10 and S11 were verified on 2026-11-18 (S7 changed the port to 8897), and S9 on 2026-11-22
-(highlights are prose; favourites are imported). Everything else is decided.
+**Still open:** hybrid ranking weights. S4 was verified on 2026-12-23 (one Browser Rendering session
+per page returns HTML + screenshot + PDF in 2.9–4.9 s; see
+[plans/spikes.md](plans/spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session));
+S5, S7, S10 and S11 were verified on 2026-11-18 (S7 changed the port to 8897), S9 on 2026-11-22
+(highlights are prose; favourites are imported), S3 on 2026-12-17, and S8 on 2026-12-18 (transcripts
+via a bundled yt-dlp + quickjs-ng; 8/10 from the potato). Everything else is decided.
 
 Format: ~~question~~ → **decision** → why the alternatives lost.
 
@@ -85,7 +88,7 @@ Different model types for different jobs:
 - **Classification:** Jev (`typesafe/jev-1.16`, moved from `jev-1.14` on 2026-12-16) through Nova's `decide` — a `choice` question over
   the kind taxonomy, plus optional `noul` checks. Typed answers with probabilities; nothing to
   parse.
-- **Tags, summary, title:** `deepseek/deepseek-v4.1-flash-1017` through Nova's
+- **Tags, summary, title:** `deepseek/deepseek-v4.1-flash-1214` through Nova's
   `provider/openrouter` — 3–6 tags, a two-sentence summary, a cleaned title, strict JSON schema,
   prompt version stored for re-enrichment.
 
@@ -215,8 +218,11 @@ Polaris opening `harbor.db` directly.
    consistency model, and what happens on duplicate delivery.
 3. **Brute-force vector cache** — measure RSS and search latency on the potato at a realistic
    library size (10k vectors × 1024 dims), and confirm the startup load time is acceptable.
-4. **Browser Rendering from a Worker on the free plan** — confirm browser hours accounting and
-   whether screenshot/PDF/HTML can be captured in one session.
+4. **Browser Rendering from a Worker on the free plan** — **verified 2026-12-23 (pass)**: one session
+   per page returned HTML, a 1200×630 screenshot and a PDF in 2.9–4.9 s across a static article, an
+   SPA and a consent wall; a failed PDF stage kept HTML and screenshot; 100 saves/month ≈ 13 s/day
+   of the 600 s free allowance, and scheduled work is capped at 450 s/day (75%). See
+   [plans/spikes.md](plans/spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session).
 5. **Nova `embed` integration** — **verified 2026-11-18 (pass)**: 1024 dims, L2 norm 5.151501,
    deterministic, 14 tokens / $0.000000056 per call; a wrong `Dims` is refused. See
    [plans/spikes.md](plans/spikes.md#s5--nova-embed-returns-what-designmd-says).
@@ -248,7 +254,7 @@ Polaris opening `harbor.db` directly.
 ## H. Opened by the v1 scope answers
 
 ### H1. ~~Image pipeline details~~ — **settled**
-- **Model:** `deepseek/deepseek-v4.1-flash-1017`, reused from text enrichment because it accepts
+- **Model:** `deepseek/deepseek-v4.1-flash-1214`, reused from text enrichment because it accepts
   image input. One call returns `{kind, tags, ocr_text, description, colors}`.
 - **Tradeoff accepted:** a recent OCR benchmark put DeepSeek V4.1 Flash at ~80% versus Ling 3.0
   Flash VL at 90–93%. If screenshot/receipt OCR turns out too weak in practice, swap in
@@ -345,7 +351,7 @@ A document under 50 characters per page over at least 3 pages, or with no text a
 with a badge and no model call (issue #74).
 
 If the text layer is empty or tiny compared to the page count, OCR the first ~10 pages with
-`deepseek/deepseek-v4.1-flash-1017`, capped per document. **Not built, and not buildable as written:**
+`deepseek/deepseek-v4.1-flash-1214`, capped per document. **Not built, and not buildable as written:**
 no pure-Go library rasterises a PDF page, so "OCR the first N pages" needs poppler in the image or a
 page renderer as a dependency, and OpenRouter's own PDF parsing needs a document part Nova does not
 carry yet ([nova#153](https://github.com/AutumnsGrove/nova/issues/153)). Issue #99 holds the decision.
@@ -381,7 +387,8 @@ worker, no offline cache.** The tailnet is assumed up.
 Fetch captions on the potato (not the Worker — residential egress behaves better), store in
 `transcript_text`, feed FTS5 + embeddings. No captions → `transcript_state='unavailable'`, item
 still succeeds. Podcasts use a published transcript if one exists; no audio transcription in v1.
-Transcript source is a spike.
+Transcript source is a spike ([S8](plans/spikes.md#s8--video-transcript-source-from-the-potatos-ip),
+passed 2026-12-18: bundled yt-dlp + quickjs-ng, no login, throttled).
 
 ### K5. ~~Link rot~~ — **settled: scheduled re-archive + checker**
 Daily staggered slice of items older than 30 days (capped ~50/day): refresh archive/screenshot,

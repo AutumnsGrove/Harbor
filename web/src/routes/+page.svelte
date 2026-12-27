@@ -12,7 +12,6 @@
 
 	import AttentionButton from '../lib/components/AttentionButton.svelte';
 	import Card from '../lib/components/Card.svelte';
-	import CardMenu from '../lib/components/CardMenu.svelte';
 	import Composer from '../lib/components/Composer.svelte';
 	import CoverArt from '../lib/components/CoverArt.svelte';
 	import Icon from '../lib/components/Icon.svelte';
@@ -481,12 +480,6 @@
 							}}
 						>
 							<Card item={entry.item} />
-							{#if !selecting}
-								<CardMenu
-									item={entry.item}
-									onrenamed={(next) => (items = items.map((it) => (it.id === next.id ? { ...it, ...next } : it)))}
-								/>
-							{/if}
 							{#if selecting}
 								<button
 									class="pickbtn"

@@ -5,6 +5,7 @@
 // stays what it was.
 
 import { domRangeForSpan } from './text';
+import { colorName } from './colors';
 
 export type PaintableHighlight = {
 	id: string;
@@ -41,6 +42,7 @@ export function paintHighlights(root: HTMLElement, text: string, highlights: rea
 		mark.setAttribute('role', 'button');
 		const fragment = range.extractContents();
 		mark.appendChild(fragment);
+		mark.setAttribute('aria-label', `${colorName(hl.color)} highlight: ${mark.textContent ?? ''}`);
 		range.insertNode(mark);
 		painted.push([hl.start, hl.end]);
 		count++;

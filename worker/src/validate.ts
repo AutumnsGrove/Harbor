@@ -2,17 +2,21 @@ import { Validator } from '@cfworker/json-schema';
 import saveSchema from '../../contracts/save.schema.json';
 import uploadSchema from '../../contracts/upload.schema.json';
 import jobSchema from '../../contracts/job.schema.json';
+import renderSchema from '../../contracts/render.schema.json';
+import renderResultSchema from '../../contracts/render-result.schema.json';
 
 // The schemas are the ones in contracts/, imported as JSON so there is one set of
 // files for both runtimes. @cfworker/json-schema interprets them; Ajv's default
 // code generation is forbidden in workerd (S1: `new Function` → EvalError).
 
-export type SchemaName = 'save' | 'upload' | 'job';
+export type SchemaName = 'save' | 'upload' | 'job' | 'render' | 'render-result';
 
 const schemas: Record<SchemaName, unknown> = {
 	save: saveSchema,
 	upload: uploadSchema,
 	job: jobSchema,
+	render: renderSchema,
+	'render-result': renderResultSchema,
 };
 
 // Validators compile once per isolate: constructing one walks the schema.

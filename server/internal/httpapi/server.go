@@ -21,6 +21,7 @@ import (
 
 	"github.com/AutumnsGrove/Harbor/server/internal/build"
 	"github.com/AutumnsGrove/Harbor/server/internal/cover"
+	"github.com/AutumnsGrove/Harbor/server/internal/glimmer"
 	"github.com/AutumnsGrove/Harbor/server/internal/media"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/search"
@@ -110,6 +111,28 @@ type Server struct {
 	// query into a vector. Either being nil degrades search to FTS only.
 	searchCache *search.Cache
 	embedder    QueryEmbedder
+
+	// glimmer is the narration service for the reader's Listen control. Nil
+	// means the control is not offered and the reader is unchanged.
+	glimmer *glimmer.Client
+
+	// archiveClient presigns archive R2 keys and renders an on-demand PDF. Nil
+	// means the viewer says archives are not configured.
+	archiveClient ArchiveClient
+
+	// pollStatus reports the Worker poll loop's health for Settings → Status;
+	// nil means no Worker is configured.
+	pollStatus func() PollStatus
+}
+
+// PollStatus is what the Status page shows about the poll loop. Configured is
+// false when no Worker is set, so the page can say that instead of "never".
+type PollStatus struct {
+	Configured bool
+	LastPollAt time.Time
+	LastOKAt   time.Time
+	NextPollAt time.Time
+	LastError  string
 }
 
 // PendingSource is the Worker's read-only pending list (design.md §5). It is an
@@ -151,6 +174,11 @@ func WithSimilarity(sim spaces.Similarity) Option {
 	return func(s *Server) { s.similarity = sim }
 }
 
+// WithPollStatus gives /api/status the Worker poll loop's last poll and error.
+func WithPollStatus(status func() PollStatus) Option {
+	return func(s *Server) { s.pollStatus = status }
+}
+
 // WithObjects lets a purge ask the Worker to delete R2 keys.
 func WithObjects(objects purge.ObjectDeleter) Option {
 	return func(s *Server) { s.objects = objects }
@@ -162,6 +190,18 @@ func WithSearch(cache *search.Cache, embedder QueryEmbedder) Option {
 		s.searchCache = cache
 		s.embedder = embedder
 	}
+}
+
+// WithGlimmer turns on the reader's Listen control. Passing nil is the same as
+// not calling it: no Listen button, no listen routes, the reader unchanged.
+func WithGlimmer(client *glimmer.Client) Option {
+	return func(s *Server) { s.glimmer = client }
+}
+
+// WithArchiveClient lets the archive/viewer routes presign R2 keys and render
+// an on-demand PDF. Passing nil leaves them answering 503.
+func WithArchiveClient(client ArchiveClient) Option {
+	return func(s *Server) { s.archiveClient = client }
 }
 
 // New builds a Server around an embedded frontend. assets is web.Assets() in the

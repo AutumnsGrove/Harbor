@@ -56,6 +56,9 @@ function stubFetch(item: Item, highlights: Highlight[]) {
 			if (path === '/api/items/item-1') return json({ item });
 			if (path === '/api/items/item-1/related') return json({ items: [] });
 			if (path === '/api/items/item-1/highlights') return json({ highlights });
+			if (path === '/api/items/item-1/retry' && method === 'POST') {
+				return json({ item: { ...item, state: 'queued' } });
+			}
 			if (path === '/api/notes/preview' && method === 'POST') {
 				const note = (body as { note: string }).note;
 				// An empty note renders empty, like the real sanitiser does.
@@ -83,11 +86,67 @@ describe('item page highlights', () => {
 		expect(read.getAttribute('href')).toBe('/reader/item-1');
 	});
 
+	it('links to the archive viewer when an archive exists', async () => {
+		stubFetch(itemFixture({ readable: true, archive: { html: true, screenshot: true, pdf: false } }), []);
+		render(Page);
+		const archive = await screen.findByRole('link', { name: /Archive/ });
+		expect(archive.getAttribute('href')).toBe('/archive/item-1');
+	});
+
+	it('badges a dead link with the date its archive was made', async () => {
+		stubFetch(
+			itemFixture({
+				linkStatus: 'dead',
+				archive: { html: true, screenshot: true, pdf: false, updatedAt: '2026-12-20T10:00:00Z' }
+			}),
+			[]
+		);
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('[data-badge="dead"]')).not.toBeNull());
+		expect(container.querySelector('[data-badge="dead"]')?.textContent).toContain('Link dead');
+		const archived = container.querySelector('.archived-on')?.textContent ?? '';
+		expect(archived.toLowerCase()).toContain('archived on');
+		expect(archived).toContain('2026');
+	});
+
+	it('badges a paywalled teaser and shows a quieter error badge when a check fails', async () => {
+		stubFetch(itemFixture({ paywalled: true }), []);
+		const first = render(Page);
+		await waitFor(() => expect(first.container.querySelector('[data-badge="paywalled"]')).not.toBeNull());
+		expect(first.container.querySelector('[data-badge="paywalled"]')?.textContent).toContain('Paywalled');
+
+		cleanup();
+		stubFetch(itemFixture({ linkStatus: 'error' }), []);
+		const second = render(Page);
+		await waitFor(() => expect(second.container.querySelector('[data-badge="error"]')).not.toBeNull());
+		const errorBadge = second.container.querySelector('[data-badge="error"]');
+		expect(errorBadge?.textContent).toContain("Couldn't check");
+		expect(errorBadge?.classList.contains('error')).toBe(true);
+	});
+
 	it('does not offer Read for an item with no reader', async () => {
 		stubFetch(itemFixture({ readable: false }), []);
 		render(Page);
 		await screen.findByRole('heading', { name: 'The Harbor at Dusk' }).catch(() => undefined);
 		await waitFor(() => expect(screen.queryByRole('link', { name: /Read/ })).toBeNull());
+	});
+
+	it('explains a video filed from its public listing and offers Try again', async () => {
+		const calls = stubFetch(
+			itemFixture({ kind: 'video', walled: true, summary: '' }),
+			[]
+		);
+		render(Page);
+		const callout = await screen.findByText(/would not serve the video’s page/);
+		expect(callout.textContent).toContain('no summary or tags');
+		expect(callout.textContent).toContain('title is kept');
+		const retry = screen.getByRole('button', { name: /Try again/ });
+		await fireEvent.click(retry);
+		await waitFor(() =>
+			expect(calls.some((c) => c.path === '/api/items/item-1/retry' && c.method === 'POST')).toBe(
+				true
+			)
+		);
 	});
 
 	it('lists the highlights and links each to the reader', async () => {
@@ -97,6 +156,7 @@ describe('item page highlights', () => {
 		const link = container.querySelector('a.hl-row');
 		expect(link?.getAttribute('href')).toBe('/reader/item-1');
 		expect(link?.textContent).toContain('the lamp is lit.');
+		expect(link?.textContent).toContain('Amber highlight');
 		expect(link?.querySelector('.hl-dot.hl-amber')).toBeTruthy();
 	});
 
@@ -139,6 +199,7 @@ describe('item page highlights', () => {
 		const { container } = render(Page);
 		await waitFor(() => expect(container.textContent).toContain('kept from raindrop'));
 		expect(container.textContent).toContain('Kept from your import');
+		expect(container.textContent).not.toContain('Amber highlight');
 		expect(container.querySelector('.hl-dot.hl-imported')).not.toBeNull();
 	});
 
@@ -149,6 +210,7 @@ describe('item page highlights', () => {
 		const { container } = render(Page);
 		await waitFor(() => expect(container.textContent).toContain("Couldn't place these"));
 		expect(container.textContent).toContain('the original text is gone');
+		expect(container.textContent).toContain('Amber highlight');
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete highlight: a line that is gone' }));
 		expect(calls.some((c) => c.method === 'DELETE')).toBe(false);

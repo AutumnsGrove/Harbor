@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -57,6 +58,29 @@ func (s *Store) BulkPurge(ctx context.Context, ids []string) (PurgeResult, error
 			rows.Close()
 			if err != nil {
 				return err
+			}
+			// Archive keys are deterministic (`archives/<item>/<kind>`) and owned
+			// by this item alone. Queue every fixed key, not only the columns: a
+			// cleared pdf_key (after a re-archive) still names an R2 object and a
+			// Worker renders row that would otherwise survive the purge.
+			var htmlKey, shotKey, pdfKey string
+			err = tx.QueryRowContext(ctx,
+				`SELECT html_key, screenshot_key, pdf_key FROM archives WHERE item_id = ?`, item.ID).
+				Scan(&htmlKey, &shotKey, &pdfKey)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("reading archive keys for %s: %w", item.ID, err)
+			}
+			if err == nil {
+				for _, key := range []string{
+					htmlKey, shotKey, pdfKey,
+					"archives/" + item.ID + "/html",
+					"archives/" + item.ID + "/screenshot",
+					"archives/" + item.ID + "/pdf",
+				} {
+					if key != "" {
+						candidates = append(candidates, candidate{key: key})
+					}
+				}
 			}
 			if item.DeletedAt == nil {
 				if err := ftsDelete(ctx, tx, item); err != nil {

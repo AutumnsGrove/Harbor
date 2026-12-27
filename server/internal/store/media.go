@@ -113,6 +113,16 @@ func (s *Store) MediaBySHA(ctx context.Context, sha string) ([]model.Media, erro
 	return scanMedia(rows)
 }
 
+// MirrorPendingCount is how many media rows have no R2 key yet: the number the
+// Status page shows while the mirror queue drains.
+func (s *Store) MirrorPendingCount(ctx context.Context) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM media WHERE r2_key = ''`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("store: counting media needing mirror: %w", err)
+	}
+	return n, nil
+}
+
 // MediaNeedingMirror is the mirror loop's queue: rows with no R2 key yet, oldest
 // first, so a backlog drains in the order it arrived.
 func (s *Store) MediaNeedingMirror(ctx context.Context, limit int) ([]model.Media, error) {

@@ -7,6 +7,7 @@
 
 	import { api, isApiError, type Highlight, type Item } from '#lib/api';
 	import { coverRatio, seedOf } from '#lib/art';
+	import { colorName } from '#lib/reader/colors';
 	import { feelName } from '#lib/feel';
 	import { kindIcons, kinds } from '#lib/kinds';
 
@@ -15,9 +16,11 @@
 	import FeelPicker from '../../../lib/components/FeelPicker.svelte';
 	import Icon from '../../../lib/components/Icon.svelte';
 	import KindPanel from '../../../lib/components/KindPanel.svelte';
+	import LinkBadge from '../../../lib/components/LinkBadge.svelte';
 	import MediaGallery from '../../../lib/components/MediaGallery.svelte';
 	import PictureControls from '../../../lib/components/PictureControls.svelte';
 	import SummaryBlock from '../../../lib/components/SummaryBlock.svelte';
+	import TranscriptPanel from '../../../lib/components/TranscriptPanel.svelte';
 
 	const id = $derived(page.params.id ?? '');
 
@@ -581,8 +584,15 @@
 				<span class="pill amb"><Icon name="alert" size={13} /> Not read</span>
 			{:else if entry.walled}
 				<span class="pill amb"><Icon name="lock" size={13} /> Behind a wall</span>
-			{:else if entry.linkStatus === 'dead'}
-				<span class="pill amb"><Icon name="alert" size={13} /> Link dead</span>
+			{:else if entry.linkStatus === 'dead' || entry.paywalled || entry.linkStatus === 'error'}
+				<LinkBadge
+					item={entry}
+					class="pill amb"
+					icon={entry.paywalled && entry.linkStatus !== 'dead' ? 'lock' : 'alert'}
+				/>
+				{#if entry.linkStatus === 'dead' && entry.archive?.updatedAt}
+					<span class="archived-on">archived on {day(entry.archive.updatedAt)}</span>
+				{/if}
 			{/if}
 		</div>
 
@@ -601,7 +611,9 @@
 				<Icon name="alert" size={15} />
 				<span>
 					{entry.walled
-						? 'This site would not serve the page to Harbor, so there is no summary or tags. The title and your note are kept.'
+						? entry.kind === 'video'
+							? 'This site would not serve the video’s page to Harbor, so there is no summary or tags. Its title is kept, plus its channel and picture when the site offers them publicly.'
+							: 'This site would not serve the page to Harbor, so there is no summary or tags. The title and your note are kept.'
 						: 'The page is gone, so there is no summary or tags. The title, your note and the link are kept.'}
 				</span>
 			</p>
@@ -633,6 +645,11 @@
 					<Icon name="external-link" /> Open original
 				</a>
 			{/if}
+			{#if entry.archive && (entry.archive.html || entry.archive.screenshot)}
+				<a class="btn" href={`/archive/${entry.id}`}>
+					<Icon name="file-text" /> Archive
+				</a>
+			{/if}
 			<span class="sp"></span>
 
 			{#if entry.walled || entry.linkStatus === 'dead'}
@@ -656,6 +673,13 @@
 		<MediaGallery item={entry} onchange={refresh} onproblem={(text) => (problem = text)} />
 
 		<KindPanel kind={entry.kind} details={entry.details} />
+
+		<TranscriptPanel
+			id={entry.id}
+			url={entry.url}
+			transcriptState={entry.transcriptState}
+			lang={entry.transcriptLang}
+		/>
 
 		<!-- For a note the text is the item, so it is the page: large, in place. -->
 		<div class="field note-field" class:bignote={solo}>
@@ -704,7 +728,10 @@
 							aria-hidden="true"
 						></span>
 						<span class="hl-row-text">
-							<span class="hl-quote">{hl.quote}</span>
+							<span class="hl-quote"
+								>{#if !hl.imported}<span class="sr-only">{colorName(hl.color)} highlight: </span
+									>{/if}{hl.quote}</span
+							>
 							{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
 							{#if hl.imported}<span class="hl-meta">Kept from your import</span>{/if}
 						</span>
@@ -718,7 +745,10 @@
 							<div class="hl-row">
 								<span class="hl-dot hl-{hl.color}" aria-hidden="true"></span>
 								<span class="hl-row-text">
-									<span class="hl-quote">{hl.quote}</span>
+									<span class="hl-quote"
+										>{#if !hl.imported}<span class="sr-only">{colorName(hl.color)} highlight: </span
+											>{/if}{hl.quote}</span
+									>
 									{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
 									<span class="hl-meta hl-reason">{hl.reason || 'The original text changed.'}</span>
 								</span>
@@ -830,7 +860,7 @@
 				/>
 			{/if}
 
-			{#if entry.url || entry.kind !== 'image'}
+			{#if !entry.localImage}
 				<div class="item-actions" role="group" aria-label="Read again">
 					<div class="eyebrow">Read again</div>
 					<p class="hint">
@@ -848,17 +878,15 @@
 								{forceKind === 'fetch' ? 'Fetching…' : 'Fetch page again'}
 							</button>
 						{/if}
-						{#if entry.kind !== 'image'}
-							<button
-								class="btn sm"
-								type="button"
-								onclick={() => force('summarize')}
-								disabled={Boolean(forceKind) || saving || entry.state === 'queued' || entry.state === 'enriching'}
-							>
-								<Icon name="sparkles" size={14} />
-								{forceKind === 'summarize' ? 'Summarizing…' : 'Summarize again'}
-							</button>
-						{/if}
+						<button
+							class="btn sm"
+							type="button"
+							onclick={() => force('summarize')}
+							disabled={Boolean(forceKind) || saving || entry.state === 'queued' || entry.state === 'enriching'}
+						>
+							<Icon name="sparkles" size={14} />
+							{forceKind === 'summarize' ? 'Summarizing…' : 'Summarize again'}
+						</button>
 					</div>
 				</div>
 			{/if}

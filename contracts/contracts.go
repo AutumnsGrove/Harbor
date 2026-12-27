@@ -15,17 +15,19 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-//go:embed save.schema.json upload.schema.json job.schema.json
+//go:embed save.schema.json upload.schema.json job.schema.json render.schema.json render-result.schema.json
 var schemaFiles embed.FS
 
 // Schema names, as a fixture's "schema" field spells them.
 const (
-	Save   = "save"
-	Upload = "upload"
-	Job    = "job"
+	Save         = "save"
+	Upload       = "upload"
+	Job          = "job"
+	Render       = "render"
+	RenderResult = "render-result"
 )
 
-var names = []string{Save, Upload, Job}
+var names = []string{Save, Upload, Job, Render, RenderResult}
 
 var (
 	compileOnce sync.Once

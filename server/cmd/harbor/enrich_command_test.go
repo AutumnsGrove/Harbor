@@ -390,8 +390,86 @@ func TestEnrichRefileFailedRequeuesOnlyParkedRows(t *testing.T) {
 
 // Two selections at once would spend --limit twice on different rows.
 func TestEnrichRefusesRefreshAndRefileTogether(t *testing.T) {
-	if err := run(context.Background(), []string{"enrich", "--refresh", "--refile-failed"},
-		enrichEnv(t, t.TempDir(), "test-key"), &bytes.Buffer{}); err == nil {
-		t.Fatal("both selections were accepted")
+	for _, args := range [][]string{
+		{"enrich", "--refresh", "--refile-failed"},
+		{"enrich", "--refresh", "--transcripts"},
+		{"enrich", "--refile-failed", "--transcripts"},
+	} {
+		if err := run(context.Background(), args, enrichEnv(t, t.TempDir(), "test-key"), &bytes.Buffer{}); err == nil {
+			t.Errorf("%v was accepted; selections are exclusive", args)
+		}
 	}
 }
+
+// --transcripts re-queues the finished oEmbed videos phase 3 filed without a
+// model pass, and nothing else. Dry run writes nothing.
+func TestEnrichTranscriptsQueuesOnlyTheOEmbedVideos(t *testing.T) {
+	dataDir := t.TempDir()
+	library, err := store.Open(dataDir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	ctx := context.Background()
+	for _, id := range []string{"video-one", "video-two"} {
+		item, err := library.CreateItem(ctx, store.ItemInput{
+			ID: id, URL: ptrString("https://www.youtube.com/watch?v=" + map[string]string{"video-one": "HDKUEXBF3B4", "video-two": "94TqE7ynYWs"}[id]),
+			Title: "A video",
+		})
+		if err != nil {
+			t.Fatalf("CreateItem(%s): %v", id, err)
+		}
+		if _, err := library.ApplyVideoMetadata(ctx, item.ID, store.VideoMetadata{
+			Title: "A video", PromptVersion: "oembed.v1",
+		}); err != nil {
+			t.Fatalf("ApplyVideoMetadata(%s): %v", id, err)
+		}
+	}
+	read, err := library.CreateItem(ctx, store.ItemInput{ID: "read", URL: ptrString("https://www.youtube.com/watch?v=j0ZZfIz9R1I"), Title: "Read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := library.ApplyEnrichment(ctx, read.ID, store.Enrichment{
+		Summary: "done", Kind: "video", PromptVersion: "tag.v1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var dry bytes.Buffer
+	if err := run(ctx, []string{"enrich", "--transcripts", "--dry-run"}, enrichEnv(t, dataDir, "test-key"), &dry); err != nil {
+		t.Fatalf("enrich --transcripts --dry-run: %v", err)
+	}
+	if !strings.Contains(dry.String(), "would re-queue 2 video(s)") || !strings.Contains(dry.String(), "nothing was written") {
+		t.Errorf("dry run said %q", dry.String())
+	}
+	one, _ := library.GetItem(ctx, "video-one")
+	if one.State != model.StateReady {
+		t.Errorf("dry run changed video-one to %q", one.State)
+	}
+
+	var out bytes.Buffer
+	if err := run(ctx, []string{"enrich", "--transcripts"}, enrichEnv(t, dataDir, "test-key"), &out); err != nil {
+		t.Fatalf("enrich --transcripts: %v", err)
+	}
+	if !strings.Contains(out.String(), "re-queued 2 video(s)") {
+		t.Errorf("command said %q", out.String())
+	}
+	one, _ = library.GetItem(ctx, "video-one")
+	if one.State != model.StateQueued {
+		t.Errorf("video-one state = %q, want queued", one.State)
+	}
+	readAfter, _ := library.GetItem(ctx, "read")
+	if readAfter.State != model.StateReady {
+		t.Errorf("the model-read video was re-queued: %q", readAfter.State)
+	}
+
+	var none bytes.Buffer
+	if err := run(ctx, []string{"enrich", "--transcripts"}, enrichEnv(t, dataDir, "test-key"), &none); err != nil {
+		t.Fatalf("enrich --transcripts (empty): %v", err)
+	}
+	if !strings.Contains(none.String(), "no finished video is waiting") {
+		t.Errorf("empty run said %q", none.String())
+	}
+	_ = library.Close()
+}
+
+func ptrString(s string) *string { return &s }

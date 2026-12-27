@@ -16,28 +16,25 @@ one gates and the pass condition that has to be met.
 | S1 | Worker streaming upload | phase 1 exit | 90 min | **pass** |
 | S2 | D1 claim semantics | phase 1 exit | 60 min | **pass** |
 | S3 | Brute-force vector cache | phase 10 exit | 90 min | **pass, memory gate revised** — 47 ms SQLite read + 19 ms normalise + 11.4 ms/query; peak RSS 102–139 MB at boot, 42 MB cache (M2; potato re-check pending) |
-| S4 | Browser Rendering on the free plan | phase 11 exit | 2 h | pending |
+| S4 | Browser Rendering on the free plan | phase 11 exit | 2 h | **pass** — HTML + screenshot + PDF in one session per page across static, SPA and consent pages (2.9–4.9 s wall each, 2026-12-23); a failed PDF left HTML + screenshot |
 | S5 | Nova `embed` live call | phase 3 smoke / phase 10 exit | 45 min | **pass** |
 | S6 | PDF text extraction in Go | phase 6 exit | 2 h | **pass** — ledongthuc/pdf + our walker; OCR split to #99 |
 | S7 | Port 8895 free | phase 0 start | 5 min | **changed-plan → 8897** |
-| S8 | Video transcript source | phase 7 exit | 90 min | pending |
+| S8 | Video transcript source | phase 7 exit | 90 min | **pass → source changed** — yt-dlp + quickjs 8/10 from the potato (2026-12-18), then the backfill hung the potato (2026-12-19) and it was removed; transcripts come from Tavily Extract |
 | S9 | Real Raindrop export sample | phase 5 start | 30 min | **pass, plan corrected** |
 | S10 | Tailscale serve headers + Docker peer address | phase 0 start | 45 min | **pass** |
 | S11 | Nova as a dependency in CI/Docker | phase 0 exit | 45 min | **pass** |
 | S12 | Image decode memory + EXIF | phase 6 exit | 90 min | **pass** — 50 MP cap; no EXIF dependency |
 
-S7, S9, S10 and S11 are cheap and can be done now (S9 is ten minutes in Raindrop's export screen
-plus sanitising) — S7, S9, S10 and S11 are all answered now. S1/S2 are prerequisites for writing
-the Worker; they were run on 2026-11-19 and both passed, so phase 1 is unblocked.
-S3/S4/S6/S8 are cheap to defer until their phase, but each can invalidate a design assumption, so
-they must be answered *before* the phase's code is finished, not after.
+Every spike is answered. S1 and S2 passed 2026-11-19 (S1 with a design correction about chunked
+bodies, so phase 1 is unblocked), S3 on 2026-12-17, S4 on 2026-12-23 (unblocking phase 11), and S8
+on 2026-12-18 (the source became Tavily Extract on 2026-12-19). S5, S7, S10 and S11 were run on
+2026-11-18: S7 changed the port, S5 and S10 passed in full, and S11 passed locally with its GitHub
+Actions half confirmed on 2026-11-19 by the first green `main` run and an anonymous pull on the
+potato. S6 and S12 passed with their phases, S9 on 2026-11-22 against the real export with one plan
+correction (highlights are prose, not structured rows; favourites are imported).
 
-S5, S7, S10 and S11 were run on 2026-11-18. S7 changed the port; S5 and S10 passed in full; S11
-passed locally, and its GitHub Actions half was confirmed on 2026-11-19 by the first green `main`
-run and an anonymous pull on the potato. S1 and S2 were run on 2026-11-19 and both passed (S1 with a
-design correction about chunked bodies). S9 was run on 2026-11-22 against the real export and passed
-with one plan correction (highlights are prose, not structured rows; favourites are imported). The
-remaining spikes are still open.
+The gates are still gates: S4 was answered before phase 11's code starts, as a gate should be.
 
 ---
 
@@ -265,6 +262,44 @@ and for the cost guardrail. The free plan is 10 browser-minutes a day and 3 conc
 link checker renders only when its potato-side content hash changed, so budget for new saves plus a
 small number of changed pages, not 50 renders a day.
 
+**What happened (2026-12-23):** a throwaway Worker (`harbor-spike-s4`, Browser Run binding,
+`@cloudflare/puppeteer` 3.0.0, workers.dev URL, token-gated and deleted after the run) launched one
+browser session per page at 1200×630, navigated with `domcontentloaded`, waited 1.5 s for client JS,
+then attempted `page.content()`, `page.screenshot({type:"jpeg"})` and `page.pdf({format:"A4"})`,
+recording each stage independently.
+
+- **Static article** (`paulgraham.com/greatwork.html`): 4.3 s wall — launch 1.5 s, goto 0.39 s,
+  content 59 ms → 78,732 B, screenshot 72 ms → 50,557 B, PDF 355 ms → 190,655 B, close 38 ms.
+- **JS-heavy SPA** (`excalidraw.com`): 2.9 s wall — launch 0.54 s, goto 0.56 s (200), content
+  20 ms → 61,649 B, screenshot 45 ms → 21,454 B, PDF 129 ms → 8,258 B, close 10 ms.
+- **Consent-wall page** (`spiegel.de`): 4.6–4.9 s wall across runs — launch 0.2–0.7 s, goto
+  1.1–1.3 s (200), content 0.18–0.20 s → 1,877,564 B (~1.88 MB), screenshot 61–80 ms → 72,157 B,
+  PDF 1.19–1.26 s → 1,917,197 B (~1.92 MB), close 5–13 ms. The DOM held `consent`, `cookie` and
+  `datenschutz` markers.
+- **Failed stage isolation:** with a deliberately failed PDF stage on the static article, the
+  content (78,732 B) and screenshot (50,557 B) still succeeded and returned; the failed stage
+  reported ok:false on its own.
+- **Free-plan arithmetic:** 10 browser-minutes a day = 600 s, 3 concurrent browsers. Per page ≈ 2.9–
+  4.9 s wall, ~4 s typical. 100 saves/month spread over 30 days ≈ 3.3/day × 4 s ≈ **13 s/day (~2% of
+  the daily allowance)**; 25 new saves in one day ≈ 100 s; all 100 in one day ≈ 400 s of 600 s, which
+  fits but leaves little room for changed-page re-renders. PDF is on demand and adds ~0.1–1.3 s. A
+  backfill of the existing 1,476 items would be ~98 minutes ≈ **10 daily allowances** — never queue
+  that as one run; the link checker's potato-side hash gate keeps changed-page re-renders near zero.
+
+**Verdict (2026-12-23): pass.** One synchronous session per archive can return HTML, the 1200×630
+screenshot and the PDF on the free plan in under 5 s per page; a failed stage does not lose the
+others; ~100 saves/month plus occasional changed-page re-renders sits comfortably inside 10
+browser-minutes a day. Build phase 11 with one session per render (no accepted-then-poll split
+needed), and keep bulk archive backfills batched and out of the free-plan day.
+
+**Daily budget (2026-12-23, Autumn's call):** do not spend the whole free allowance on scheduled
+work. Keep scheduled re-renders and backfills to **450 s of browser time a day (75% of the 600 s
+free allowance)** and leave the other 150 s for new saves and user-requested renders, so a save
+always has room. The Worker tracks browser time per UTC day; scheduled work stops at the 450 s line
+until UTC midnight, while new-save and user-requested renders are never blocked by it. At ~4 s per
+page that is ~110 scheduled renders/day (the link-check cap is 50), and a 1,476-item backfill
+(~98 min) takes about two weeks at 7.5 min/day.
+
 ---
 
 ## S5 — Nova `embed` returns what design.md says
@@ -374,6 +409,55 @@ potato clearly outperforms the Worker IP; no dependency on a login.
 (+40 MB, adds an update surface), (b) transcript "unavailable" in v1 and the phase 7 scope shrinks to
 podcasts-with-published-transcripts, (c) drop phase 7 to a later version. Record the choice in
 design.md §6/§13 — a flaky transcript path must never be able to fail a save either way.
+
+**Verdict (2026-12-18): pass, via option (a) — a pinned bundled `yt-dlp` with `quickjs-ng` as its
+JS runtime, and a throttle-aware fetch.**
+
+**Superseded (2026-12-19):** the bundled yt-dlp + quickjs-ng path was removed from the image after
+the first transcript backfill hung the potato: two child processes per fetch (Python + quickjs
+solving YouTube's JS challenge) swap-thrashed the 2 GB board into a hard lockup until a power
+cycle. Video transcripts now come from **Tavily's Extract API** (`TAVILY_API_KEY`): one HTTPS POST
+per video returns the page text with the transcript's `[m:ss]` lines, so Harbor runs no child
+processes and the runtime is back to `distroless/static-debian12`. The S8 numbers below remain the
+reason the potato does not read YouTube directly.
+
+**What happened:** 10 real videos from the potato's library (Ruby on Rails: The Documentary, How We
+Built The ISS, a Minecraft city, a tiny e-reader, VibeOS, "why nepos always win", Medieval Cat Laws,
+two house mixes, and a Japanese snow-camping vlog).
+
+- **The direct path is dead for everyone, not just the potato.** The potato's plain watch-page fetch
+  answered `302 → google.com/sorry` for 10/10; InnerTube `player` answered `LOGIN_REQUIRED` for
+  WEB, MWEB, TVHTML5 and ANDROID_VR; `yt-dlp 2026.12.12` with its default client said "Sign in to
+  confirm you're not a bot". `oEmbed` still answers 200, so phase 3's metadata path is unaffected.
+  From a second residential IP the watch page listed the caption tracks, but every `api/timedtext`
+  URL answered `200` with **0 bytes** and `youtubei/v1/get_transcript` answered `400
+  FAILED_PRECONDITION` — the PO-token gate Polaris hit in 2026-09.
+- **yt-dlp with `--extractor-args "youtube:player_client=web_embedded"` and
+  `--ignore-no-formats-error` returns 8/10 usable transcripts from the potato** (2,507–36,737 chars
+  each): the manual English track where there is one (the Japanese vlog has one), auto-generated
+  English otherwise (the house mixes). The other 2/10 are clean "no captions" signals, not errors:
+  `z3pV6FHvcgM` (VibeOS, playability ERROR) and `jD3b1s-s9bk` (Medieval Cat Laws, captions disabled —
+  zero tracks). No cookies or login anywhere.
+- **The JS runtime:** yt-dlp-ejs needs a JS runtime to solve the `n` challenge; the potato's system
+  node 20.20.2 is refused ("node (unsupported)"), node 24 works, and **`quickjs-ng 0.18.0` (2.5 MB,
+  static) works too** — it produced the same text byte-for-byte on `94TqE7ynYWs` (7,114 chars) and
+  `HDKUEXBF3B4` (36,737 chars). Choosing quickjs keeps Node out of the image.
+- **The throttle is real.** After the 10-video run (~18 yt-dlp calls, 2 s apart) the potato's IP was
+  throttled for 20+ minutes: first an HTTP 429 on the page fetch, then `web_embedded` player answers
+  with the caption maps silently omitted (no error). This matches Polaris's 2026-10 note: a per-IP
+  limit with a cooldown tail, and failed attempts prolong it. One fetch at a time, a gap between
+  fetches, 429 backoff and a short success cache are part of the source, and a player answer that
+  omits the caption maps while throttled is `error`, not `unavailable`.
+- **Cost:** `yt-dlp_linux_aarch64` is 40.8 MB and glibc-linked, so the runtime base becomes
+  `distroless/cc-debian12` (still no shell); quickjs is 2.5 MB. Both are build-time downloads pinned
+  by version and checksum, so yt-dlp's fixes to YouTube's changes ride normal image updates.
+- Not re-measured: the Cloudflare Worker IP comparison. The potato's own plain fetch is already
+  walled, so the verdict does not rest on it.
+
+**Consequence:** design.md §6 records **Tavily Extract** as the source (2026-12-19, after the yt-dlp
+path was removed); §13 records the return to `distroless/static-debian12` with no child processes.
+The S8 numbers above remain the reason Harbor never reads YouTube directly from the potato. Phase 7
+built against Tavily and is done (2026-12-23).
 
 ---
 

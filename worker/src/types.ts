@@ -2,6 +2,8 @@
 // contracts/ is the cross-language version of the same thing; a field change
 // lands with a fixture in both places.
 
+import type { BrowserWorker } from '@cloudflare/puppeteer';
+
 export type Source = 'telegram' | 'shortcut';
 export type Kind = 'link' | 'note' | 'upload';
 export type Status = 'queued' | 'claimed' | 'done' | 'failed';
@@ -18,6 +20,10 @@ declare global {
 			/** Snapshots, not intake: a separate bucket so its retention and its
 			 *  privacy are not tangled with media (design.md section 11). */
 			BACKUPS: R2Bucket;
+			/** Browser Rendering (phase 11): `/render` launches one browser session per
+			 *  page. Optional so tests can inject a fake launcher and a binding-less
+			 *  deploy answers 503 instead of throwing. */
+			BROWSER?: BrowserWorker;
 			/** Per-IP dampening; absent in tests and in a binding-less deploy (src/limits.ts). */
 			DOOR_LIMIT?: RateLimit;
 			R2_BUCKET: string;

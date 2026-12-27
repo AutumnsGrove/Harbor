@@ -63,6 +63,19 @@
 
 /* ── base ──────────────────────────────────────────────────────────────────── */
 
+/* Visible to assistive technology, absent from layout. */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
 html {
 	color-scheme: dark;
 	background: var(--bg);
@@ -392,6 +405,26 @@ a {
 .pill.ok {
 	background: var(--ok-soft);
 	color: var(--ok);
+}
+
+/* Link-rot badges (phase 11): dead and paywalled are amber; a transient
+   "couldn't check" is the same amber, quieter so it does not read as a verdict. */
+.link-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	color: var(--amb);
+	white-space: nowrap;
+}
+
+.link-badge.error {
+	opacity: 0.68;
+}
+
+.archived-on {
+	color: var(--dim);
+	font-size: var(--t-s);
+	white-space: nowrap;
 }
 
 .callout {
@@ -2782,6 +2815,13 @@ mark.hl {
 	border-radius: 3px;
 	padding: 0.05em 0.1em;
 	cursor: pointer;
+	/* each colour also has its own underline shape, so the four are not told
+	   apart by hue alone */
+	text-decoration-line: underline;
+	text-decoration-style: var(--hl-shape);
+	text-decoration-color: var(--hl);
+	text-decoration-thickness: 2px;
+	text-underline-offset: 0.16em;
 }
 
 mark.hl:hover {
@@ -2793,10 +2833,10 @@ mark.hl:focus-visible {
 	outline-offset: 2px;
 }
 
-.hl-amber { --hl: var(--hl-amber); }
-.hl-magenta { --hl: var(--hl-magenta); }
-.hl-teal { --hl: var(--hl-teal); }
-.hl-blue { --hl: var(--hl-blue); }
+.hl-amber { --hl: var(--hl-amber); --hl-shape: solid; }
+.hl-magenta { --hl: var(--hl-magenta); --hl-shape: double; }
+.hl-teal { --hl: var(--hl-teal); --hl-shape: dashed; }
+.hl-blue { --hl: var(--hl-blue); --hl-shape: dotted; }
 
 mark.hl-static {
 	cursor: default;
@@ -2913,9 +2953,24 @@ button.hl-row:focus-visible {
 	flex: none;
 }
 
+/* the dot carries the colour's shape as well: circle, square, diamond, ring */
+.hl-dot.hl-magenta {
+	border-radius: 2px;
+}
+.hl-dot.hl-teal {
+	border-radius: 1px;
+	transform: rotate(45deg);
+}
+.hl-dot.hl-blue {
+	background: transparent;
+	box-shadow: inset 0 0 0 2px var(--hl);
+}
+
 .hl-dot.hl-imported {
 	background: transparent;
 	box-shadow: inset 0 0 0 1.5px var(--mute);
+	border-radius: 50%;
+	transform: none;
 }
 
 .hl-row-text {
@@ -3698,78 +3753,6 @@ button.hl-row:focus-visible {
 }
 
 /* edit an item (plans/16) */
-.cardmenu {
-	position: absolute;
-	left: 8px;
-	top: 8px;
-	z-index: 6;
-	opacity: 0;
-	transition: opacity var(--dur) var(--ease);
-}
-.cardwrap:hover .cardmenu,
-.cardwrap:focus-within .cardmenu,
-.cardmenu:has([aria-expanded='true']) {
-	opacity: 1;
-}
-@media (hover: none) {
-	.cardmenu {
-		opacity: 1;
-	}
-}
-.cardmenu-btn {
-	all: unset;
-	box-sizing: border-box;
-	width: 28px;
-	height: 28px;
-	border-radius: 50%;
-	display: grid;
-	place-items: center;
-	cursor: pointer;
-	background: rgba(6, 12, 14, 0.7);
-	backdrop-filter: blur(8px);
-	color: var(--ink);
-}
-.cardmenu-btn:focus-visible {
-	outline: 2px solid var(--acc);
-}
-.cardmenu-list {
-	position: absolute;
-	top: 34px;
-	left: 0;
-	min-width: 120px;
-	padding: 4px;
-	border-radius: var(--r-m);
-	background: var(--surf);
-	box-shadow: var(--lift);
-}
-.cardmenu-item {
-	all: unset;
-	box-sizing: border-box;
-	display: block;
-	width: 100%;
-	padding: 8px 10px;
-	border-radius: 8px;
-	cursor: pointer;
-}
-.cardmenu-item:hover,
-.cardmenu-item:focus-visible {
-	background: color-mix(in srgb, var(--acc) 14%, transparent);
-}
-.cardrename {
-	position: absolute;
-	left: 6px;
-	right: 6px;
-	top: 6px;
-	z-index: 7;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-	padding: 8px;
-	border-radius: var(--r-m);
-}
-.cardrename .input {
-	flex: 1 1 100%;
-}
 .picture-controls {
 	display: flex;
 	flex-wrap: wrap;
@@ -3882,5 +3865,62 @@ button.hl-row:focus-visible {
 
 	.bigfield input {
 		font-size: 19px !important;
+	}
+}
+
+/* ── listen: the moving word highlight and the bottom dock ────────────────── */
+
+/* The overlay is a sibling layer over the reader, positioned from the word's
+   own DOM range. The text and its highlight marks are never rewritten. */
+.reading-wrap { position: relative; }
+.reading { position: relative; z-index: 1; }
+.listen-word { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.listen-word-box {
+	position: absolute;
+	background: rgba(232, 236, 230, 0.16);
+	border-radius: 3px;
+	transition:
+		left 0.14s var(--ease),
+		top 0.14s var(--ease),
+		width 0.14s var(--ease),
+		height 0.14s var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+	.listen-word-box { transition: none; }
+}
+
+.listen-dock {
+	position: fixed;
+	left: 50%;
+	transform: translateX(-50%);
+	bottom: calc(28px + env(safe-area-inset-bottom));
+	z-index: 30;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: max-content;
+	max-width: min(560px, calc(100vw - 24px));
+	padding: 8px 10px 8px 12px;
+	border-radius: var(--pill);
+	box-shadow: var(--lift);
+}
+.listen-dock .btn { flex: none; }
+.listen-status {
+	font-size: var(--t-s);
+	color: var(--mute);
+	line-height: 1.4;
+	min-width: 0;
+}
+.listen-time {
+	font-size: var(--t-s);
+	color: var(--mute);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+@media (max-width: 400px) {
+	.listen-dock {
+		border-radius: var(--r-l);
+		flex-wrap: wrap;
+		justify-content: center;
 	}
 }

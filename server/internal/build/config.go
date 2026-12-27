@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -40,6 +41,12 @@ const (
 	EnvOpenRouterAPIKey = "OPENROUTER_API_KEY"
 	EnvAIBudgetUSD      = "HARBOR_AI_BUDGET_USD"
 	EnvSimilarity       = "HARBOR_SIMILARITY_THRESHOLD"
+	EnvTranscriptLang   = "HARBOR_TRANSCRIPT_LANG"
+	EnvTavilyAPIKey     = "TAVILY_API_KEY"
+	EnvGlimmerURL       = "HARBOR_GLIMMER_URL"
+	EnvGlimmerToken     = "HARBOR_GLIMMER_TOKEN"
+	EnvR2Host           = "HARBOR_R2_HOST"
+	EnvDiskWarnPct      = "HARBOR_DISK_WARN_PCT"
 )
 
 // Dev defaults. They are the only defaults: docker mode insists on being told
@@ -63,6 +70,11 @@ const (
 	// repeated here because build owns the environment contract and does not
 	// import feature packages.
 	defaultSimilarityThreshold = 0.75
+
+	// defaultDiskWarnPct is the disk-usage percentage that turns on the storage
+	// guardrail warning on Settings → Status. It only warns; a save is never
+	// refused because of the disk (plans/12).
+	defaultDiskWarnPct = 85
 )
 
 // Config is the whole environment contract of the binary (design.md §3). Load
@@ -89,6 +101,11 @@ type Config struct {
 	WorkerToken      string
 	OpenRouterAPIKey string
 
+	// TavilyAPIKey is the Extract API key phase 7 uses to read a video's
+	// transcript. Empty is allowed: transcript fetches report an error state
+	// on the item and the rest of the save is unaffected.
+	TavilyAPIKey string
+
 	// AIBudgetUSD is what the key is allowed to spend in a calendar month. The
 	// usage panel divides by it; nothing here refuses a call.
 	AIBudgetUSD float64
@@ -96,6 +113,37 @@ type Config struct {
 	// SimilarityThreshold is the cosine a similar_to_item candidate must reach.
 	// Config and not UI, so a Space keeps its meaning over time.
 	SimilarityThreshold float64
+
+	// TranscriptLang is the preferred caption languages for phase 7, in order
+	// (HARBOR_TRANSCRIPT_LANG, comma list). Nil means the fetcher's own default
+	// (en) — kept nil so the rest of the config compares unchanged.
+	TranscriptLang []string
+
+	// GlimmerURL and GlimmerToken turn on the reader's Listen control: the
+	// base address of the Glimmer instance and the bearer token for its
+	// service-consumer door (HARBOR_GLIMMER_URL, HARBOR_GLIMMER_TOKEN). Both
+	// empty means no Listen control and the reader is unchanged.
+	GlimmerURL   string
+	GlimmerToken string
+
+	// R2Host is the R2 origin's hostname for presigned archive links
+	// (HARBOR_R2_HOST, e.g. <account>.r2.cloudflarestorage.com). Empty keeps
+	// the strict same-origin CSP; set, exactly this https host is added to
+	// img-src and frame-src so screenshots and the sandboxed archive iframe
+	// can load from R2 (design.md §11).
+	R2Host string
+
+	// DiskWarnPct is the filesystem-used percentage at which Settings → Status
+	// shows the storage guardrail warning (HARBOR_DISK_WARN_PCT, 1–100, default
+	// 85). The UI warns; the server never blocks a save on the disk.
+	DiskWarnPct int
+}
+
+// Secrets lists every credential this config carries, for the log handler to
+// redact. One place, so a token added to Config later is not left out of the
+// redaction list by omission.
+func (c Config) Secrets() []string {
+	return []string{c.WorkerToken, c.OpenRouterAPIKey, c.TavilyAPIKey, c.GlimmerToken}
 }
 
 // Load builds a Config from getenv: os.Getenv in main, a map lookup in tests.
@@ -176,6 +224,42 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	var transcriptLang []string
+	if raw := strings.TrimSpace(getenv(EnvTranscriptLang)); raw != "" {
+		langs, err := parseLangList(raw)
+		if err != nil {
+			reject("%s: %v", EnvTranscriptLang, err)
+		} else {
+			transcriptLang = langs
+		}
+	}
+
+	glimmerURL := strings.TrimSpace(getenv(EnvGlimmerURL))
+	glimmerToken := strings.TrimSpace(getenv(EnvGlimmerToken))
+	if glimmerURL != "" {
+		parsed, err := url.Parse(glimmerURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
+			reject("%s must be an http or https address with no credentials in it, got %q", EnvGlimmerURL, glimmerURL)
+		} else {
+			glimmerURL = strings.TrimRight(parsed.String(), "/")
+		}
+		if glimmerToken == "" {
+			reject("%s needs %s: Glimmer's consumer door requires a bearer token", EnvGlimmerURL, EnvGlimmerToken)
+		}
+	} else if glimmerToken != "" {
+		reject("%s is set but %s is empty: there is no Glimmer to use the token on", EnvGlimmerToken, EnvGlimmerURL)
+	}
+
+	r2Host := strings.ToLower(strings.TrimSpace(getenv(EnvR2Host)))
+	if r2Host != "" && !looksLikeHostname(r2Host) {
+		reject("%s %q is not a hostname (host only, no scheme, port, path or wildcard)", EnvR2Host, r2Host)
+	}
+
+	diskWarnPct, err := parseInt(getenv(EnvDiskWarnPct), defaultDiskWarnPct, 1, 100)
+	if err != nil {
+		reject("%s: %v", EnvDiskWarnPct, err)
+	}
+
 	if len(problems) > 0 {
 		return Config{}, errors.Join(problems...)
 	}
@@ -193,9 +277,38 @@ func Load(getenv func(string) string) (Config, error) {
 		WorkerURL:           strings.TrimSpace(getenv(EnvWorkerURL)),
 		WorkerToken:         strings.TrimSpace(getenv(EnvWorkerToken)),
 		OpenRouterAPIKey:    strings.TrimSpace(getenv(EnvOpenRouterAPIKey)),
+		TavilyAPIKey:        strings.TrimSpace(getenv(EnvTavilyAPIKey)),
 		AIBudgetUSD:         budget,
 		SimilarityThreshold: similarity,
+		TranscriptLang:      transcriptLang,
+		GlimmerURL:          glimmerURL,
+		GlimmerToken:        glimmerToken,
+		R2Host:              r2Host,
+		DiskWarnPct:         diskWarnPct,
 	}, nil
+}
+
+// parseLangList reads HARBOR_TRANSCRIPT_LANG: comma-separated language codes
+// in preference order (en, en-US, de). A code is letters, digits and hyphens;
+// anything else is refused at boot rather than passing as a track name.
+func parseLangList(raw string) ([]string, error) {
+	var langs []string
+	for _, part := range strings.Split(raw, ",") {
+		code := strings.ToLower(strings.TrimSpace(part))
+		if code == "" {
+			return nil, fmt.Errorf("empty language code in %q", raw)
+		}
+		for _, r := range code {
+			if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-' {
+				return nil, fmt.Errorf("%q is not a language code", code)
+			}
+		}
+		langs = append(langs, code)
+	}
+	if len(langs) == 0 {
+		return nil, fmt.Errorf("no language codes in %q", raw)
+	}
+	return langs, nil
 }
 
 // HealthURL is the loopback address `harbor healthcheck` probes. It reads
@@ -328,6 +441,26 @@ func parseHosts(raw string, deployment Deployment) ([]string, error) {
 		return nil, fmt.Errorf("must include 127.0.0.1 in %s mode: the container healthcheck probes it, and a 421 there would fail a healthy image", DeploymentDocker)
 	}
 	return hosts, nil
+}
+
+// looksLikeHostname accepts one lowercase DNS name: labels of letters, digits
+// and internal hyphens, at least one dot. No scheme, port, path, IPv6 literal
+// or wildcard; the CSP interpolates it verbatim.
+func looksLikeHostname(host string) bool {
+	if len(host) == 0 || len(host) > 253 || !strings.Contains(host, ".") {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func contains(values []string, want string) bool {

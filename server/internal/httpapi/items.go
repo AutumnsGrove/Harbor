@@ -5,6 +5,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -67,6 +68,9 @@ type itemDTO struct {
 	Tags []string `json:"tags,omitempty"`
 	// Uploaded pictures attached to this item; one item only, like Tags.
 	Media []mediaDTO `json:"media,omitempty"`
+	// LocalImage marks an image item filed ready by an upload (image.v1): it
+	// has no page or text to re-read, so the text-pipeline actions stay hidden.
+	LocalImage bool `json:"localImage,omitempty"`
 	// TagSources says who attached each tag (ai|manual) so the editor knows
 	// which ones it may remove. One item only, like Tags.
 	TagSources map[string]string `json:"tagSources,omitempty"`
@@ -81,12 +85,21 @@ type itemDTO struct {
 	// offers Read, which opens it in the reader. One item only; absent otherwise.
 	Readable bool `json:"readable,omitempty"`
 
+	// TranscriptState/TranscriptLang are a video's caption outcome (phase 7):
+	// ok, unavailable, error or too_large. One item only; the text itself comes
+	// from /api/items/{id}/transcript when the panel opens.
+	TranscriptState string `json:"transcriptState,omitempty"`
+	TranscriptLang  string `json:"transcriptLang,omitempty"`
+
 	// Filed without its page, which is not a failure (design §6, issue #76).
 	// Walled is a site that refused this client; LinkStatus says "dead" when the
 	// page is gone. Each is an amber badge on the card, and neither appears in
 	// Needs attention.
 	Walled     bool   `json:"walled,omitempty"`
 	LinkStatus string `json:"linkStatus,omitempty"`
+	// Paywalled is the classifier's paywall teaser flag: an amber badge like
+	// dead links, never an error (design §11).
+	Paywalled bool `json:"paywalled,omitempty"`
 	// NoText is a document that was read and had nothing to read in it: a scan
 	// with no text layer, or a file that would not open (issue #74). Like Walled
 	// it is an amber badge and never a row in Needs attention.
@@ -94,6 +107,14 @@ type itemDTO struct {
 	// TooLarge is a body past its cap — 40 MB for a document, 5 MB for a page.
 	// Deterministic, so it is filed with the numbers rather than retried.
 	TooLarge bool `json:"tooLarge,omitempty"`
+
+	// Badges and archive availability (phase 11): the item page's archive links
+	// and viewer summary. One item only.
+	Archive *archiveSummaryDTO `json:"archive,omitempty"`
+	// HasScreenshot says the item has an archive screenshot the card may use as
+	// its cover after og:image (and before the painted cover). Filled for list
+	// and item responses so a card with no usable image still shows the page.
+	HasScreenshot bool `json:"hasScreenshot,omitempty"`
 
 	CreatedAt time.Time  `json:"createdAt"`
 	SavedAt   time.Time  `json:"savedAt"`
@@ -140,9 +161,11 @@ func toDTO(item model.Item) itemDTO {
 		Cover:       coverVersion(item),
 		CoverFeel:   string(item.CoverFeel),
 		CoverSource: item.CoverSource,
+		LocalImage:  item.Kind == model.KindImage && item.PromptVersion == model.ImageVersion,
 		Edited:      store.EditedList(item.EditedFields),
 		Walled:      item.Walled(),
 		LinkStatus:  linkStatusOf(item),
+		Paywalled:   item.Paywalled,
 		NoText:      item.NoText(),
 		TooLarge:    item.TooLarge(),
 		CreatedAt:   item.CreatedAt,
@@ -298,12 +321,31 @@ func (s *Server) listItems(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		response.Items = append(response.Items, toDTO(item))
 	}
+	s.withListScreenshots(r.Context(), response.Items)
 	if len(items) == limit {
 		last := items[len(items)-1]
 		next := encodeCursor(store.Cursor{SavedAt: last.SavedAt, Seq: last.Seq})
 		response.Next = &next
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// withListScreenshots fills HasScreenshot for one page of list DTOs with a
+// single archives query. Both list endpoints (/api/items and a Space's items)
+// feed the same home Card grid, so both call this.
+func (s *Server) withListScreenshots(ctx context.Context, items []itemDTO) {
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	shots, err := s.library.ItemsWithArchiveScreenshot(ctx, ids)
+	if err != nil {
+		s.log.Warn("archive screenshots for the list are unavailable", "error", err)
+		return
+	}
+	for i := range items {
+		items[i].HasScreenshot = shots[items[i].ID]
+	}
 }
 
 // --- /api/items/lookup -----------------------------------------------------
@@ -393,6 +435,17 @@ func (s *Server) itemByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.attachMedia(w, r, id)
+	case "listen":
+		s.itemListen(w, r, id, tail)
+	case "transcript":
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.itemTranscript(w, r, id)
+	case "archive":
+		s.itemArchive(w, r, id, tail)
 	case "related":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -596,7 +649,13 @@ func (s *Server) restoreItem(w http.ResponseWriter, r *http.Request, id string) 
 func (s *Server) detail(r *http.Request, item model.Item) itemDTO {
 	dto := toDTO(item)
 	dto.Readable = readable(item)
+	dto.TranscriptState = item.TranscriptState
+	dto.TranscriptLang = item.TranscriptLang
 	dto.ReadLater = s.library.InReadLater(r.Context(), item.ID)
+	dto.Archive = s.archiveSummary(item.ID)
+	if dto.Archive != nil {
+		dto.HasScreenshot = dto.Archive.Screenshot
+	}
 	if sources, err := s.library.TagsForItemWithSource(r.Context(), item.ID); err == nil {
 		dto.TagSources = make(map[string]string, len(sources))
 		for name, source := range sources {
@@ -835,6 +894,33 @@ func imageURL(ogJSON, pageURL string) string {
 			break
 		}
 	}
+	return resolveImageURL(raw, pageURL)
+}
+
+// stillURL reads the video's still out of details_json, where the oEmbed pass
+// stored it when the page could not be read (issue #177). An app-saved video
+// has no og_json at all, so without this fallback it wears a painted cover
+// while its real thumbnail sits unused on the row.
+func stillURL(detailsJSON, pageURL string) string {
+	if strings.TrimSpace(detailsJSON) == "" {
+		return ""
+	}
+	var details map[string]any
+	if err := json.Unmarshal([]byte(detailsJSON), &details); err != nil {
+		return ""
+	}
+
+	for _, key := range []string{"image", "thumbnailUrl"} {
+		if value, ok := details[key].(string); ok && strings.TrimSpace(value) != "" {
+			return resolveImageURL(strings.TrimSpace(value), pageURL)
+		}
+	}
+	return ""
+}
+
+// resolveImageURL turns a page image into something fetch can ask for.
+func resolveImageURL(raw, pageURL string) string {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
@@ -860,7 +946,7 @@ func imageURL(ogJSON, pageURL string) string {
 }
 
 // coverRef is the cover-store ref the card wears: the person's own picture, the
-// page's image, or "" when they removed it and the painted cover shows.
+// page's image, the video's still, or "" when the painted cover shows.
 func coverRef(item model.Item) string {
 	switch item.CoverSource {
 	case store.CoverNone:
@@ -872,7 +958,10 @@ func coverRef(item model.Item) string {
 	if item.URL != nil {
 		page = *item.URL
 	}
-	return imageURL(item.OGJSON, page)
+	if pageImage := imageURL(item.OGJSON, page); pageImage != "" {
+		return pageImage
+	}
+	return stillURL(item.DetailsJSON, page)
 }
 
 // coverVersion is the short content-address the card asks for, or "" when the
@@ -943,4 +1032,32 @@ func (s *Server) coverImage(w http.ResponseWriter, r *http.Request, id string) {
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("ETag", `"`+cover.Key(saved)+`"`)
 	http.ServeContent(w, r, "", time.Time{}, file)
+}
+
+// transcriptResponse is a video's caption track for the item page's panel.
+// Text is sent only when the stored outcome is ok; an unavailable, error or
+// too_large outcome is just the state, so the panel can say what is missing in
+// one line.
+type transcriptResponse struct {
+	State string `json:"state"`
+	Lang  string `json:"lang,omitempty"`
+	Text  string `json:"text,omitempty"`
+}
+
+func (s *Server) itemTranscript(w http.ResponseWriter, r *http.Request, id string) {
+	item, err := s.library.GetItem(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no such item")
+		return
+	}
+	if err != nil {
+		s.log.Error("reading an item's transcript", "error", err, "id", id)
+		writeError(w, http.StatusInternalServerError, "could not read the item")
+		return
+	}
+	resp := transcriptResponse{State: item.TranscriptState, Lang: item.TranscriptLang}
+	if item.TranscriptState == store.TranscriptOK {
+		resp.Text = item.TranscriptText
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

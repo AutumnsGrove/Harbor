@@ -68,4 +68,5 @@ typed. That visible failure is the feature, so do not add a token to make it wor
 
 Install Harbor from the browser menu (Chrome: *Install app*). It then appears in the Android share sheet; sharing
 a page posts it to Harbor with source `share`. It needs the VPN, like the page itself. iOS has no web share
-target, which is what the Shortcut is for. There is no service worker and no offline copy by design.
+target, which is what the Shortcut is for. There is a shell-caching service worker (design.md §9) but no
+offline copy of anything the box holds: the shell paints from cache, every save and read still needs the VPN.

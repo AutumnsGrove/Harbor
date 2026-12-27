@@ -1,7 +1,11 @@
 # Phase 12 — Durability: export, backup, restore, status
 
 **Status:** 12a built and drilled on the potato 2026-11-23 (1,476 saves, backup → restore → identical
-counts); the clean-box-from-R2 half needs only the drill run; 12b planned · **Design refs:** [§11](../design.md#11-operations),
+counts); the clean-box-from-R2 half needs only the drill run; 12b built and live 2026-12-25 — status
+endpoint extended (needs_attention, real mirror_pending, last_backup_bytes, next_maintenance, poll
+loop state, vector cache) and Settings → Status page, log redaction, storage guardrail, runbook
+disaster-recovery sections and Meridian wiring verified; human demo items remain (stale-backup amber,
+`/healthz` under load) · **Design refs:** [§11](../design.md#11-operations),
 [E2/E3/M4/L4](../open-questions.md) · **Depends on:** phase 2 · **Gate:** none · **Est:** ongoing, but the first pass is a weekend. This
 phase is built in **two passes** (below): 12a lands before the first real import, 12b alongside the
 later phases.
@@ -184,17 +188,56 @@ Rules that make it a real export rather than a data dump:
 
 **Status and guardrails**
 
-- [ ] `/api/status` exactly per meridian.md; `/healthz` still static and two-field.
-- [ ] Settings → Status: last poll, queue depth, needs-attention count, mirror pending, last backup,
+- [x] `/api/status` exactly per meridian.md; `/healthz` still static and two-field. 2026-12-25: the
+      meridian.md fields are all present; operational fields added for the Status page —
+      `needs_attention` (undismissed), real `mirror_pending` (media with no R2 key), `last_backup_bytes`,
+      `next_maintenance` (next 03:10 UTC backup slot), `poll_configured`/`last_poll`/`last_poll_ok`/
+      `next_poll`/`poll_error`, `vector_cache {vectors,dims,model,embedder}`. Tests pin the key
+      allowlist and a closed DB still answers 200; `/healthz` unchanged.
+- [x] Settings → Status: last poll, queue depth, needs-attention count, mirror pending, last backup,
       last link check, vector cache state, disk used, item count, version, next maintenance.
-- [ ] Structured JSON logs with request ids; no titles, URLs, notes, or token material in logs (a test
+      2026-12-25: `/settings/status` (linked from the Settings nav) polls `/api/status` every 15 s,
+      shows all fields, marks a failing/stale poll loop and a >36 h backup amber, and links Needs
+      attention when it is non-zero. 3 page tests cover the healthy, stale/failing and no-Worker states.
+- [x] Structured JSON logs with request ids; no titles, URLs, notes, or token material in logs (a test
       that scans the log encoder's output for a seeded secret).
-- [ ] Storage guardrail warning at a configurable threshold, with a one-line "what to do" (export,
+      2026-12-25: `server/internal/logsafe` wraps the JSON handler with a `ReplaceAttr` that redacts
+      content and credential keys, scrubs URLs (through parentheses, commas and semicolons), bearer/query
+      tokens and DNS lookup hostnames, and replaces every configured secret (`build.Config.Secrets()`);
+      `serve` and the test both build the logger through `newLogger`, so dropping the wiring fails the
+      test. Model prose no longer enters errors or logs: `nova.writeShapeError` reports a short sha256
+      digest of an unreadable answer instead of its opening bytes, and model-provided kind/feel values
+      are not logged. Decider validation errors drop their quoted model values (invalid choices,
+      probability keys, answer kinds, unasked question names) before `Decide`/`Feel` wrap them, keeping
+      the diagnosis and the error chain. `TestLogsCarryRequestIDsAndNoSeededContent` drives the HTTP surface and a failing
+      enrichment with seeded title/URL/note/secrets and scans the encoder's output; fetch guard and
+      dead-link errors stop repeating the hostname. Unit tests cover groups, credential shapes, URL
+      tails and short secrets.
+- [x] Storage guardrail warning at a configurable threshold, with a one-line "what to do" (export,
       prune archives, delete media).
-- [ ] Meridian wiring on deploy day per the checklist (after `/healthz` and `/api/status` are real),
+      2026-12-25: `HARBOR_DISK_WARN_PCT` (1–100, default 85) validated at boot and reported as
+      `disk_warn_pct` on `/api/status`; Settings → Status shows an amber callout at or above the
+      threshold ("Disk is X% full (warning at N%)… export a copy, prune old archives, or delete media
+      files — saves still work") and a pill in the Disk used row. A status test pins the reported
+      threshold and that a save still returns 201 above it (warns, never blocks).
+- [x] Meridian wiring on deploy day per the checklist (after `/healthz` and `/api/status` are real),
       not before.
-- [ ] `docs/runbook.md` covers: deploy, update, rollback, backup verify, restore, lost Worker, lost R2,
+      2026-12-25 read-only check on the potato: `~/Meridian/config.yaml` has the `harbor` tile (health
+      `/healthz` status=ok, vital `saved_this_week`, control restart/stop/start/update),
+      `/etc/meridian/targets.json` has `targets.harbor` (compose `/home/autumn/Harbor`, service
+      `harbor`, update unit `harbor-update.service`), `/etc/meridian/observe.json` lists
+      `harbor-update.path`, and `meridian doctor --allowlist` reports Harbor environment/url/health/
+      saved/control all ok (saved: 6). `~/Meridian/control/outbox/audit.jsonl` has successful harbor
+      restart/update entries. Doctor's one warning is unrelated (`host` target not in config). No
+      Meridian or homelab repo files touched.
+- [x] `docs/runbook.md` covers: deploy, update, rollback, backup verify, restore, lost Worker, lost R2,
       lost potato (what's recoverable and what isn't).
+      2026-12-25: added a "Start here: Settings → Status" pointer (with the `HARBOR_R2_HOST` env note),
+      and Disaster recovery sections for Lost Worker (rebuild from worker/README, manual
+      `pnpm migrate`, D1 gap, door-token hashes), Lost R2 (local media survives, archives/intake do
+      not, re-render + recreate buckets) and Lost potato (DB + media together, `harbor replay
+      --since`, what exists only on the dead SD card). Disk-full symptom now points at the
+      `HARBOR_DISK_WARN_PCT` guardrail.
 
 ## Exit criteria
 

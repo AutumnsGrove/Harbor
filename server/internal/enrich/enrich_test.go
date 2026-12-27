@@ -227,6 +227,42 @@ func TestProcessEnrichesALink(t *testing.T) {
 	}
 }
 
+// Issue #154: an imported save's picture is Raindrop's `cover` in og_json, not
+// an og:image on the page. A re-read of a page that carries no image keeps that
+// cover — and because the row still wears a picture, it buys no painted feel
+// and asks the model nothing for one.
+func TestProcessKeepsTheImportedPictureWhenThePageHasNone(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	const imported = "https://cdn.example/imported.png"
+	item := createItem(t, s, store.ItemInput{
+		ID: "a", URL: ptr("https://kitchen.example/gym"), Title: "Making friends at the gym",
+		OGJSON: `{"cover":"` + imported + `"}`,
+	})
+
+	f, d, w, em := happyFakes()
+	en := newTestEnricher(t, s, f, d, w, em)
+	feeler := &fakeFeeler{feel: model.FeelTide}
+	en.Feeler = feeler
+	if err := en.Process(ctx, item); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+
+	enriched, err := s.GetItem(ctx, item.ID)
+	if err != nil {
+		t.Fatalf("GetItem: %v", err)
+	}
+	if !strings.Contains(enriched.OGJSON, imported) {
+		t.Errorf("og_json = %q, want the imported cover kept", enriched.OGJSON)
+	}
+	if feeler.calls != 0 {
+		t.Errorf("feel calls = %d, want 0: the row still wears a picture", feeler.calls)
+	}
+	if enriched.CoverFeel != "" {
+		t.Errorf("cover_feel = %q, want empty", enriched.CoverFeel)
+	}
+}
+
 // plans/03 test 18: a typed note makes no fetch and no decide call.
 func TestProcessANoteSkipsFetchAndClassify(t *testing.T) {
 	s := openStore(t)
@@ -1517,4 +1553,59 @@ func agePrompt(t *testing.T, s *store.Store, item model.Item) model.Item {
 		t.Fatalf("reading the aged item: %v", err)
 	}
 	return aged
+}
+
+func TestProcessStoresTheClassifierPaywalledFlag(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	item := createItem(t, s, store.ItemInput{
+		ID: "pay", URL: ptr("https://kitchen.example/pancakes"), Title: "https://kitchen.example/pancakes",
+	})
+	f, d, w, em := happyFakes()
+	d.result.Paywalled = true
+	if err := newTestEnricher(t, s, f, d, w, em).Process(ctx, item); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	got, err := s.GetItem(ctx, item.ID)
+	if err != nil || !got.Paywalled {
+		t.Fatalf("paywalled = %v, err %v; want true from the classify answer", got.Paywalled, err)
+	}
+}
+
+func TestReReadOfManualKindKeepsTheStoredPaywalledFlag(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	item := createItem(t, s, store.ItemInput{
+		ID: "manual-pay", URL: ptr("https://kitchen.example/pancakes"), Title: "https://kitchen.example/pancakes",
+	})
+	f, d, w, em := happyFakes()
+	d.result.Paywalled = true
+	if err := newTestEnricher(t, s, f, d, w, em).Process(ctx, item); err != nil {
+		t.Fatalf("first Process: %v", err)
+	}
+	manual := model.KindArticle
+	if _, err := s.UpdateItem(ctx, item.ID, store.ItemPatch{Kind: &manual}); err != nil {
+		t.Fatalf("UpdateItem(manual kind): %v", err)
+	}
+	stored, _ := s.GetItem(ctx, item.ID)
+	if stored.KindSource != model.KindSourceManual || !stored.Paywalled {
+		t.Fatalf("setup = kindSource %q paywalled %v, want manual/true", stored.KindSource, stored.Paywalled)
+	}
+
+	// A re-read with a new prompt version skips classify (manual kind), so the
+	// classifier's old answer must survive.
+	d.calls = 0
+	d.result = Classification{Kind: model.KindRecipe, Paywalled: false}
+	en := newTestEnricher(t, s, f, d, w, em)
+	en.PromptVersion = "test.v2"
+	if err := en.Process(ctx, stored); err != nil {
+		t.Fatalf("re-read Process: %v", err)
+	}
+	if d.calls != 0 {
+		t.Errorf("classify ran %d times for a manually-kinded item, want 0", d.calls)
+	}
+	after, _ := s.GetItem(ctx, item.ID)
+	if !after.Paywalled {
+		t.Error("re-read of a manually-kinded item cleared the stored paywalled flag")
+	}
 }

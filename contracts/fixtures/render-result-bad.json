@@ -1,0 +1,19 @@
+{
+	"schema": "render-result",
+	"case": "ok artifact missing its key",
+	"valid": false,
+	"body": {
+		"item_id": "item-1",
+		"url": "https://example.test/a",
+		"content_hash": "",
+		"browser_ms": 1,
+		"results": {
+			"html": {
+				"ok": true,
+				"bytes": 10,
+				"sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"ms": 20
+			}
+		}
+	}
+}

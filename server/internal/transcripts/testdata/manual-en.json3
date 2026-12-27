@@ -1,0 +1,6 @@
+{"wireMagic":"pb3","pens":[],"wsWinStyleId":1,"events":[
+{"tStartMs":0,"dDurationMs":2400,"id":1,"wpWinPosId":1,"wsWinStyleId":1,"segs":[{"utf8":"[Music]"}]},
+{"tStartMs":2400,"dDurationMs":3600,"id":2,"wpWinPosId":1,"segs":[{"utf8":"Back in 1999"},{"utf8":" or 2000"}]},
+{"tStartMs":6000,"dDurationMs":3200,"id":3,"wpWinPosId":1,"segs":[{"utf8":"I had this web design company"},{"utf8":"\ncalled 37signals"}]},
+{"tStartMs":9200,"id":4,"wpWinPosId":1,"aAppend":1}
+]}

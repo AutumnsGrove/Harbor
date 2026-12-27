@@ -77,7 +77,7 @@ pulls one digest-pinned image like every other service in the homelab.
   harness, with one OpenRouter key. Three surfaces:
   - `decide` + `typesafe/jev-1.16` for **classification** (typed choice questions, probabilities,
     no generated text).
-  - `provider/openrouter` + `deepseek/deepseek-v4.1-flash-1017` for **tags, summary, title**, and
+  - `provider/openrouter` + `deepseek/deepseek-v4.1-flash-1214` for **tags, summary, title**, and
     the same model (it accepts image input) for **OCR / image description / image tags**.
   - `embed` + `perplexity/pplx-embed-v1-0.6b` (1024 dims) for **vectors**. Nova's embed primitive
     has landed (`embed`, `embed/openrouter`; issue
@@ -503,9 +503,12 @@ Per job:
    ScholarlyArticle) into `details_json` — the data behind the per-kind pages. An LLM extraction
    is a fallback only for a kind that proves it needs one.
 3. **Ask the Worker to render** (asynchronously; the result is recorded when it arrives and never
-   gates steps 4–7). Every save gets a single-file **HTML** archive and a **screenshot** (used as
-   the card); **PDF is on demand**. Bytes go to R2 and the potato stores the R2 keys. Rendered
-   archives are the one blob type that skips local storage.
+   gates steps 4–7). The save's own transaction queues an `archive_jobs` row (migration 0009) and a
+   separate archive loop calls `POST /render` — priority jobs for new saves first, then the
+   scheduled backfill — so the enrichment pass never waits on a browser. Every save gets a
+   single-file **HTML** archive and a **screenshot** (used as the card); **PDF is on demand**.
+   Bytes go to R2 and the potato stores the R2 keys. Rendered archives are the one blob type that
+   skips local storage.
 4. **Classify** through Nova's `decide` with Jev (`typesafe/jev-1.16`): a `choice` question over
    the 12 kinds — **article, product, book, recipe, video, tweet, note, image, paper, podcast,
    place, movie** — plus optional `noul` checks (`is_paywalled`, `is_video`). `article` is the
@@ -518,7 +521,7 @@ Per job:
    its criteria, so a missing or invented feel can only fail *this* call — the pipeline logs it, files
    the item with `cover_feel` blank and the seeded fallback draws. The answer is stored in
    `items.cover_feel` when empty and recorded in `usage_calls` under `feel`.
-5. **Tag + summarize** with `deepseek/deepseek-v4.1-flash-1017`: 3–6 tags, a two-sentence summary,
+5. **Tag + summarize** with `deepseek/deepseek-v4.1-flash-1214`: 3–6 tags, a two-sentence summary,
    a cleaned title. Free-form text, strict JSON schema, prompt version stored.
 6. **Embed** with Nova's `embed` surface and `perplexity/pplx-embed-v1-0.6b` (1024 dims). The
    vector is unnormalized, so compare with cosine; store it as a BLOB.
@@ -532,7 +535,9 @@ placeholder), `kind=video`, the channel as `author` and the still in `details_js
 and `prompt_version='oembed.v1'`. **No model call and no tags**: there is no text to read, and
 inventing either would be a lie the UI cannot take back. Phase 7 finds those rows by that marker and
 gives them a transcript and a real pass. Anything that is not a video URL keeps the normal failure
-path.
+path. These rows wear the same amber walled badge and explanation as a refused page (`Walled()`
+matches both markers), their cover falls back to the still in `details_json` when `og_json` has none,
+and Try again requeues them — clearing the marker and making a non-ok transcript due again.
 
 **A refusal is not an absence.** oEmbed answers 401 or 403 for a video whose owner disabled
 embedding, or which is behind a sign-in — a video that plays perfectly well in a browser. Those are
@@ -589,7 +594,7 @@ they travel depends on where they started:
 2. **Store locally**, content-addressed at `data/media/<sha256>` (dedupe for free), and generate a
    thumbnail. The hash computed during the download becomes the `media.sha256` and the local
    filename.
-3. **Look** with `deepseek/deepseek-v4.1-flash-1017` (image input): kind, tags, OCR text, a
+3. **Look** with `deepseek/deepseek-v4.1-flash-1214` (image input): kind, tags, OCR text, a
    one-line description, dominant colours. Thumbnails (max 1600px) are generated on the potato
    with Go's `image` package, so the Worker stays tiny.
 4. **Embed** OCR + description with the same `pplx-embed-v1-0.6b` model so images are searchable
@@ -606,7 +611,7 @@ pasted into the app) is stored once, whichever door got there first.
 1. **Extract the text layer locally** with a pure-Go PDF library; that text feeds FTS5 and the
    embedding.
 2. **Detect a scan:** if the text layer is empty or tiny relative to the page count, render the
-   first ~10 pages and OCR them with `deepseek/deepseek-v4.1-flash-1017` (image input). Cap the
+   first ~10 pages and OCR them with `deepseek/deepseek-v4.1-flash-1214` (image input). Cap the
    pages per document so a 400-page scan cannot run up a bill.
 3. **Store the file** content-addressed like any other blob; PDF archives stay on demand.
 4. **Write** the media row plus the extracted text, mark the job done.
@@ -615,18 +620,33 @@ The cap and the text-vs-scan threshold are config values, not hard-coded guesses
 
 **Video and podcast jobs** (YouTube and similar, v1):
 
-1. **Fetch the transcript on the potato**, not the Worker — YouTube treats datacenter IPs harshly
-   and the potato's residential egress is the better citizen. Extract the video id and request the
-   caption track in the preferred language.
-2. **Store it** in `transcript_text`, and feed it to FTS5 and the embedding alongside the title and
-   description.
-3. **If no captions exist**, mark the item `transcript_state = 'unavailable'` and keep it — a
+1. **Fetch the transcript through Tavily's Extract API** (`TAVILY_API_KEY`), not the Worker and not
+   in a local child process. The potato's IP is walled by Google's `/sorry/` page and the caption
+   endpoint answers 200 with 0 bytes without a browser PO token (spike S8, 2026-12-18), so the page
+   is read on Tavily's side and Harbor keeps the stamped transcript lines from its answer. No
+   cookies, no login, no browser stack. Extract the video id and post the watch URL. Record
+   `transcript_lang` from the first `HARBOR_TRANSCRIPT_LANG` entry (default `en`); the text itself
+   is whatever transcript Tavily's page read returns.
+2. **Throttle the fetches.** One video fetch at a time process-wide, a 2 s minimum gap between
+   fetches, 429 backoffs of 8 s and 20 s, and a 1 h cache of successes. Podcast fetches (the episode
+   page, its feed and the published transcript) serialise and take a 2 s minimum gap per host. A
+   failed answer or a page with no stamped transcript is `error` or `unavailable`, never a failed
+   save.
+3. **Store it** in `transcript_text` (trimmed at 500,000 runes and kept `ok`; an extracted page
+   over 4 MB is `too_large`), `transcript_lang`, `transcript_state` and `transcript_fetched_at`,
+   and feed it to FTS5 and the embedding alongside the title and description.
+4. **If no captions exist**, mark the item `transcript_state = 'unavailable'` and keep it — a
    missing transcript must never fail the save or the enrichment.
-4. **Podcasts** are best-effort the same way: use a published transcript if one exists; otherwise
-   leave the field empty rather than transcribing audio in v1.
+5. **Podcasts** are best-effort the same way: follow the episode page to its feed and use a
+   published `<podcast:transcript>` link (Podcasting 2.0) if one exists; otherwise leave the state
+   `unavailable` rather than transcribing audio in v1. No audio or enclosure URL is ever fetched.
+6. **Reuse and retry.** An `ok`, `unavailable` or `too_large` outcome is reused for 30 days; `error`
+   is retried on the next pass. A refetch that does not come back `ok` never replaces a stored
+   transcript, and a video with an `ok` transcript skips the page fetch.
 
-The exact transcript source is a spike (see open-questions G): the caption endpoint is not a
-stable public API, so the implementation needs a fallback and must degrade quietly.
+The source is not a stable public API, so the implementation must degrade
+quietly: the transcript is a stored column and a retryable fetch, never a reason a save fails. See
+[plans/spikes.md](plans/spikes.md) S8 for the numbers.
 
 Failures: retry **3× with backoff over ~an hour** — tracked on the item (`attempts`,
 `next_attempt_at`, `last_error`), not on the Worker job — then park the item as `failed` with the
@@ -706,7 +726,7 @@ CREATE TABLE items (
   -- them), cover_source TEXT NOT NULL DEFAULT '' ('' or page = the page's og:image, custom =
   -- cover_key, none = the painted cover), cover_key TEXT NOT NULL DEFAULT '' (the cover-store ref
   -- of an uploaded image or pasted address)
-  -- phase 17 (migration 0008), after the columns above: queue_mode TEXT NOT NULL DEFAULT ''
+  -- phase 17 (migration 0012), after the columns above: queue_mode TEXT NOT NULL DEFAULT ''
   -- (''|fetch|summarize; an explicit item-page force carries its mode to the enrichment loop)
 );
 -- Includes soft-deleted rows on purpose: re-saving a deleted URL restores + merges (§5).
@@ -842,7 +862,8 @@ Later columns live in their phase's migration, never in the block above —
 `TestMigration0001IsDesignSection7Verbatim` and `TestStructsMatchDesignDDL` hold that block to the
 shipped `0001_init.sql` verbatim. So far: phase 14 adds `space_groups(id, name, position,
 created_at)`, `spaces.icon`, `spaces.group_id` and `items.attention_dismissed_at`; phase 15 adds
-`items.cover_feel`.
+`items.cover_feel`; phase 11 adds `items.last_text_hash` (the link checker's observed-text baseline)
+and `items.paywalled` (the classifier's paywall flag for the amber badge).
 
 Still undecided: multiple attachments per item (the table allows it; the UI picks).
 
@@ -906,10 +927,11 @@ Five surfaces, no folders and no settings maze:
 - **Item** — media, AI + manual tags, Markdown note (rendered with a preview toggle), summary,
   source, archive link, and a quiet **related items** row (3–6 similar items from the embedding
   index). Every field editable: a pencil on the title, **Edit details** for the link, summary and
-  both dates, and **Change picture**, **Use the page's picture** and **Remove** for the cover; a
-  card's menu has **Rename**; **Add images** attaches pictures to the item's **Pictures** gallery.
-  **Fetch page again** and **Summarize again** force an explicit re-read or model rewrite while
-  keeping hand edits (phase 17); **Delete** moves it to Recently deleted.
+  both dates, and **Change picture**, **Use the page's picture** and **Remove** for the cover.
+  Renaming happens here only: cards carry no edit control. **Add images** attaches pictures to
+  the item's **Pictures** gallery. **Fetch page again** and **Summarize again** force an explicit
+  re-read or model rewrite while keeping hand edits (phase 17); **Delete** moves it to Recently
+  deleted. **Refresh** re-runs metadata/archive.
 - **Reader** — extracted article view with select-to-highlight and an annotation field. Highlights
   are also listed on the item. **Articles only in v1**; PDFs and archived pages are view-only.
 - **Archive viewer** — the HTML archive opens in a **sandboxed viewer with scripts disabled**
@@ -980,7 +1002,9 @@ pattern with a floating glass bar.
   product price (current, from JSON-LD; a price-history trend is deferred), paper abstract and text-layer state, place address and hours, and so on).
 - **Highlights have four colours** (amber, magenta, teal, blue), stored in `highlights.color`.
 - **Dead links and paywalls are badges, not errors**: a card gets an amber "Link dead" badge and keeps
-  its archive; `is_paywalled` shows the same way.
+  its archive, with "archived on <date>" beside it on the item page; `is_paywalled` is stored on
+  `items.paywalled` and shows as an amber "Paywalled" badge, while a transient check failure is a
+  quieter amber "Couldn't check" (phase 11, 2026-12-24).
 - **Recently deleted lives in Settings**, with Restore and Delete now.
 - **Keyboard shortcuts** on desktop: `/` search, `n` new save, `g h` home, `j k` move, `x` select, `?` list.
 - **Settings pages:** Tags, Spaces, Import, Recently deleted, Sources and tokens, Needs attention,
@@ -988,11 +1012,13 @@ pattern with a floating glass bar.
 - Tokens: [`design/mockup/css/tokens.css`](../design/mockup/css/tokens.css) is the source of truth.
 
 **PWA:** installable (manifest, icons, full-screen) and an Android `share_target` — which is
-tailnet-only (it posts to the potato; iOS has no `share_target`, the Shortcut covers iOS) — with
-**no service worker and no offline cache**. The tailnet is assumed up; offline reading is not a v1 promise.
-This is the house opt-out from the shell-cache rule (homelab project-start §2.16), kept on purpose:
-every answer Harbor gives needs a live round trip to the potato, and the share target posts there
-too, so a cached shell would paint a library it cannot reach.
+tailnet-only (it posts to the potato; iOS has no `share_target`, the Shortcut covers iOS). A **shell
+service worker** precaches this build's own files and serves the shell cache-first (homelab project-start
+§2.16, #115), so a Home Screen launch paints immediately on a slow tailnet instead of staring at a black
+screen. **No data is ever cached**: `/api/*` and `/healthz` go to the network untouched, the library stays a
+live round trip to the potato, and offline reading is not a v1 promise. The shell is not one of Harbor's
+answers — it is the same bytes for every user and every library — which is why caching it is safe and
+caching the library is not.
 
 ---
 
@@ -1062,10 +1088,59 @@ multipart upload. The database
   any restore, `harbor replay --since <snapshot time>` re-ingests the Worker's retained done jobs,
   so the gap between the snapshot and the disaster is refilled for every remote save. The app should never replace
   the database it is currently running on.
-- **Archive history:** one archive per item (`archives` PK is `item_id`). Scheduled re-archive
-  overwrites only when `content_hash` changes, so there is no version history — latest copy only.
+- **Archive history and retention (2026-12-24):** one archive per item (`archives` PK is
+  `item_id`); latest copy only, no version history. Because the R2 key scheme is fixed
+  (`archives/<item-id>/<kind>`), a changed page overwrites the same key in place — there are no
+  superseded keys to retain or expire. An object orphaned by a purge or failed write is deleted
+  through `cleanup_queue` or the daily Worker orphan sweep, which removes `archives/` objects with
+  no `renders` row; a purge queues all three fixed keys. Re-archive writes only when the normalised
+  `content_hash` changes (HTML) or bytes change (screenshot), so an unchanged page leaves the
+  archive row, `updated_at`, a cached PDF, and the R2 object alone.
+- **Archive render (2026-12-23):** `POST /render` runs one Browser Rendering session per page on the
+  Worker, never the potato. It stores sanitised HTML (scripts, inline handlers and `javascript:`
+  URLs removed), a 1200×630 JPEG screenshot and an on-demand A4 PDF straight to R2 at
+  `archives/<item-id>/{html,screenshot,pdf}`, each capped at 20 MB and each stage independent so a
+  failed screenshot does not lose the HTML. Every changed-page render retakes the screenshot in the
+  same session; identical bytes are not rewritten. HTML's churn hash is over the sanitised HTML
+  after masking per-render volatile tokens (`mermaid-<epoch>` ids and their CSS selectors, CSP
+  `nonce`s, long numeric id/for/ARIA suffixes) via `normaliseForHash` in `worker/src/render.ts`;
+  D1 migration 0005 adds `renders.content_hash` while each artifact's `sha256` stays the digest of
+  the stored bytes.
+- **Single-file archive HTML (2026-12-24):** after the browser closes, the Worker's own inliner
+  (no new dependency; +6.3 KiB raw / +3.2 KiB gzip in the bundle) fetches each external
+  `<link rel=stylesheet>` and `<img src>` plus CSS `url()` images and embeds them as `<style>` blocks
+  and base64 data URIs. Assets are capped at **200 KiB each** (CSS or image; fonts are always
+  skipped), the finished HTML stays under **20 MB**, each asset fetch times out at 5 s with a 10 s
+  overall inline deadline, and asset URLs go through the same public-URL guard as `/render` (plus
+  `<base href>` and relative resolution). Anything skipped keeps its original reference and is
+  counted; the route logs `{inlined, skipped}` per render. Inlined CSS is escaped so it cannot
+  close its `<style>` block; external asset fetch happens after the browser session ends, so it
+  never spends Browser Rendering time.
+- **Card image preference (2026-12-24):** `og:image` (or a custom/still cover via `coverRef`) →
+  archive screenshot → painted cover, never a broken image. List items carry `hasScreenshot` from
+  one `archives` query per page; a failed cover falls through to the screenshot and a failed
+  screenshot to the painted cover, while `coverSource: none` stays painted. Screenshots load from
+  R2 only when `HARBOR_R2_HOST` is set, which widens the CSP `img-src`/`frame-src` to exactly that
+  origin (keeping `'self'`).
+- **Archive queue, budget and viewer (2026-12-24):** Worker `renders` rows are transient proof for
+  `/presign` and the orphan sweep; the potato's `archives` row is authoritative. Browser time is
+  counted per UTC day in `browser_usage`; scheduled renders (link checker and backfill) stop at
+  **450 s (75% of the free 600 s)** while new saves and PDF requests are never blocked by that line.
+  A save queues an `archive_jobs` row in its own transaction; the archive loop drains priority jobs
+  first and at most one scheduled job per pass, retries a failed or incomplete render 15 m then
+  45 m, parks after three attempts and waits out a 429's Retry-After without counting an attempt.
+  `SeedArchiveBackfill` queues existing URL items with no archive as scheduled jobs in batches.
+  The viewer route `/archive/[id]` gets flags from `/api/items/{id}/archive` and streams artifacts
+  only through short-lived presigned 302 redirects (HTML downloadable as an attachment, PDF generated
+  once on demand and cached); the archived HTML appears only in an `<iframe sandbox="">`. A manual
+  Refresh queues a fresh priority archive job for URL items in the same transaction as the
+  enrichment requeue; the Worker skips the R2 `put`/`renders` rewrite when the key already holds the
+  same bytes or normalised hash, and the potato's archive upsert skips an unchanged row/`updated_at`.
 - **Disk guardrails:** per-file upload cap (~25 MB), a storage number in Settings, and a warning
-  before the SD card gets close. The potato has room, but not infinite room.
+  before the SD card gets close. The potato has room, but not infinite room. The threshold is
+  `HARBOR_DISK_WARN_PCT` (1–100, default 85, exposed as `disk_warn_pct` on `/api/status`) and
+  Settings → Status shows the amber callout with a one-line what-to-do: export a copy, prune old
+  archives, or delete media files. Saves still work — the guardrail warns, never blocks a save.
 - **Export:** one command writes **JSON, Markdown, and Netscape HTML**, plus a `media/` folder and
   manifest so the export is restorable and readable without the app. Data ownership is the point —
   never build a roach motel like mymind's one-way export.
@@ -1078,7 +1153,8 @@ multipart upload. The database
   (~5 minutes, `aws4fetch`, read-only R2 credential scoped to this bucket) for one known key; the
   browser fetches directly from R2, so bytes never pass through the potato **or the Worker** (a
   Worker-served signed URL would be a public read path). The app's CSP allows exactly the R2
-  host for `img-src` and `frame-src`, and the no-outside-addresses CI check whitelists it.
+  host for `img-src` and `frame-src` plus `'self'` (HARBOR_R2_HOST, hostname only; unset keeps
+  `'self'`), and the no-outside-addresses CI check whitelists it.
 - **Scheduling:** one in-process scheduler with its last runs persisted in `task_runs` (so a reboot
   never skips a day) owns purge, mirror drain, link check, suggestions, and maintenance. systemd is
   used only for the update watcher and host-side jobs (rsync).
@@ -1089,16 +1165,43 @@ multipart upload. The database
   the whole thing as abuse-dampening, not a hard guarantee.
 - **Cost guardrails:** cap LLM tokens per page, cap page bytes, cap archive size; alert if D1/R2
   usage moves.
-- **Link checking / re-archive:** a daily scheduler picks a **staggered slice** of older items
-  (aged >30 days, capped ~50/day) and re-fetches them **on the potato** (cheap), hashing the
-  extracted text. Only a changed hash asks the Worker to re-render, because Browser Rendering's
-  free plan is 10 browser-minutes a day and 50 renders would eat most of it. It records
-  `link_status` and `last_checked_at`. A 404/410 sets `dead` and keeps the last archive; a
-  transient error sets `error` and retries later. Re-archive only writes when the archive
-  `content_hash` changes, to limit churn.
-- **Observability:** structured JSON logs to stdout (captured by Docker) plus a Settings **Status**
-  page fed by the same counters. No telemetry, no external logging. The status page is the answer
-  to "is it actually working?" without reading `docker logs`.
+- **Link checking / re-archive (2026-12-24):** `internal/linkcheck` runs once per UTC day (state in
+  `task_runs`, name `link_check`; `/api/status` reports `last_link_check`) and picks a **staggered
+  slice** of ready URL items saved **>30 days ago** and not checked in the **last 7 days**,
+  ordered never-checked → oldest-checked → oldest-saved → seq, capped at **50 a UTC day** counted
+  from `last_checked_at` so a restart cannot reset the budget. It re-fetches each item **on the
+  potato** with the same caps/SSRF guard as enrichment (cheap) and hashes the extracted text; only
+  a changed hash queues one **scheduled** archive job (`Store.QueueArchiveJob(id, true)`), which the
+  archive loop renders inside the shared browser budget — because Browser Rendering's free plan is
+  10 browser-minutes a day: S4 measured 2.9–4.9 s wall per page in one session (~4 s typical), so
+  new saves (~13 s/day for 100/month) and occasional changed pages fit comfortably, while 50
+  changed renders would use ~3.3 of the 10 minutes and a bulk archive backfill must be batched (see
+  plans/11). Scheduled renders stop at **450 s a UTC day (75% of the free 600 s)**, leaving 150 s
+  for new saves, which are never blocked by that line. Each item is stamped as it is checked and
+  the task run is recorded only after a pass completes, so a crash resumes with the remainder. It
+  records `link_status`, `last_checked_at` and (on a readable 2xx) `last_text_hash`, the last
+  observed extracted-text hash — the comparison baseline, so a changed page queues one re-render
+  rather than one every 7 days; enrichment's `content_text` is never rewritten and the archive row
+  is left untouched. A 404/410/NXDOMAIN
+  sets `dead` and keeps the last archive; a transient error sets `error` (a previous `dead` is
+  confirmed, never reset to `error`); a 2xx sets `ok`, reviving a dead link. A re-render is queued only
+  when the text hash changes, to limit churn.
+- **Observability (2026-12-25):** structured JSON logs to stdout (captured by Docker) plus a Settings
+  **Status** page at `/settings/status` fed by `/api/status`. No telemetry, no external logging. Every
+  request log line carries a request id, and the one logger `serve` builds goes through
+  `server/internal/logsafe`: content and credential keys are redacted, URLs, bearer/query tokens and
+  DNS lookup hostnames are scrubbed from error text, and the configured secrets
+  (`build.Config.Secrets()`) are replaced, so a log line never carries a title, URL, note or token.
+  Model-produced prose is kept out at the call site too: an unreadable Nova answer is reported by its
+  sha256 digest rather than its opening bytes, and decider validation errors drop the quoted model
+  values they carry. The
+  page shows version/uptime, item count/saved this week, enrichment queue depth, undismissed Needs
+  attention count, real mirror-pending count, the Worker poll loop's last poll/last good poll/next
+  poll/error, last backup with its size (amber when missing or older than 36 h), last link check,
+  disk used/left and the storage guardrail warning against the configured threshold, vector cache {vectors, dims, model, embedder} and the next maintenance slot (next
+  03:10 UTC backup). `/api/status` stays counts/timestamps/loop state only — never titles or URLs —
+  and answers 200 even with a closed database. The page is the answer to "is it actually working?"
+  without reading `docker logs`.
 - **Deployment:** Docker Compose alongside the other potato services. `/healthz` stays static and
   two-field; the poll loop's last-success timestamp lives on `/api/status` and the Status page.
 
@@ -1186,7 +1289,12 @@ the first real import. Details, the milestone, and the cut list are in
   down to the potato.
 - All AI goes through Nova with one OpenRouter key. Nothing runs locally.
 - Classification uses Jev (`typesafe/jev-1.16`) through Nova's `decide`; tags/summary/title use
-  `deepseek/deepseek-v4.1-flash-1017` through `provider/openrouter`.
+  `deepseek/deepseek-v4.1-flash-1214` through `provider/openrouter`.
+- Tags/summary/title and image reading moved from `deepseek/deepseek-v4.1-flash-1017` to
+  `deepseek/deepseek-v4.1-flash-1214` on 2026-12-26, when 1017 was superseded: same 1M context, tool
+  support and image input, and the cheapest served endpoint halves the output price ($0.02/$0.10
+  against 1017's $0.02/$0.20; DeepSeek's own endpoint is $0.15/$0.60). The scored set has not been
+  re-run on 1214 yet, so every recorded tag-recall number in the plans is still 1017's.
 - Classification moved from `typesafe/jev-1.14` to `typesafe/jev-1.16` on 2026-12-16: Jev 1.16 is
   TypeSafe's first LTSafe release (24-month lifespan, 12 months' retirement notice) and costs half
   as much ($0.021/M input). The 41-case scored set was re-run first and held at 95.1% kind accuracy
@@ -1200,7 +1308,7 @@ the first real import. Details, the milestone, and the cut list are in
   embeddings at a configured threshold, default **0.75** (`HARBOR_SIMILARITY_THRESHOLD`, never a
   UI slider), excluding the seed item itself. Phase 9 scans `item_embeddings`; phase 10 swaps in the
   cache behind the same interface (2026-12-16).
-- Images are read by the same `deepseek/deepseek-v4.1-flash-1017` model as text enrichment;
+- Images are read by the same `deepseek/deepseek-v4.1-flash-1214` model as text enrichment;
   thumbnails (max 1600px) are generated locally with Go's `image` package.
 - Home is search + Spaces + pending + a **masonry** recent grid.
 - Archiving: single-file HTML + screenshot on every save; PDF on demand.
@@ -1296,7 +1404,7 @@ the first real import. Details, the milestone, and the cut list are in
   built in `design/mockup/` and is the reference for the SvelteKit app.
 - The composer takes a URL, a Markdown note and up to **10 images** per save (Telegram albums included).
 - Recently deleted lives in Settings. Highlights have four colours. Desktop has keyboard shortcuts.
-- PWA is installable with a share target; no service worker, no offline cache.
+- PWA is installable with a share target and a shell-caching service worker; data is never cached.
 - No extra backup encryption: private R2 bucket + server-side encryption is the accepted risk.
 - Video/podcast transcripts are v1, fetched on the potato, best-effort, never allowed to fail a
   save.
@@ -1306,8 +1414,8 @@ the first real import. Details, the milestone, and the cut list are in
 - First run offers Import or a first link; no multi-step wizard.
 - Archived HTML renders in a sandboxed, script-disabled viewer; the reader is the default.
 - Structured logs + a Settings Status page; no telemetry.
-- Archives keep the latest copy only; a changed `content_hash` overwrites, unchanged pages are
-  skipped.
+- Archives keep the latest copy only; a changed normalised `content_hash` overwrites, unchanged
+  pages are skipped.
 - Item pages show 3–6 related items from the embedding index.
 - No Mac launcher/quick-save helper; the four chosen doors are enough.
 - Restore is a CLI command plus a documented, actually-run drill — never a Settings button.
@@ -1416,8 +1524,8 @@ the first real import. Details, the milestone, and the cut list are in
 - An item page has two explicit force actions: **Fetch page again** (`POST /api/items/{id}/fetch`)
   always re-fetches the page, and **Summarize again** (`POST /api/items/{id}/summarize`) reuses
   stored text and fetches only when none is stored. Both run through `items.queue_mode` (migration
-  0008), clear wall/dead/no-text markers and keep the phase 16 `edited_fields` protection.
-- A re-read with no `og:image` keeps the item's existing `og_json` image/cover (`preserveCoverJSON`,
+  0012), clear wall/dead/no-text markers and keep the phase 16 `edited_fields` protection.
+- A re-read with no `og:image` keeps the item's existing `og_json` image/cover (`keepPicture`,
   issue #154), so an imported Raindrop cover survives a retry.
 - Uploaded images (PNG/JPEG/GIF/WebP, ≤25 MB each, ≤50 MP, up to 10 at once) live in the local
   content-addressed media store with derived JPEG thumbnails; `/api/media/<sha>` serves originals
@@ -1440,6 +1548,59 @@ the first real import. Details, the milestone, and the cut list are in
   `--dry-run` first (count + estimate from `usage_calls`, no network, no write — the run waits for
   Autumn's number). Full plan: [`plans/15-something-to-look-at.md`](plans/15-something-to-look-at.md).
 
+**Settled in the 2026-12-18 transcript pass (spike S8)**
+
+- **The transcript source is Tavily's Extract API**, not a local browser stack (replaced 2026-12-19).
+  YouTube's watch page and InnerTube wall the potato and the caption endpoint answers 200 with 0
+  bytes without a browser PO token (spike S8 numbers, 2026-12-18), so the first build bundled
+  `yt-dlp` + `quickjs-ng` and ran them as child processes. A backfill of the video rows on the
+  2 GB potato spawned those child processes back to back, pushed the box into swap thrash and hung
+  it until a power cycle. The binaries are gone from the image: one HTTPS POST to Tavily returns the
+  page text with its stamped transcript, and the runtime is back to `distroless/static-debian12`.
+  The key is `TAVILY_API_KEY`; empty is an `error` state on the row, never a failed save.
+- **Invariant 8 stays literal — one Go service, one process, no Node, no helper binaries.**
+- **Fetches are throttled and 429s are respected:** one video transcript fetch at a time
+  process-wide, a minimum gap, a per-host gap for podcast fetches, backoff on 429, a short success
+  cache. One fetch is one HTTPS call with a byte cap and a timeout, never an unbounded child
+  process.
+- **No cookies, no login.** A video whose owner disabled embedding or captions, or that is gone,
+  is `unavailable` and stays a usable item. Podcasts use a published transcript when one exists.
+  Full plan: [`plans/07-transcripts.md`](plans/07-transcripts.md).
+
+**Settled in the 2026-12-19 read-along pass**
+
+- **Harbor's reader can be read aloud by Glimmer**, headlessly: the host keeps the reader and its
+  highlights, and Glimmer adds audio and a moving word highlight with no Glimmer voice or engine
+  chrome. The control is off unless `HARBOR_GLIMMER_URL` and `HARBOR_GLIMMER_TOKEN` are both set;
+  with them empty there is no Listen button and the reader is exactly as it was. The token is
+  Glimmer's `GLIMMER_TOKEN_HARBOR` bearer credential and stays on the server: the browser only talks
+  to Harbor, whose `/api/items/{id}/listen` routes proxy Glimmer's timeline, job and range-capable
+  audio.
+- **The reader's normalised text is the shared string.** Harbor sends `reader.text` as plain text to
+  Glimmer's `POST /api/v1/documents`; Glimmer's default voice narrates it and Glimmer's canonical
+  text is checked against what Harbor sent, so the timeline's words belong to the page on screen.
+  Glimmer's word offsets are UTF-8 bytes and are converted once, server-side, to the code-point
+  offsets Harbor's reader and its DOM source map already use. Harbor remembers the association in
+  `glimmer_links` (migration 0008: `item_id`, `doc_id`, `text_hash`, `updated_at`); it is a memory,
+  not a source of truth — Glimmer is content-addressed and idempotent, so each Listen submits the
+  text and the row is rewritten with the current text hash, and a re-extraction that changes the
+  text makes the old audio unreachable.
+- **The UI is two host pieces.** A *Listen* button in the reader's metaline opens a fixed bottom
+  dock (Play/Pause, elapsed/total clock, Stop listening). While playing, the current word is lit by
+  a soft neutral ink wash positioned from the word's own DOM range as a sibling overlay layer; the
+  reader's DOM and its own highlight marks are never rewritten, and stopping removes the audio and
+  overlay and restores the exact reader. A long chapter recorded in parts plays them in order on one
+  clock. Failures show a host sentence in the dock, never a provider's message; the server log keeps
+  the detail. Full contract: Glimmer's `docs/API.md` and `PLAN.md` D59.
+
+**Settled in the 2026-12-19 shared-client pass**
+
+- The reader's Listen control now uses `@autumnsgrove/readalong` (Glimmer D60), installed as a pnpm git
+  dependency pinned to a Glimmer commit (`packages/readalong`). The package owns the clock math, the
+  multi-part audio controller and the moving-word overlay boxes; Harbor keeps its own reader, text
+  normalisation, DOM source map, listen routes and styling, and its reader page is the host's listen flow
+  plus a thin binding to the controller.
+
 **Also settled**
 
 - Go for the potato service; SvelteKit embedded (Python loses on deployment and memory).
@@ -1459,10 +1620,11 @@ the first real import. Details, the milestone, and the cut list are in
 ### Still open
 
 - Hybrid ranking weights (keyword vs semantic) — tune once there is real search data.
-- The remaining implementation spikes: **Browser Rendering on the free plan (S4)** and **video
-  transcripts (S8)**. S3 was answered on 2026-12-17 (numbers in §8); S1, S2, S5, S6, S7, S9, S10,
-  S11 and S12 were answered earlier — see [plans/spikes.md](plans/spikes.md). Nova's `embed`
-  prerequisite is no longer a blocker.
+
+All twelve implementation spikes are answered as of 2026-12-23 (S4: Browser Rendering on the free
+plan; HTML + screenshot + PDF in one session at 2.9–4.9 s per page —
+[plans/spikes.md](plans/spikes.md#s4--browser-rendering-html--screenshot--pdf-in-one-session)).
+Nova's `embed` prerequisite is no longer a blocker.
 
 ### How it is built (settled 2026-11-03)
 
@@ -1502,6 +1664,6 @@ the first real import. Details, the milestone, and the cut list are in
   [R2 pricing](https://developers.cloudflare.com/r2/pricing/) ·
   [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
 - [Jev on OpenRouter](https://openrouter.ai/docs/guides/community/jev) ·
-  [DeepSeek V4.1 Flash 1017](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017) ·
+  [DeepSeek V4.1 Flash 1214](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1214) ·
   [Perplexity embeddings](https://docs.perplexity.ai/docs/embeddings/quickstart)
 - Full cited list: [research-thread.md](research-thread.md)

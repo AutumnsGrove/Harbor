@@ -197,6 +197,7 @@ test('a local image item hides the text-pipeline actions', async ({ page }) => {
 						urlOriginal: '',
 						title: 'shot',
 						kind: 'image',
+						localImage: true,
 						media: [mediaBody()]
 					})
 				}
@@ -221,4 +222,36 @@ test('a local image item hides the text-pipeline actions', async ({ page }) => {
 	await expect(page.locator('.item-page')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Summarize again' })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Fetch page again' })).toHaveCount(0);
+});
+
+test('a URL-backed image item still offers Summarize again', async ({ page }) => {
+	await page.route('**/api/**', async (route) => {
+		const path = new URL(route.request().url()).pathname;
+		if (path === '/api/items/img2') {
+			await route.fulfill({
+				json: {
+					item: itemBody('img2', {
+						url: 'https://example.test/photo',
+						urlOriginal: 'https://example.test/photo',
+						title: 'a photo page',
+						kind: 'image'
+					})
+				}
+			});
+			return;
+		}
+		if (path === '/api/items/img2/related') {
+			await route.fulfill({ json: { items: [] } });
+			return;
+		}
+		if (path === '/api/items/img2/highlights') {
+			await route.fulfill({ json: { highlights: [] } });
+			return;
+		}
+		await route.fulfill({ json: {} });
+	});
+	await page.goto('/item/img2');
+	await expect(page.locator('.item-page')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Summarize again' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Fetch page again' })).toBeVisible();
 });

@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Item } from '#lib/api';
 
-import CardMenu from './CardMenu.svelte';
 import DetailsEditor from './DetailsEditor.svelte';
 import PictureControls from './PictureControls.svelte';
 
@@ -34,59 +33,6 @@ function item(overrides: Partial<Item> = {}): Item {
 		...overrides
 	};
 }
-
-describe('rename from a card', () => {
-	it('opens from the menu, saves the new title and hands the row back', async () => {
-		const fetch = vi.fn(async (_path: string, _init?: RequestInit) =>
-			json({ item: item({ title: 'Better name' }) })
-		);
-		vi.stubGlobal('fetch', fetch);
-		const onrenamed = vi.fn();
-		render(CardMenu, { item: item(), onrenamed });
-
-		await fireEvent.click(screen.getByRole('button', { name: /options for a page/i }));
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
-		const input = screen.getByLabelText('New title') as HTMLInputElement;
-		expect(input.value).toBe('A page');
-		await fireEvent.input(input, { target: { value: 'Better name' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-		await waitFor(() => expect(onrenamed).toHaveBeenCalled());
-		expect(onrenamed.mock.calls[0]?.[0].title).toBe('Better name');
-		const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-		expect(path).toBe('/api/items/i1');
-		expect(init.method).toBe('PATCH');
-		expect(JSON.parse(init.body as string)).toEqual({ title: 'Better name' });
-	});
-
-	it('keeps what was typed and says why when the rename fails', async () => {
-		vi.stubGlobal('fetch', vi.fn(async () => json({ error: 'the library is not open' }, 503)));
-		const onrenamed = vi.fn();
-		render(CardMenu, { item: item(), onrenamed });
-
-		await fireEvent.click(screen.getByRole('button', { name: /options for/i }));
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
-		const input = screen.getByLabelText('New title') as HTMLInputElement;
-		await fireEvent.input(input, { target: { value: 'Typed name' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-		await screen.findByRole('alert');
-		expect(screen.getByRole('alert').textContent).toContain('the library is not open');
-		expect((screen.getByLabelText('New title') as HTMLInputElement).value).toBe('Typed name');
-		expect(onrenamed).not.toHaveBeenCalled();
-	});
-
-	it('does nothing when the name did not change', async () => {
-		const fetch = vi.fn();
-		vi.stubGlobal('fetch', fetch);
-		render(CardMenu, { item: item(), onrenamed: vi.fn() });
-		await fireEvent.click(screen.getByRole('button', { name: /options for/i }));
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-		expect(fetch).not.toHaveBeenCalled();
-		expect(screen.queryByLabelText('New title')).toBeNull();
-	});
-});
 
 describe('the details form', () => {
 	it('sends only what moved and says when a date moved with another', async () => {

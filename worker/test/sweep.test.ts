@@ -18,6 +18,34 @@ describe('orphan sweep', () => {
 		expect(await env.BUCKET.head('incoming/orphan-1/0')).toBeNull();
 	});
 
+	it('keeps sweeping incoming objects when renders has not been migrated yet', async () => {
+		await env.DB.prepare('ALTER TABLE renders RENAME TO renders_pending').run();
+		try {
+			await env.BUCKET.put('incoming/pre-migration/0', new Uint8Array([1]));
+			const result = await sweepOrphans(env, secs(), OLD);
+			expect(result.objectsDeleted).toBe(1);
+			expect(await env.BUCKET.head('incoming/pre-migration/0')).toBeNull();
+		} finally {
+			await env.DB.prepare('ALTER TABLE renders_pending RENAME TO renders').run();
+		}
+	});
+
+	it('deletes an archive object with no renders row, and keeps one it points at', async () => {
+		await env.BUCKET.put('archives/orphan-1/html', new Uint8Array([1, 2, 3]));
+		const kept = 'archives/item-1/html';
+		await env.BUCKET.put(kept, new Uint8Array([4, 5, 6]));
+		const now = secs();
+		await env.DB.prepare(
+			'INSERT INTO renders (r2_key, item_id, kind, url, sha256, bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+		)
+			.bind(kept, 'item-1', 'html', 'https://example.test/a', 'a'.repeat(64), 3, now, now)
+			.run();
+		const result = await sweepOrphans(env, now, OLD);
+		expect(result.objectsDeleted).toBe(1);
+		expect(await env.BUCKET.head('archives/orphan-1/html')).toBeNull();
+		expect(await env.BUCKET.head(kept)).not.toBeNull();
+	});
+
 	it('keeps an object a live job points at', async () => {
 		const id = await seedJob({ withBlob: true });
 		await env.BUCKET.put(`incoming/${id}/0`, new Uint8Array([1, 2, 3]));

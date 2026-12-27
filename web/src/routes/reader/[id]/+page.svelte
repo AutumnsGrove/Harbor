@@ -3,6 +3,7 @@
 	// select-to-highlight, the four colours, an annotation on each highlight,
 	// and a separate group for highlights whose passage has changed so they are
 	// never painted over a guessed sentence.
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
 
 	import {
@@ -11,10 +12,21 @@
 		isApiError,
 		type Highlight,
 		type HighlightColor,
+		type ListenReady,
 		type ReaderResponse
 	} from '#lib/api';
-	import { anchorFromSelection, type SelectionAnchor } from '#lib/reader/text';
+	import { anchorFromSelection, indexed, spanRange, type SelectionAnchor, type SpanIndex } from '#lib/reader/text';
+	import { colorName } from '#lib/reader/colors';
 	import { paintHighlights } from '#lib/reader/paint';
+	import {
+		boxesForRange,
+		createReadAlong,
+		fillWordBoxes,
+		formatClock,
+		totalDurationMs,
+		type ReadAlong
+	} from '@autumnsgrove/readalong';
+	import { followScroll } from '#lib/reader/follow';
 
 	import Icon from '../../../lib/components/Icon.svelte';
 
@@ -46,6 +58,41 @@
 	let loadSeq = 0;
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
+	// ── Listen: Glimmer narration through Harbor's proxy ─────────────────────
+	// The host owns the reader; @autumnsgrove/readalong owns the clock, the
+	// audio parts and the moving-word overlay boxes. Listening adds a soft ink
+	// wash over the active word as a sibling layer, never an edit to the
+	// reader's DOM, and a host-styled dock.
+	const LISTEN_POLL_MS = 1200;
+
+	let listening = $state(false);
+	let listenPreparing = $state(false);
+	let listenReady = $state<ListenReady | null>(null);
+	let listenError = $state<string | null>(null);
+	let listenJob = $state<string | null>(null);
+	let listenDone = $state(0);
+	let listenTotal = $state(0);
+	let listenRun = 0;
+
+	let playing = $state(false);
+	let elapsedMs = $state(0);
+	let activeWord = $state<{ start: number; end: number } | null>(null);
+	let audioEl = $state<HTMLAudioElement | null>(null);
+	let overlayEl = $state<HTMLElement | null>(null);
+	let readingWrapEl = $state<HTMLElement | null>(null);
+	let spanCache: { el: HTMLElement; mapped: SpanIndex } | null = null;
+	let player: ReadAlong | null = null;
+	let playerAudio: HTMLAudioElement | null = null;
+
+	function listenPart(part: { audio: string; duration_ms: number }) {
+		return { audio: part.audio, durationMs: part.duration_ms };
+	}
+
+	const listenDuration = $derived(
+		listenReady ? totalDurationMs(listenReady.parts.map(listenPart), listenReady.duration_ms) : 0
+	);
+	const listenShowDock = $derived(listening && reader?.listen === true);
+
 	const placed = $derived(
 		highlights
 			.filter((hl) => !hl.detached && !hl.imported && hl.start !== undefined && hl.end !== undefined)
@@ -64,8 +111,230 @@
 		return error instanceof Error ? error.message : 'Something went wrong.';
 	}
 
+	function sleep(ms: number): Promise<void> {
+		return new Promise((resolve) => setTimeout(resolve, ms));
+	}
+
+	function bindPlayer(): ReadAlong | null {
+		const audio = audioEl;
+		if (!audio) return null;
+		if (player && playerAudio === audio) return player;
+		player?.destroy();
+		playerAudio = audio;
+		player = createReadAlong({
+			audio,
+			onWord: (word) => {
+				activeWord = word ? { start: word[0], end: word[1] } : null;
+			},
+			onTime: (ms) => {
+				elapsedMs = ms;
+			},
+			onState: (state) => {
+				playing = state === 'playing';
+				if (state === 'error') {
+					listenReady = null;
+					listenPreparing = false;
+					listenError = "Couldn't play the audio for this article. Try Listen again in a moment.";
+				}
+			}
+		});
+		return player;
+	}
+
+	function releasePlayer() {
+		player?.destroy();
+		player = null;
+		playerAudio = null;
+	}
+
+	// The audio element lives in the dock, so the controller is created when it
+	// mounts and torn down when the dock closes.
+	$effect(() => {
+		if (!audioEl) {
+			releasePlayer();
+			return;
+		}
+		bindPlayer();
+		return () => releasePlayer();
+	});
+
+	function stopListening() {
+		listenRun++;
+		listening = false;
+		listenPreparing = false;
+		listenReady = null;
+		listenJob = null;
+		listenError = null;
+		listenDone = 0;
+		listenTotal = 0;
+		playing = false;
+		elapsedMs = 0;
+		activeWord = null;
+		player?.stop();
+	}
+
+	function toggleListening() {
+		if (listening) stopListening();
+		else void startListening();
+	}
+
+	function applyReady(ready: ListenReady) {
+		listenPreparing = false;
+		listenError = null;
+		listenReady = ready;
+		elapsedMs = 0;
+		activeWord = null;
+		void (async () => {
+			await tick();
+			if (!listenReady) return;
+			const audio = bindPlayer();
+			if (!audio) return;
+			audio.load({
+				parts: ready.parts.map(listenPart),
+				words: ready.words,
+				durationMs: totalDurationMs(ready.parts.map(listenPart), ready.duration_ms)
+			});
+			await audio.play();
+		})();
+	}
+
+	async function startListening() {
+		const data = reader;
+		if (!data || !data.listen) return;
+		const run = ++listenRun;
+		player?.stop();
+		listening = true;
+		listenPreparing = true;
+		listenReady = null;
+		listenError = null;
+		listenJob = null;
+		listenDone = 0;
+		listenTotal = 0;
+		playing = false;
+		elapsedMs = 0;
+		activeWord = null;
+		try {
+			let answer = await api.items.listenStart(data.item.id);
+			while (true) {
+				if (run !== listenRun || !listening) return;
+				if (answer.state === 'ready') {
+					applyReady(answer);
+					return;
+				}
+				if (answer.state === 'failed') {
+					listenPreparing = false;
+					listenError = answer.message;
+					return;
+				}
+				listenPreparing = true;
+				listenDone = answer.done ?? 0;
+				listenTotal = answer.total ?? 0;
+				const job: string | null = answer.job ?? listenJob;
+				if (!job) {
+					listenPreparing = false;
+					listenError = 'The narration did not start. Try Listen again in a moment.';
+					return;
+				}
+				listenJob = job;
+				await sleep(LISTEN_POLL_MS);
+				if (run !== listenRun || !listening) return;
+				answer = await api.items.listenPoll(data.item.id, job);
+			}
+		} catch (error) {
+			if (run !== listenRun) return;
+			listenPreparing = false;
+			listenError = message(error);
+		}
+	}
+
+	function togglePlay() {
+		void player?.toggle();
+	}
+
+	// The page follows the word down the screen the way Glimmer's reader follows its moving line: a word
+	// that drifts outside the middle band is brought back to the centre, a word screens away is jumped to,
+	// and a hand on the wheel or trackpad (or a live selection) holds the follow off for a few seconds so
+	// the page never fights the reader.
+	const FOLLOW_HOLD_MS = 4000;
+	let lastUserTouch = Number.NEGATIVE_INFINITY;
+
+	function noteUserScroll() {
+		lastUserTouch = performance.now();
+	}
+
+	function followWord(range: Range | null) {
+		if (!range || !playing) return;
+		if (performance.now() - lastUserTouch < FOLLOW_HOLD_MS) return;
+		const selection = window.getSelection();
+		if (selection && !selection.isCollapsed) return;
+		const move = followScroll(range.getBoundingClientRect(), window.innerHeight);
+		if (!move) return;
+		const calm =
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		window.scrollBy({ top: move.top, behavior: move.instant || calm ? 'instant' : 'smooth' });
+	}
+
+	// The overlay is positioned from the word's own DOM range through Harbor's
+	// existing source map, so the reader's DOM and its highlights are untouched.
+	function repositionWord() {
+		const layer = overlayEl;
+		if (!layer) return;
+		const data = reader;
+		const el = articleEl;
+		const wrap = readingWrapEl;
+		if (!data || !el || !wrap || !activeWord) {
+			fillWordBoxes(layer, [], 'listen-word-box');
+			return;
+		}
+		if (!spanCache || spanCache.el !== el) {
+			const mapped = indexed(el);
+			if (mapped.text !== data.text) {
+				spanCache = null;
+				fillWordBoxes(layer, [], 'listen-word-box');
+				return;
+			}
+			spanCache = { el, mapped };
+		}
+		const range = spanRange(spanCache.mapped, data.text, activeWord.start, activeWord.end);
+		fillWordBoxes(layer, range ? boxesForRange(range, wrap) : [], 'listen-word-box');
+		followWord(range);
+	}
+
+	$effect(() => {
+		void activeWord;
+		void articleEl;
+		void readingWrapEl;
+		void overlayEl;
+		void reader?.text;
+		repositionWord();
+	});
+
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const onResize = () => repositionWord();
+		window.addEventListener('resize', onResize);
+		return () => window.removeEventListener('resize', onResize);
+	});
+
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		window.addEventListener('wheel', noteUserScroll, { passive: true });
+		window.addEventListener('touchmove', noteUserScroll, { passive: true });
+		return () => {
+			window.removeEventListener('wheel', noteUserScroll);
+			window.removeEventListener('touchmove', noteUserScroll);
+		};
+	});
+
+	onDestroy(() => {
+		listenRun++;
+		releasePlayer();
+	});
+
 	async function load(itemId: string) {
 		const seq = ++loadSeq;
+		if (listening) stopListening();
 		loading = true;
 		problem = null;
 		notice = null;
@@ -94,7 +363,11 @@
 	$effect(() => {
 		const itemId = id;
 		if (!itemId) return;
-		void load(itemId);
+		// untracked: the load reads listening to stop it, and tracking that would
+		// make starting to listen look like a navigation and stop it again.
+		untrack(() => {
+			void load(itemId);
+		});
 	});
 
 	// Paint the highlights the server placed against the text it sent. The
@@ -124,6 +397,72 @@
 		if (!el.contains(range.commonAncestorContainer)) return null;
 		return range;
 	}
+
+	function toolbarButtons(): HTMLButtonElement[] {
+		if (!toolbarEl) return [];
+		return Array.from(toolbarEl.querySelectorAll<HTMLButtonElement>('.hl-pick'));
+	}
+
+	function focusToolbarButton(index: number) {
+		const buttons = toolbarButtons();
+		const at = Math.max(0, Math.min(index, buttons.length - 1));
+		buttons[at]?.focus();
+	}
+
+	function clearSelection() {
+		selection = null;
+		window.getSelection()?.removeAllRanges();
+	}
+
+	function onToolbarFocusout(event: FocusEvent) {
+		const next = event.relatedTarget as Node | null;
+		if (!next || toolbarEl?.contains(next)) return;
+		selection = null;
+	}
+
+	// The selection toolbar is reachable from the keyboard: Tab from a live
+	// selection lands on the first colour (Shift+Tab on the last) without
+	// dropping the anchor; arrows move along the colours; Escape dismisses it.
+	// Leaving the toolbar then collapses the selection as usual.
+	function onWindowKeydown(event: KeyboardEvent) {
+		// Modified keys belong to the browser and to assistive tech (Alt+Arrow
+		// back, Ctrl+Home/End, Cmd shortcuts) — never hijack them.
+		if (event.altKey || event.ctrlKey || event.metaKey) return;
+		if (!selection || editing) return;
+		const buttons = toolbarButtons();
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			clearSelection();
+			return;
+		}
+		const inToolbar = !!toolbarEl && toolbarEl.contains(document.activeElement);
+		if (event.key === 'Tab' && !inToolbar) {
+			if (buttons.length === 0) return;
+			event.preventDefault();
+			focusToolbarButton(event.shiftKey ? buttons.length - 1 : 0);
+			return;
+		}
+		if (!inToolbar || buttons.length === 0) return;
+		const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+		if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+			event.preventDefault();
+			focusToolbarButton(at < 0 ? 0 : (at + 1) % buttons.length);
+		} else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+			event.preventDefault();
+			focusToolbarButton(at < 0 ? buttons.length - 1 : (at - 1 + buttons.length) % buttons.length);
+		} else if (event.key === 'Home') {
+			event.preventDefault();
+			focusToolbarButton(0);
+		} else if (event.key === 'End') {
+			event.preventDefault();
+			focusToolbarButton(buttons.length - 1);
+		}
+	}
+
+	$effect(() => {
+		document.addEventListener('keydown', onWindowKeydown);
+		return () => document.removeEventListener('keydown', onWindowKeydown);
+	});
 
 	function onSelectionChange() {
 		const data = reader;
@@ -323,6 +662,12 @@
 					<i class="dot"></i>
 				{/if}
 				<span>Saved {day(entry.savedAt)}</span>
+				{#if reader.listen}
+					<button class="btn sm" type="button" aria-pressed={listening} onclick={toggleListening}>
+						<Icon name={listening ? 'x' : 'play'} size={13} />
+						{listening ? 'Stop listening' : 'Listen'}
+					</button>
+				{/if}
 				{#if entry.url}
 					<!-- Reading happens here; the page it came from is one click away. -->
 					<a class="btn sm" href={entry.url} target="_blank" rel="noreferrer">
@@ -350,9 +695,20 @@
 			{#key paintGen}
 				<!-- Sanitised on the server before it ever reaches here; painted from
 				     the server's own resolved spans. Click or Enter on a highlight
-				     opens its annotation. -->
-				<div class="reading" bind:this={articleEl}>
-					{@html reader.html}
+				     opens its annotation. The Listen overlay is a sibling layer that
+				     never edits this DOM, so highlights keep their own marks. -->
+				<div class="reading-wrap" bind:this={readingWrapEl}>
+					{#if listening}
+						<div
+							class="listen-word"
+							aria-hidden="true"
+							data-word-start={activeWord?.start ?? ''}
+							bind:this={overlayEl}
+						></div>
+					{/if}
+					<div class="reading" bind:this={articleEl}>
+						{@html reader.html}
+					</div>
 				</div>
 			{/key}
 		{/if}
@@ -365,6 +721,7 @@
 				style:left={`${toolbarAt.left}px`}
 				role="toolbar"
 				aria-label="Highlight this selection"
+				onfocusout={onToolbarFocusout}
 			>
 				{#each highlightColors as color (color)}
 					<button
@@ -392,7 +749,10 @@
 							aria-hidden="true"
 						></span>
 						<span class="hl-row-text">
-							<span class="hl-quote">{hl.quote}</span>
+							<span class="hl-quote"
+								>{#if !hl.imported}<span class="sr-only">{colorName(hl.color)} highlight: </span
+									>{/if}{hl.quote}</span
+							>
 							{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
 							{#if hl.imported}<span class="hl-meta">Kept from your import</span>{/if}
 						</span>
@@ -409,7 +769,10 @@
 					<div class="hl-row">
 						<span class="hl-dot hl-{hl.color}" aria-hidden="true"></span>
 						<span class="hl-row-text">
-							<span class="hl-quote">{hl.quote}</span>
+							<span class="hl-quote"
+								>{#if !hl.imported}<span class="sr-only">{colorName(hl.color)} highlight: </span
+									>{/if}{hl.quote}</span
+							>
 							{#if hl.note}<span class="hl-note">{hl.note}</span>{/if}
 							<span class="hl-meta hl-reason">{hl.reason || 'The original text changed.'}</span>
 						</span>
@@ -490,5 +853,37 @@
 				</div>
 			</div>
 		{/if}
+	{/if}
+
+	{#if listenShowDock}
+		<div class="listen-dock glass" role="region" aria-label="Listen">
+			{#if listenPreparing}
+				<span class="listen-status" role="status">
+					Preparing audio…{#if listenTotal > 0}{` `}{listenDone} of {listenTotal}{/if}
+				</span>
+				<span class="sp"></span>
+				<button class="btn sm ghost" type="button" onclick={stopListening}>Stop listening</button>
+			{:else if listenReady}
+				<button
+					class="btn sm pri"
+					type="button"
+					aria-label={playing ? 'Pause' : 'Play'}
+					onclick={togglePlay}
+				>
+					<Icon name={playing ? 'pause' : 'play'} size={14} />
+					<span>{playing ? 'Pause' : 'Play'}</span>
+				</button>
+				<span class="listen-time" aria-hidden="true">
+					{formatClock(elapsedMs)} / {formatClock(listenDuration)}
+				</span>
+				<span class="sp"></span>
+				<button class="btn sm ghost" type="button" onclick={stopListening}>Stop listening</button>
+			{:else if listenError}
+				<span class="listen-status" role="status">{listenError}</span>
+				<span class="sp"></span>
+				<button class="btn sm ghost" type="button" onclick={stopListening}>Close</button>
+			{/if}
+		</div>
+		<audio bind:this={audioEl} preload="auto"></audio>
 	{/if}
 </div>

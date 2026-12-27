@@ -178,6 +178,8 @@ export async function resetAll(e: Env = env as unknown as Env): Promise<void> {
 		e.DB.prepare('DELETE FROM jobs'),
 		e.DB.prepare('DELETE FROM tokens'),
 		e.DB.prepare('DELETE FROM telegram_updates'),
+		e.DB.prepare('DELETE FROM renders'),
+		e.DB.prepare('DELETE FROM browser_usage'),
 	]);
 	let cursor: string | undefined;
 	do {

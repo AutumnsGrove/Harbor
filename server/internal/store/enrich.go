@@ -74,6 +74,10 @@ type Enrichment struct {
 	// row has none: first answer sticks, and a person's pick is never overwritten.
 	CoverFeel model.Feel
 
+	// Paywalled is the classify answer's paywall flag (phase 11's badge); each
+	// re-read replaces it.
+	Paywalled bool
+
 	// Embedding is written in the same transaction as the row when set. A pass
 	// that has no vector (an embedding failure) still enriches; the retry task
 	// fills the vector later.
@@ -125,10 +129,11 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 		item.ContentText = e.ContentText
 		item.ContentMD = e.ContentMD
 		item.DetailsJSON = jsonOr(e.DetailsJSON, "{}")
-		item.OGJSON = preserveCoverJSON(item.OGJSON, e.OGJSON)
+		item.OGJSON = keepPicture(item.OGJSON, jsonOr(e.OGJSON, "{}"))
 		if item.CoverFeel == "" && e.CoverFeel.Valid() {
 			item.CoverFeel = e.CoverFeel
 		}
+		item.Paywalled = e.Paywalled
 		item.PromptVersion = e.PromptVersion
 		item.ExtractVersion = e.ExtractVersion
 		item.ExtractError = ""
@@ -179,6 +184,48 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 		s.notifyEmbedding(id, e.EmbeddingModel, e.Embedding)
 	}
 	return out, counts, nil
+}
+
+// keepPicture keeps the row's existing cover when the new pass wrote an
+// og_json with no picture in it (issue #154). An imported save's picture is
+// Raindrop's `cover` in og_json, which no page read produces: re-reading a
+// page that carries no og:image used to rewrite og_json as {} and turn a
+// working cover into a 404. A pass that did find a picture replaces the old
+// one whole, so a page's new image is never shadowed by a stale cover.
+func keepPicture(previous, next string) string {
+	var fresh map[string]string
+	if err := json.Unmarshal([]byte(next), &fresh); err != nil || fresh == nil {
+		return next
+	}
+	if ogHasPicture(fresh) {
+		return next
+	}
+	var old map[string]string
+	if err := json.Unmarshal([]byte(previous), &old); err != nil {
+		return next
+	}
+	kept := false
+	for _, key := range []string{"image", "cover"} {
+		if value := strings.TrimSpace(old[key]); value != "" {
+			fresh[key] = value
+			kept = true
+		}
+	}
+	if !kept {
+		return next
+	}
+	encoded, err := json.Marshal(fresh)
+	if err != nil {
+		return next
+	}
+	return string(encoded)
+}
+
+// ogHasPicture reports whether an og_json object names an image to draw — the
+// same keys the item page reads (httpapi.imageURL) and the cover-feel backfill
+// skips (feel.go).
+func ogHasPicture(og map[string]string) bool {
+	return strings.TrimSpace(og["image"]) != "" || strings.TrimSpace(og["cover"]) != ""
 }
 
 // SaveEmbedding stores one vector, replacing any previous one for the item.
@@ -353,6 +400,48 @@ func (s *Store) UnenrichedCount(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// VideoTranscriptsCount is how many finished videos were filed from public
+// metadata without a model pass (prompt_version='oembed.v1') and are waiting to
+// be re-read with a transcript (phase 7, plans/07).
+func (s *Store) VideoTranscriptsCount(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM items
+		WHERE state = 'ready' AND prompt_version = 'oembed.v1' AND deleted_at IS NULL`).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("counting videos waiting for a transcript: %w", err)
+	}
+	return n, nil
+}
+
+// QueueVideoTranscripts re-queues finished oEmbed videos so the pipeline reads
+// their transcript and gives them a real pass, oldest saved first. It never
+// touches a row the model already read.
+func (s *Store) QueueVideoTranscripts(ctx context.Context, priority, limit int) (queued, remaining int, err error) {
+	if limit <= 0 {
+		limit = -1
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE items SET
+		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = ''
+		WHERE seq IN (
+			SELECT seq FROM items
+			WHERE state = 'ready' AND prompt_version = 'oembed.v1' AND deleted_at IS NULL
+			ORDER BY saved_at ASC, seq ASC
+			LIMIT ?
+		)`, priority, limit)
+	if err != nil {
+		return 0, 0, fmt.Errorf("queueing videos for a transcript: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return 0, 0, fmt.Errorf("queueing videos for a transcript: %w", err)
+	}
+	remaining, err = s.VideoTranscriptsCount(ctx)
+	if err != nil {
+		return int(affected), 0, err
+	}
+	return int(affected), remaining, nil
+}
+
 // VideoMetadata is the pass that files a video whose page could not be read.
 //
 // It exists because "the page is walled" is not the same as "there is nothing to
@@ -440,6 +529,13 @@ func (s *Store) ApplyVideoMetadata(ctx context.Context, id string, m VideoMetada
 		return nil
 	})
 	return out, err
+}
+
+// MergeVideoDetails folds a video's public metadata into an existing
+// details_json without dropping what it already carries — the oEmbed pass's
+// rule, shared with the pipeline's transcript path, which skips the page fetch.
+func MergeVideoDetails(existing string, m VideoMetadata) string {
+	return videoDetails(existing, m)
 }
 
 // videoDetails merges the video's facts into details_json without dropping what

@@ -1,0 +1,30 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://harbor.local/render.schema.json",
+	"title": "POST /render body",
+	"description": "The potato asks the Worker to render one item's page with Browser Rendering. The Worker writes the artifacts straight to R2 under `archives/<item_id>/<kind>` and returns keys, sizes and sha256 digests. `kinds` defaults to [`html`, `screenshot`]; `pdf` is requested on demand. `scheduled` marks link-checker and backfill work, which stops at the daily scheduled browser budget; new-save and user renders leave it false and are never blocked by that line.",
+	"type": "object",
+	"required": ["item_id", "url"],
+	"properties": {
+		"item_id": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 128,
+			"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+		},
+		"url": {
+			"type": "string",
+			"minLength": 8,
+			"maxLength": 2048,
+			"pattern": "^https?://"
+		},
+		"kinds": {
+			"type": "array",
+			"minItems": 1,
+			"maxItems": 3,
+			"uniqueItems": true,
+			"items": { "type": "string", "enum": ["html", "screenshot", "pdf"] }
+		},
+		"scheduled": { "type": "boolean" }
+	}
+}

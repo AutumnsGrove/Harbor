@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AutumnsGrove/Harbor/server/internal/archive"
 	"github.com/AutumnsGrove/Harbor/server/internal/build"
 	"github.com/AutumnsGrove/Harbor/server/internal/cover"
 	"github.com/AutumnsGrove/Harbor/server/internal/datalock"
@@ -23,13 +24,17 @@ import (
 	enrichnova "github.com/AutumnsGrove/Harbor/server/internal/enrich/nova"
 	"github.com/AutumnsGrove/Harbor/server/internal/extract"
 	"github.com/AutumnsGrove/Harbor/server/internal/fetch"
+	"github.com/AutumnsGrove/Harbor/server/internal/glimmer"
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
+	"github.com/AutumnsGrove/Harbor/server/internal/linkcheck"
+	"github.com/AutumnsGrove/Harbor/server/internal/logsafe"
 	"github.com/AutumnsGrove/Harbor/server/internal/media"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/queue"
 	"github.com/AutumnsGrove/Harbor/server/internal/search"
 	"github.com/AutumnsGrove/Harbor/server/internal/spaces"
 	"github.com/AutumnsGrove/Harbor/server/internal/store"
+	"github.com/AutumnsGrove/Harbor/server/internal/transcripts"
 	"github.com/AutumnsGrove/Harbor/server/internal/workerclient"
 	"github.com/AutumnsGrove/Harbor/server/internal/youtube"
 	"github.com/AutumnsGrove/Harbor/web"
@@ -157,7 +162,96 @@ func enrichmentProcessor(cfg build.Config, library *store.Store, log *slog.Logge
 	pipeline.Videos = youtube.New(youtube.Config{
 		UserAgent: "Harbor/" + build.Version() + " (+https://github.com/AutumnsGrove/Harbor)",
 	})
+	// Captions come from Tavily's Extract API (phase 7, design §6). A missing
+	// key is an error outcome on the row, never a failed save, and the fetcher
+	// serialises its calls behind one gate. Podcast transcripts fetch the
+	// episode page, its feed and the published transcript through the guarded
+	// fetcher.
+	podcastClient := fetch.New()
+	transcriptLang := ""
+	if len(cfg.TranscriptLang) > 0 {
+		transcriptLang = cfg.TranscriptLang[0]
+	}
+	pipeline.Transcripts = transcripts.New(transcripts.Config{
+		TavilyAPIKey: cfg.TavilyAPIKey,
+		Lang:         transcriptLang,
+		Log:          log,
+		Get: func(ctx context.Context, rawURL string) ([]byte, string, error) {
+			page, err := podcastClient.Get(ctx, rawURL)
+			if err != nil {
+				if errors.Is(err, fetch.ErrTooLarge) {
+					return nil, "", transcripts.ErrTooLarge
+				}
+				return nil, "", err
+			}
+			defer page.Close()
+			body, err := io.ReadAll(io.LimitReader(page.Body, int64(transcripts.MaxPayloadBytes)+1))
+			if err != nil {
+				return nil, "", err
+			}
+			return body, page.ContentType, nil
+		},
+	})
 	return pipeline
+}
+
+// newLogger is the one logger Harbor runs on: JSON to w, with saved content
+// and configured secrets kept out of every line. serve calls it and the
+// seeded-content test calls it too, so dropping the redaction from production
+// fails that test rather than leaving it green against its own logger.
+func newLogger(w io.Writer, cfg build.Config) *slog.Logger {
+	return logsafe.New(w, slog.LevelInfo, cfg.Secrets()...)
+}
+
+// embeddingSource is the part of the library the boot cache load reads: the
+// vectors themselves and the count they should add up to.
+type embeddingSource interface {
+	AllEmbeddings(ctx context.Context) ([]store.EmbeddingRow, error)
+	CountEmbeddings(ctx context.Context) (int, error)
+}
+
+// loadSearchCache fills the vector cache from item_embeddings at boot. If the
+// loaded count disagrees with the live table (a write racing the read, or a
+// vector the cache skipped as unusable), it rebuilds once and logs that one
+// line; a cache that cannot load leaves search keyword-only, not broken.
+//
+// plans/10 test 8: the cache lifecycle includes this rebuild, and Load swaps
+// snapshots atomically so a query never sees a half-built list.
+func loadSearchCache(ctx context.Context, source embeddingSource, cache *search.Cache, log *slog.Logger) {
+	if err := fillSearchCache(ctx, source, cache); err != nil {
+		log.Warn("search cache not loaded; search will be keyword-only", "error", err)
+		return
+	}
+	table, err := source.CountEmbeddings(ctx)
+	if err != nil {
+		log.Warn("search cache count unavailable", "error", err)
+		return
+	}
+	before := cache.Len()
+	if before == table {
+		return
+	}
+	if err := fillSearchCache(ctx, source, cache); err != nil {
+		log.Warn("search cache not loaded; search will be keyword-only", "error", err)
+		return
+	}
+	// One rebuild, one line: a mismatch is either a write that raced the read
+	// (the rebuild picks it up) or a vector the cache cannot normalise (the
+	// rebuild skips it again). Retrying again would not change the answer.
+	log.Warn("search cache count mismatch; rebuilt once",
+		"before", before, "after", cache.Len(), "table", table)
+}
+
+func fillSearchCache(ctx context.Context, source embeddingSource, cache *search.Cache) error {
+	rows, err := source.AllEmbeddings(ctx)
+	if err != nil {
+		return err
+	}
+	embeddings := make([]search.Embedding, 0, len(rows))
+	for _, row := range rows {
+		embeddings = append(embeddings, search.Embedding{ItemID: row.ItemID, Model: row.Model, Vec: row.Vec})
+	}
+	return cache.Load(embeddings)
 }
 
 // serve is the container's whole life: load the environment contract, build the
@@ -168,7 +262,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		return fmt.Errorf("configuration is not usable:\n%w", err)
 	}
 
-	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := newLogger(stdout, cfg)
 
 	// One owner per data directory. serve holds this for its whole life, so a
 	// restore can tell "the database is in use" without guessing from a pidfile
@@ -197,20 +291,11 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 	}()
 
 	// Hybrid search: the embedding cache is loaded once at boot and kept in step
-	// by the store's hook after every committing write. A cache that cannot
-	// load (mixed models, a broken table) degrades search to FTS only.
+	// by the store's hook after every committing write. A cache whose count
+	// disagrees with the table is rebuilt once and logged (plans/10); one that
+	// cannot load (mixed models, a broken table) degrades search to FTS only.
 	searchCache := search.NewCache()
-	if rows, err := library.AllEmbeddings(context.Background()); err != nil {
-		log.Warn("search cache not loaded; search will be keyword-only", "error", err)
-	} else {
-		embeddings := make([]search.Embedding, 0, len(rows))
-		for _, row := range rows {
-			embeddings = append(embeddings, search.Embedding{ItemID: row.ItemID, Model: row.Model, Vec: row.Vec})
-		}
-		if err := searchCache.Load(embeddings); err != nil {
-			log.Warn("search cache not loaded; search will be keyword-only", "error", err)
-		}
-	}
+	loadSearchCache(context.Background(), library, searchCache, log)
 	library.SetEmbeddingHook(&searchHook{cache: searchCache, log: log})
 
 	// Two goroutines, two queues (design.md §5): ingest pulls the Worker, and
@@ -242,6 +327,8 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 	var pending httpapi.PendingSource
 	var doors httpapi.DoorSource
 	var objects purge.ObjectDeleter
+	var archiveClient httpapi.ArchiveClient
+	var pollLoop *queue.Loop
 	switch {
 	case cfg.WorkerURL == "" && cfg.WorkerToken == "":
 		log.Warn("no Worker configured; remote saves will not be pulled", "env", build.EnvWorkerURL)
@@ -255,20 +342,62 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		pending = client
 		doors = client
 		objects = client
-		go queue.NewLoop(queue.NewIngestor(client, library, log)).Run(workCtx)
+		archiveClient = client
+		pollLoop = queue.NewLoop(queue.NewIngestor(client, library, log))
+		go pollLoop.Run(workCtx)
+		go (&archive.Loop{Store: library, Renderer: client, Log: log}).Run(workCtx)
 	}
 
 	go (&purge.Loop{Store: library, DataDir: cfg.DataDir, Objects: objects, Log: log}).Run(workCtx)
 	go (&spaces.Loop{Store: library, Log: log}).Run(workCtx)
+	go (&linkcheck.Checker{
+		Store:   library,
+		Fetcher: linkcheck.HTTPFetcher{Client: fetch.New(fetch.WithDocumentCap(extract.IsDocumentBody))},
+		Log:     log,
+	}).Run(workCtx)
 
 	var embedder httpapi.QueryEmbedder
 	if cfg.OpenRouterAPIKey != "" {
 		embedder = enrichnova.New(enrichnova.Config{APIKey: cfg.OpenRouterAPIKey, Log: log})
 	}
 
+	// The reader's Listen control: on only when both the address and the
+	// bearer token are configured. The token is never logged.
+	var glimmerOpt httpapi.Option
+	if cfg.GlimmerURL != "" {
+		client, err := glimmer.New(glimmer.Config{BaseURL: cfg.GlimmerURL, Token: cfg.GlimmerToken})
+		if err != nil {
+			return fmt.Errorf("Glimmer listen setup: %w", err)
+		}
+		glimmerOpt = httpapi.WithGlimmer(client)
+		// The address is not a secret but it is still a URL: the log says the
+		// control is on rather than where Glimmer lives (logsafe redacts URLs).
+		log.Info("glimmer listen is on", "env", build.EnvGlimmerURL)
+	} else {
+		log.Info("glimmer listen is off; the reader has no Listen control", "env", build.EnvGlimmerURL)
+		glimmerOpt = httpapi.WithGlimmer(nil)
+	}
+
 	server := &http.Server{
-		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           httpapi.New(cfg, log, web.Assets(), httpapi.WithStore(library), httpapi.WithMedia(mediaStore), httpapi.WithPending(pending), httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithSimilarity(spaces.CacheSimilarity{Cache: searchCache, Threshold: cfg.SimilarityThreshold}), httpapi.WithSearch(searchCache, embedder)).Handler(),
+		Addr: fmt.Sprintf(":%d", cfg.Port),
+		Handler: httpapi.New(cfg, log, web.Assets(),
+			httpapi.WithStore(library), httpapi.WithMedia(mediaStore), httpapi.WithPending(pending),
+			httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects),
+			httpapi.WithArchiveClient(archiveClient),
+			httpapi.WithSimilarity(spaces.CacheSimilarity{Cache: searchCache, Threshold: cfg.SimilarityThreshold}),
+			httpapi.WithSearch(searchCache, embedder),
+			httpapi.WithPollStatus(func() httpapi.PollStatus {
+				if pollLoop == nil {
+					return httpapi.PollStatus{}
+				}
+				st := pollLoop.Status()
+				return httpapi.PollStatus{
+					Configured: true, LastPollAt: st.LastPollAt, LastOKAt: st.LastOKAt,
+					NextPollAt: st.NextPollAt, LastError: st.LastError,
+				}
+			}),
+			glimmerOpt,
+		).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,

@@ -39,6 +39,11 @@ type readerResponse struct {
 	// articles with extracted text. PDFs and other pieces are view-only in v1.
 	Highlightable bool `json:"highlightable"`
 
+	// Listen is true when the article can be read aloud here: the piece is
+	// highlightable and a Glimmer service is configured. When it is false the
+	// reader shows no Listen control at all.
+	Listen bool `json:"listen"`
+
 	// Highlights is the item's highlights placed against Text (matched spans,
 	// detached with a reason, or imported with no span).
 	Highlights []highlightDTO `json:"highlights"`
@@ -65,6 +70,7 @@ func (s *Server) reader(w http.ResponseWriter, r *http.Request, itemID string) {
 			SavedAt: item.SavedAt,
 		},
 		Highlightable: readable(item),
+		Listen:        readable(item) && s.glimmer != nil,
 		Highlights:    []highlightDTO{},
 	}
 	if response.Highlightable {

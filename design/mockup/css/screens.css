@@ -408,3 +408,12 @@
 @container app (max-width:700px){.feed.sys{columns:2}}
 .app.phone .feed.sys{columns:2}
 .app.phone .sugg>div{flex:1 1 calc(100% - 40px)!important}
+
+/* listen: the reader's moving word highlight and bottom dock */
+.byline-row{display:flex;align-items:center;gap:12px;margin-bottom:34px}
+.byline-row .byline{margin:0}
+.listen-dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(28px + env(safe-area-inset-bottom));z-index:30;display:flex;align-items:center;gap:10px;width:max-content;max-width:min(560px,calc(100vw - 24px));padding:8px 10px 8px 12px;border-radius:var(--pill);box-shadow:var(--lift)}
+.listen-dock[hidden]{display:none}
+.listen-dock .btn{flex:none}
+.listen-time{font-size:var(--t-s);color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.article .listen-word-box{position:absolute;background:rgba(232,236,230,.16);border-radius:3px;pointer-events:none}

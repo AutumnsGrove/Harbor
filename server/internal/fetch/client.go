@@ -285,7 +285,9 @@ func (c *Client) Get(ctx context.Context, rawURL string) (*Page, error) {
 		// 0.0.0.0 answer, a private address) is a different error on purpose.
 		var dnsErr *net.DNSError
 		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-			return nil, fmt.Errorf("%w: %s", ErrDeadLink, dnsErr.Name)
+			// The name is not repeated: it is the host of a saved URL, and this
+			// error is logged and stored on the row (plans/12, log redaction).
+			return nil, ErrDeadLink
 		}
 		return nil, fmt.Errorf("fetch: %w", err)
 	}

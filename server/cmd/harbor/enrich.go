@@ -35,6 +35,11 @@ overstates the damage, and a row whose re-enrichment cannot change og_json — a
 walled video filed from public metadata — keeps matching, so run this once per
 deliberate pass rather than expecting the count to reach zero.
 
+--transcripts is the fourth selection: it re-queues the finished videos that
+were filed from public metadata without a model pass (prompt_version='oembed.v1').
+Their transcript is what they were missing (phase 7), so a pass with captions
+gives them a real summary and tags.
+
 --refile-failed is the third selection, and it exists because a better rule
 cannot help the rows an older one already parked: the 403s and 404s of issue #76
 sit in the failed state until something re-reads them. It queues every parked row, and
@@ -47,6 +52,7 @@ Flags:
   --limit N        queue at most N items, oldest saved first (default: all)
   --refresh        re-queue finished items whose stored cover is not an absolute URL
   --refile-failed  re-queue every parked row so the current rules see it again
+  --transcripts    re-queue finished videos filed from oEmbed so they get a transcript pass
   --dry-run        report what would be queued and write nothing
 
 The queue is drained by ` + "`harbor serve`" + `, so the container must be running with
@@ -71,14 +77,21 @@ func enrichCommand(ctx context.Context, getenv func(string) string, args []strin
 	dryRun := flags.Bool("dry-run", false, "report and write nothing")
 	refresh := flags.Bool("refresh", false, "re-queue finished items whose stored cover is not an absolute URL")
 	refileFailed := flags.Bool("refile-failed", false, "re-queue every parked row so the current rules see it again")
+	transcripts := flags.Bool("transcripts", false, "re-queue finished oEmbed videos so phase 7 reads their transcripts")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("%s\n\n%s", err, enrichUsage)
 	}
 	if flags.NArg() > 0 {
 		return fmt.Errorf("enrich takes no arguments (unexpected %q)\n\n%s", flags.Arg(0), enrichUsage)
 	}
-	if *refresh && *refileFailed {
-		return fmt.Errorf("--refresh and --refile-failed select different rows; pick one\n\n%s", enrichUsage)
+	selections := 0
+	for _, on := range []bool{*refresh, *refileFailed, *transcripts} {
+		if on {
+			selections++
+		}
+	}
+	if selections > 1 {
+		return fmt.Errorf("--refresh, --refile-failed and --transcripts select different rows; pick one\n\n%s", enrichUsage)
 	}
 
 	cfg, err := build.Load(getenv)
@@ -104,6 +117,8 @@ func enrichCommand(ctx context.Context, getenv func(string) string, args []strin
 		waiting, err = library.RelativeCoverCount(ctx)
 	case *refileFailed:
 		waiting, err = library.FailedCount(ctx)
+	case *transcripts:
+		waiting, err = library.VideoTranscriptsCount(ctx)
 	}
 	if err != nil {
 		return err
@@ -114,6 +129,8 @@ func enrichCommand(ctx context.Context, getenv func(string) string, args []strin
 			fmt.Fprintln(stdout, "no finished item holds a cover that is not an absolute URL")
 		case *refileFailed:
 			fmt.Fprintln(stdout, "nothing is parked in Needs attention")
+		case *transcripts:
+			fmt.Fprintln(stdout, "no finished video is waiting for a transcript pass")
 		default:
 			fmt.Fprintln(stdout, "no items are waiting for their first enrichment")
 		}
@@ -135,6 +152,8 @@ func enrichCommand(ctx context.Context, getenv func(string) string, args []strin
 			// The dry run must say what the real run writes: parked rows come
 			// back at the interactive priority, not the import backlog's.
 			fmt.Fprintf(stdout, "would re-queue %d parked item(s) at priority %d\n", would, refilePriority)
+		case *transcripts:
+			fmt.Fprintf(stdout, "would re-queue %d video(s) for a transcript pass at priority %d\n", would, enrichPriority)
 		default:
 			fmt.Fprintf(stdout, "would queue %d item(s) for enrichment at priority %d\n", would, enrichPriority)
 		}
@@ -154,6 +173,8 @@ func enrichCommand(ctx context.Context, getenv func(string) string, args []strin
 		queued, remaining, err = library.QueueRelativeCovers(ctx, enrichPriority, *limit)
 	case *refileFailed:
 		queued, remaining, err = library.QueueFailed(ctx, refilePriority, *limit)
+	case *transcripts:
+		queued, remaining, err = library.QueueVideoTranscripts(ctx, enrichPriority, *limit)
 	default:
 		queued, remaining, err = library.QueueUnenriched(ctx, enrichPriority, *limit)
 	}
@@ -165,6 +186,8 @@ func enrichCommand(ctx context.Context, getenv func(string) string, args []strin
 		fmt.Fprintf(stdout, "re-queued %d item(s) with a relative cover\n", queued)
 	case *refileFailed:
 		fmt.Fprintf(stdout, "re-queued %d parked item(s); a wall or a dead link will file without a model call\n", queued)
+	case *transcripts:
+		fmt.Fprintf(stdout, "re-queued %d video(s) for a transcript pass\n", queued)
 	default:
 		fmt.Fprintf(stdout, "queued %d item(s) for enrichment\n", queued)
 	}

@@ -304,6 +304,19 @@ type EmbeddingRow struct {
 	Vec    []float32
 }
 
+// CountEmbeddings is the number of rows AllEmbeddings can return: embedding rows
+// for live items. Boot compares it with the vector cache's length so a skipped
+// or raced vector is noticed instead of quietly shrinking search.
+func (s *Store) CountEmbeddings(ctx context.Context) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM item_embeddings e
+		 JOIN items i ON i.id = e.item_id WHERE i.deleted_at IS NULL`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("counting embeddings: %w", err)
+	}
+	return n, nil
+}
+
 // AllEmbeddings reads every live item's vector. Phase 10's cache replaces this
 // scan without touching the rule code; at this scale a full read is simpler
 // than another index.

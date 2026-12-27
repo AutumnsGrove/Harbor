@@ -1,0 +1,10 @@
+{
+	"schema": "render",
+	"case": "item id with dots stays presign-safe",
+	"valid": true,
+	"body": {
+		"item_id": "a..b",
+		"url": "https://example.test/a"
+	},
+	"note": "Dots are inside one key segment; only traversal segments are refused."
+}

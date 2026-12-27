@@ -249,6 +249,12 @@ func decodeJob(raw json.RawMessage) (Job, error) {
 // do is the one HTTP path: bearer token, versioned User-Agent, a byte cap and a
 // typed error. No caller reads a response body directly.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body any) ([]byte, error) {
+	return c.doWithClient(ctx, c.http, method, path, query, body)
+}
+
+// doWithClient is do with a route-specific timeout/client, for calls whose
+// patience differs from DefaultTimeout (backups, render).
+func (c *Client) doWithClient(ctx context.Context, httpClient *http.Client, method, path string, query url.Values, body any) ([]byte, error) {
 	endpoint := c.base + path
 	if len(query) > 0 {
 		endpoint += "?" + query.Encode()
@@ -274,7 +280,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := c.http.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("workerclient: %s: %w", path, err)
 	}

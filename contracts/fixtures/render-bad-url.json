@@ -1,0 +1,9 @@
+{
+	"schema": "render",
+	"case": "non-http url",
+	"valid": false,
+	"body": {
+		"item_id": "item-1",
+		"url": "ftp://example.test/a"
+	}
+}

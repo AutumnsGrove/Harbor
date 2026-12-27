@@ -4,12 +4,15 @@ import manifestText from '../../static/manifest.webmanifest?raw';
 import appHtml from '../app.html?raw';
 import masterSvg from '../../../design/icon/harbor.svg?raw';
 import maskableSvg from '../../../design/icon/harbor-maskable.svg?raw';
+import { shellConformance } from '@autumnsgrove/shell/conformance';
+import { policy } from './shell';
 
 // plans/04 test 8 — the manifest is installable and carries the Android share
-// target, and nothing registers a service worker. The icon half is the house
-// rule from homelab project-start §2.16 (#114): every icon the manifest names
-// exists at the size it claims, maskable art has its own entries, and the one
-// file iOS reads for the Home Screen is linked from the head.
+// target; the shell cache and its icon half are the house rule from homelab
+// project-start §2.16 (#114, #115): every icon the manifest names exists at the
+// size it claims, maskable art has its own entries, the one file iOS reads for
+// the Home Screen is linked from the head, and the shell is precached while
+// every answer stays a live round trip.
 
 const manifest = JSON.parse(manifestText) as {
 	name: string;
@@ -114,26 +117,44 @@ describe('the web manifest', () => {
 	});
 });
 
-describe('service workers', () => {
-	// A service worker would need a decision about offline and cache invalidation;
-	// design.md §9 says there is none, so adding one "for offline" must fail here.
+// The house rule (homelab project-start §2.16, #115): the shell is precached and served
+// cache-first, and data is never cached. The decisions and the worker live in the house package
+// (`@autumnsgrove/shell`), and its conformance kit is that rule as cases run against Harbor's own
+// policy — so every app is held to the same ones instead of each keeping a hand-typed copy. What is
+// Harbor's alone stays pinned here: its data paths, that SvelteKit registers the one worker, and the
+// kit 3 wiring that hands the build lists and the shell digest to the factory.
+const shellWorker = Object.values(
+	import.meta.glob('../service-worker/index.ts', { query: '?raw', import: 'default', eager: true })
+)[0] as string;
+
+describe('the shell cache', () => {
 	const sources = import.meta.glob(['/src/**/*.{ts,svelte,html}', '!/src/**/*.test.ts'], {
 		query: '?raw',
 		import: 'default',
 		eager: true
 	}) as Record<string, string>;
 
-	it('are not registered anywhere in the source', () => {
+	it('has the one worker SvelteKit registers, and no second registration of its own', () => {
 		const files = Object.entries(sources);
 		expect(files.length).toBeGreaterThan(10);
 		for (const [file, text] of files) {
-			expect(text, file).not.toMatch(/serviceWorker/);
+			expect(text, file).not.toMatch(/serviceWorker\.register/);
 		}
+		expect(Object.keys(sources)).toContain('/src/service-worker/index.ts');
 	});
 
-	it('have no file in the source or static directories', () => {
-		const names = [...Object.keys(staticFiles), ...Object.keys(sources)];
-		expect(names.filter((name) => /service-worker|sw\.js/.test(name))).toEqual([]);
+	for (const { name, fn } of shellConformance(policy)) it(name, fn);
+
+	it('names the API and the health probe as Harbor data, so the library stays a live round trip', () => {
+		expect(policy.cachePrefix).toBe('harbor-shell-');
+		expect([...policy.dataPaths].sort()).toEqual(['/api', '/healthz']);
+	});
+
+	it('hands the kit 3 build lists and the digest to the house factory, and writes no cache of its own', () => {
+		expect(shellWorker).toMatch(/\$app\/manifest/);
+		expect(shellWorker).toMatch(/from '\$app\/env'/);
+		expect(shellWorker).toMatch(/shellWorker\(\{/);
+		expect(shellWorker).not.toMatch(/\.put\(/);
 	});
 });
 

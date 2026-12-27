@@ -49,14 +49,14 @@ already copies.
 
 ## Design
 
-- **One queue, one column.** Migration `0008_item_actions` adds `items.queue_mode TEXT NOT NULL DEFAULT ''`
+- **One queue, one column.** Migration `0012_item_actions` adds `items.queue_mode TEXT NOT NULL DEFAULT ''`
   (`fetch` or `summarize`). It is set by `ForceItem`, read by the enrichment loop, and cleared when the
   pass ends (success, failure, unreadable) and by every ordinary requeue path (link edit, retry,
   bulk refresh, relative-cover/unenriched/failed queues) so a stale mode can never outlive a new link.
 - **Fetch vs summarize.** Fetch always calls the network. Summarize rebuilds an `extract.Result` from
   `content_text`/`content_md`/`og_json`/`details_json`; if there is no stored text it falls back to
   the normal fetch. Both then run classify, write and embed through the same pipeline.
-- **Covers.** `preserveCoverJSON` copies the old `image` or `cover` into fresh metadata when the new
+- **Covers.** `keepPicture` copies the old `image` or `cover` into fresh metadata when the new
   page has neither; a page's new image always replaces the old one.
 - **Image storage.** Originals live in the existing content-addressed `data/media/<sha[:2]>/<sha>`
   store (hash while streaming, temp → fsync → rename); thumbnails are derived beside them and can be
@@ -74,7 +74,7 @@ already copies.
 - Store: `ForceItem` queues ready/failed/walled/dead rows with the right mode, clears markers and
   resets attempts; leaves queued work alone; refuses deleted/missing rows; the queue mode is cleared
   when work ends.
-- Store: `preserveCoverJSON` keeps an old cover/image when the new metadata has neither and lets a
+- Store: `keepPicture` keeps an old cover/image when the new metadata has neither and lets a
   new image win; `ApplyEnrichment` keeps an imported cover.
 - Enrich: Summarize reuses stored text without fetching, fetches when text is missing, Fetch always
   fetches, and a re-read with no page image keeps the imported cover.
@@ -87,7 +87,7 @@ already copies.
 
 ## Build-time decisions (2026-12-18)
 
-- `queue_mode` in `items` (migration 0008) instead of overloading `priority` or a new queue table.
+- `queue_mode` in `items` (migration 0012) instead of overloading `priority` or a new queue table.
 - Summarize prefers stored text; it is allowed to fetch when there is none (the user confirmed both
   buttons are for incomplete/failed data).
 - Local image items are `ready` with `prompt_version='image.v1'`; no vision call yet.

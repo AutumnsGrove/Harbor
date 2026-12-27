@@ -85,7 +85,8 @@ These are checked at every exit gate. A phase that violates one is reverted, not
    them, so kind/tags/summary/vectors can be recomputed without re-saving.
 7. **Every external call has a timeout, a byte cap, and a retry budget.** No unbounded read, no
    unbounded retry, no unbounded page.
-8. **One binary, one process, no Node at runtime.** The frontend is embedded at build time.
+8. **One binary, one process, no Node at runtime.** The frontend is embedded at build time, and
+   transcript fetches are one HTTPS call to Tavily's Extract API, not a child process.
 9. **Remote saves are replayable.** The Worker never hard-deletes done jobs or their blobs, and any
    rollback or restore is followed by `harbor replay --since`. A save is lost only if it was made
    in-app inside a rollback window.
@@ -203,7 +204,7 @@ happened, and `make check` is green on `main`.
 
 | # | Phase | State |
 |---|---|---|
-| — | Spikes | ◐ S1, S2, S5, S6, S7, S9, S10, S11, S12 answered (S7 → 8897); S3, S4, S8 pending |
+| — | Spikes | ✅ all answered — S1, S2, S3, S5, S6, S7, S9, S10, S11, S12 (S7 → 8897; S3 pass 2026-12-17; S4 pass 2026-12-23: Browser Rendering HTML + screenshot + PDF in one session, 2.9–4.9 s/page on the free plan); S8 pass via yt-dlp + quickjs-ng (2026-12-18), source replaced by Tavily Extract (2026-12-19) |
 | 0 | Foundations | ✅ deployed 2026-11-18, updated to `r56.4c93aa8` and rollback-drilled 2026-11-19 |
 | 1 | Worker intake | ✅ deployed 2026-11-19; exit demo run, and the `/presign` R2 credential is now set |
 | 2 | Core library | ◐ store, Worker ingest, items API, pending window and the library UI are in the tree and green; the potato demo ran in anger on 2026-11-23, leaving two demands unrecorded (kill mid-poll, a second `replay --since`), and the scheduler skeleton waits on phase 9 |
@@ -211,17 +212,17 @@ happened, and `make check` is green on `main`.
 | 4 | Front doors | ◐ built and merged (#112, #113); **iPhone demo 2026-12-16**: Safari → Shortcut → item, and the bot's link + note with its `saved` reply. The quick page, token rotation, the 30 MB file and the second-account checks were not run, and the Android share target is unverified (no Android device) |
 | 5 | Import | ✅ **the real library imported on the potato 2026-11-23, from Settings → Import**: 1,476 items, twice (second pass all merges), the HTML twin, and a cancelled-then-resumed pass. The two criteria that need phases 8 and 10 moved to those plans' demos |
 | 6 | Images + documents | ◐ documents first: PDF text layer read and merged (#74), S6 answered; scans wait on the OCR decision (#99), and the image half is #75, whose S12 gate is now answered |
-| 7 | Transcripts | ☐ |
-| 8 | Reader + highlights | ☐ |
+| 7 | Transcripts | ✅ built and demoed 2026-12-20 (`r527.f910aa5`): video transcripts via Tavily Extract (the yt-dlp/quickjs path hung the potato on 2026-12-19 and was removed), podcasts from published feed transcripts, item-page transcript panel + `/api/items/{id}/transcript`, `harbor enrich --transcripts`; backfill of the 355 waiting videos: 170 became `ok` (171 rows carry a transcript with the one pre-flight test), 184 `unavailable`, 1 `error` due for retry; search finds transcript phrases (weighted 0.1 below body text); the ~48% rate and fresh-link results depend on Tavily's page extraction |
+| 8 | Reader + highlights | ◐ in progress — the anchor, reader renderer, highlight store/API, re-extraction hook, reader route, item-page highlight list and note preview have landed; the accessibility pass and the phone/desktop demo remain |
 | 9 | Tags + Spaces | ◐ built and merged (#121–#124, #135–#138): rules + equivalence property, tag manager, bulk actions, purge + Worker `DELETE /objects`, home chips, Settings → Spaces/Tags, item tag editor + Read later, bulk bar, nightly suggestions. The exit demo on the real library has not been run |
 | 10 | Hybrid search | ◐ built and merged (#131–#134): FTS5 + vector cache + cosine + RRF, `GET /api/search` (filters, cursor, degraded mode), `/api/items/{id}/related`, the bottom glassy search bar, related row, tag/source chips, S3 passed (memory gate revised). The weight-tuning session and the potato demo remain |
-| 11 | Archive + link rot | ☐ |
+| 11 | Archive + link rot | ✅ **complete 2026-12-24** (r595.808b927 + Worker 4f7be2f): Worker `/render` one session per page (sanitised HTML + 1200×630 screenshot + on-demand A4 PDF to R2, 20 MB caps, 450 s scheduled budget), single-file inliner (no new dep, 200 KiB per asset, 20 MB HTML), `archive_jobs` queue + legacy backfill + retries/park/429 wait, presigned 302 viewer with `sandbox=""` iframe and cached PDF, card cover → archive screenshot → painted preference (`hasScreenshot`, CSP `HARBOR_R2_HOST`), link checker (30-day min age, 7-day recheck, ≤50/day, text-hash gate, `task_runs` + `last_link_check`), `LinkBadge` (dead/paywalled/quieter error), persisted `items.paywalled`, archived-on date, manual Refresh priority re-archive + normalised content-hash churn guard (`renders.content_hash`), design §11 caps/retention/scheduler recorded. Real-library demo run (screenshot/iframe/download/PDF/checker transitions/dead badge with archive); known pre-existing app-wide `style-src` inline-style console notices remain |
 | 12a | Backup, restore drill, export (before first real import) | ◐ code complete and merged; **the real drill ran on the potato 2026-11-23** (1,476 saves, backup → restore → identical counts); the clean-box-from-R2 half is unblocked — presign signs `backups/` and the Worker holds the R2 credential — and needs only the drill run |
-| 12b | Status page, maintenance, runbook | ☐ |
+| 12b | Status page, maintenance, runbook | ✅ **built 2026-12-25** — `/api/status` operational fields (needs attention, real mirror pending, backup bytes, next maintenance, poll loop, vector cache) + `/settings/status` page, log redaction (`logsafe` + seeded-content test), storage guardrail warning (`HARBOR_DISK_WARN_PCT`, `disk_warn_pct`), runbook disaster-recovery sections (lost Worker/R2/potato, Settings → Status pointer) and Meridian wiring verified on the potato; human demo items remain (stale-backup amber, `/healthz` under load) |
 | 13 | Browser extension (post-v1) | ☐ planned, [#129](https://github.com/AutumnsGrove/Harbor/issues/129) |
-| 14 | Quiet chrome | ☐ planned — the mockup and the plan are written; the Talk to Harbor button stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
-| 15 | Something to look at | ☐ planned — the mockup draws all eight covers; the backfill waits on its `--dry-run` count and estimate |
-| 16 | Edit an item | ◐ built and deployed 2026-12-18; demo ran on the real library — rename from a card, saved-date fix moved the card, cover swap/restore, retry + refile kept the text edits. One exit criterion is open: a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) |
+| 14 | Quiet chrome | ◐ built and deployed 2026-12-18 (`r490.427b826`, #141 + #148): schema 0005 seeded the Spaces group over all 25 Spaces, phone Home at the fold and the Needs attention page (`total` 21) walked on the real library, drawer and top-bar search pill checked on desktop; the mutating edit-mode walk and Space pick on the potato remain; Talk to Harbor stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
+| 15 | Something to look at | ◐ built and deployed 2026-12-18 (`r490.427b826`, #144 + #148): pipeline picks on new saves, seeded fallback and item picker draw on the old library; `harbor feel --dry-run` counted 233 imageless items at an estimated **$0.0089** and the backfill ran 2026-12-18 17:59Z — 233 asked, 233 written, $0.00749 total; the fresh-save demo remains |
+| 16 | Edit an item | ◐ built and deployed 2026-12-18; demo ran on the real library — rename from a card, saved-date fix moved the card, cover swap/restore, retry + refile kept the text edits. One criterion failed: a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) — fixed in #158 and deployed `r494.504c18a`; the demo re-run on the potato is outstanding |
 | 17 | Item actions + images | ◐ built and tested locally 2026-12-18; the potato deploy and exit demo are pending — Fetch again / Summarize again, imported covers kept through a re-read (#154), composer image items, item galleries and `/api/media/` |
 
 ---

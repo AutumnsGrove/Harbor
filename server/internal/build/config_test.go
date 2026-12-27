@@ -44,6 +44,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 defaultGID,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 			},
 		},
 		{
@@ -63,6 +64,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 1001,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 			},
 		},
 		{
@@ -80,6 +82,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 defaultGID,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 				DevNoAuth:           true,
 			},
 		},
@@ -102,6 +105,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 defaultGID,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 			},
 		},
 		{
@@ -122,6 +126,7 @@ func TestLoadValid(t *testing.T) {
 				GID:                 defaultGID,
 				AIBudgetUSD:         defaultAIBudgetUSD,
 				SimilarityThreshold: defaultSimilarityThreshold,
+				DiskWarnPct:         defaultDiskWarnPct,
 				WorkerURL:           "https://harbor-worker.example.workers.dev",
 				WorkerToken:         "door-token",
 				OpenRouterAPIKey:    "sk-or-test",
@@ -139,6 +144,22 @@ func TestLoadValid(t *testing.T) {
 				t.Errorf("Load() = %#v\nwant   %#v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestLoadGlimmer(t *testing.T) {
+	got, err := Load(env(merged(dockerEnv(), map[string]string{
+		EnvGlimmerURL:   " https://lepotato.taild95077.ts.net:8900/ ",
+		EnvGlimmerToken: " harbor-test-token ",
+	})))
+	if err != nil {
+		t.Fatalf("Load() error = %v, want nil", err)
+	}
+	if got.GlimmerURL != "https://lepotato.taild95077.ts.net:8900" {
+		t.Errorf("GlimmerURL = %q, want the trailing slash trimmed", got.GlimmerURL)
+	}
+	if got.GlimmerToken != "harbor-test-token" {
+		t.Errorf("GlimmerToken = %q, want the trimmed token", got.GlimmerToken)
 	}
 }
 
@@ -250,6 +271,26 @@ func TestLoadRejects(t *testing.T) {
 				EnvAllowedLogin: "autumn@grove.place",
 			},
 			want: []string{EnvDataDir, EnvUpdateDir, EnvAllowedHosts},
+		},
+		{
+			name: "a Glimmer address that is not a URL",
+			env:  merged(dockerEnv(), map[string]string{EnvGlimmerURL: "lepotato", EnvGlimmerToken: "test"}),
+			want: []string{EnvGlimmerURL, "http or https"},
+		},
+		{
+			name: "a Glimmer address with credentials in it",
+			env:  merged(dockerEnv(), map[string]string{EnvGlimmerURL: "https://user:pass@glimmer.example", EnvGlimmerToken: "test"}),
+			want: []string{EnvGlimmerURL, "no credentials"},
+		},
+		{
+			name: "a Glimmer address without its token",
+			env:  merged(dockerEnv(), map[string]string{EnvGlimmerURL: "https://glimmer.example"}),
+			want: []string{EnvGlimmerURL, EnvGlimmerToken},
+		},
+		{
+			name: "a Glimmer token without an address",
+			env:  merged(dockerEnv(), map[string]string{EnvGlimmerToken: "test"}),
+			want: []string{EnvGlimmerToken, EnvGlimmerURL},
 		},
 	}
 
@@ -372,5 +413,89 @@ func TestLoadSimilarityThreshold(t *testing.T) {
 		if _, err := Load(env(merged(dockerEnv(), map[string]string{EnvSimilarity: bad}))); err == nil {
 			t.Errorf("%s=%q was accepted", EnvSimilarity, bad)
 		}
+	}
+}
+
+// The storage guardrail threshold is configurable and validated at boot: a
+// zero or over-100 percentage would either warn on every page or never warn.
+func TestLoadDiskWarnPct(t *testing.T) {
+	cfg, err := Load(env(merged(dockerEnv(), map[string]string{EnvDiskWarnPct: "90"})))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.DiskWarnPct != 90 {
+		t.Errorf("DiskWarnPct = %d, want 90", cfg.DiskWarnPct)
+	}
+	unset, err := Load(env(dockerEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if unset.DiskWarnPct != defaultDiskWarnPct {
+		t.Errorf("DiskWarnPct = %d, want the %d default", unset.DiskWarnPct, defaultDiskWarnPct)
+	}
+	for _, bad := range []string{"0", "101", "-5", "eighty"} {
+		if _, err := Load(env(merged(dockerEnv(), map[string]string{EnvDiskWarnPct: bad}))); err == nil {
+			t.Errorf("%s=%q was accepted", EnvDiskWarnPct, bad)
+		}
+	}
+}
+
+// HARBOR_TRANSCRIPT_LANG is one comma list in preference order; a bad code is
+// refused at boot. Unset leaves the config nil so the fetcher's default (en)
+// applies.
+func TestLoadTranscriptLang(t *testing.T) {
+	cfg, err := Load(env(dockerEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.TranscriptLang != nil {
+		t.Errorf("TranscriptLang = %v, want nil when the env is unset", cfg.TranscriptLang)
+	}
+
+	cfg, err = Load(env(merged(dockerEnv(), map[string]string{EnvTranscriptLang: " EN , en-US,de "})))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := []string{"en", "en-us", "de"}
+	if !reflect.DeepEqual(cfg.TranscriptLang, want) {
+		t.Errorf("TranscriptLang = %v, want %v", cfg.TranscriptLang, want)
+	}
+	for _, bad := range []string{"en;rm", "en,", "english language", ","} {
+		if _, err := Load(env(merged(dockerEnv(), map[string]string{EnvTranscriptLang: bad}))); err == nil {
+			t.Errorf("%s=%q was accepted", EnvTranscriptLang, bad)
+		}
+	}
+}
+
+func TestLoadR2Host(t *testing.T) {
+	got, err := Load(env(merged(dockerEnv(), map[string]string{
+		EnvR2Host: " ABC123.R2.CloudflareStorage.com ",
+	})))
+	if err != nil {
+		t.Fatalf("Load() error = %v, want nil", err)
+	}
+	if got.R2Host != "abc123.r2.cloudflarestorage.com" {
+		t.Errorf("R2Host = %q, want the lowercased host", got.R2Host)
+	}
+
+	for _, bad := range []string{
+		"https://abc123.r2.cloudflarestorage.com",
+		"abc123.r2.cloudflarestorage.com/path",
+		"abc123.r2.cloudflarestorage.com:443",
+		"*.r2.cloudflarestorage.com",
+		"localhost",
+		"-bad.example.com",
+		"bad_.example.com",
+		"::1",
+	} {
+		t.Run(bad, func(t *testing.T) {
+			_, err := Load(env(merged(dockerEnv(), map[string]string{EnvR2Host: bad})))
+			if err == nil {
+				t.Fatalf("Load(%s=%q) succeeded, want an error", EnvR2Host, bad)
+			}
+			if !strings.Contains(err.Error(), EnvR2Host) {
+				t.Errorf("error = %v, want it to name %s", err, EnvR2Host)
+			}
+		})
 	}
 }

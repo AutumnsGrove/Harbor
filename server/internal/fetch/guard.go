@@ -61,15 +61,18 @@ func (c *Client) validateURL(u *url.URL) error {
 	}
 
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	// The messages say what kind of name was refused and not the name itself:
+	// this error ends up in the item's last_error and in the log, and the
+	// hostname is part of a saved URL (plans/12, log redaction).
 	switch {
 	case host == "":
 		return fmt.Errorf("%w: no host", ErrUnsupportedURL)
 	case host == "localhost", strings.HasSuffix(host, ".localhost"):
-		return fmt.Errorf("%w: %s is loopback", ErrBlocked, host)
+		return fmt.Errorf("%w: a loopback name", ErrBlocked)
 	case host == "local", strings.HasSuffix(host, ".local"):
-		return fmt.Errorf("%w: %s is a local name", ErrBlocked, host)
+		return fmt.Errorf("%w: a local name", ErrBlocked)
 	case host == "ts.net", strings.HasSuffix(host, ".ts.net"):
-		return fmt.Errorf("%w: %s is a tailnet name", ErrBlocked, host)
+		return fmt.Errorf("%w: a tailnet name", ErrBlocked)
 	}
 
 	if ip := net.ParseIP(host); ip != nil {

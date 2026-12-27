@@ -179,6 +179,29 @@ func TestForceItemRefusesLocalImageItems(t *testing.T) {
 	}
 }
 
+func TestBulkRefreshLeavesLocalImageItemsAlone(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	img := mustCreate(t, s, ItemInput{
+		ID: "pic-bulk", Title: "shot", Kind: model.KindImage, KindSource: model.KindSourceManual,
+		State: model.StateReady, PromptVersion: model.ImageVersion,
+	})
+	changed, err := s.BulkRefresh(ctx, []string{img.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed != 0 {
+		t.Errorf("BulkRefresh changed %d local image rows, want 0", changed)
+	}
+	got, err := s.GetItem(ctx, img.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != model.StateReady || got.PromptVersion != model.ImageVersion {
+		t.Errorf("BulkRefresh changed image: state %q prompt %q", got.State, got.PromptVersion)
+	}
+}
+
 func TestChangingTheLinkClearsAStaleQueueMode(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()

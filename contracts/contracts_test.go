@@ -99,7 +99,7 @@ func TestEveryFixtureNamesAKnownSchema(t *testing.T) {
 	for _, fx := range loadFixtures(t) {
 		seen[fx.Schema]++
 	}
-	for _, name := range []string{"save", "upload", "job"} {
+	for _, name := range []string{"save", "upload", "job", "render", "render-result"} {
 		if seen[name] == 0 {
 			t.Errorf("no fixture exercises the %q schema", name)
 		}

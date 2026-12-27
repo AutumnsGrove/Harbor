@@ -26,8 +26,9 @@ const (
 
 	// visionModel accepts image input (open-questions H1). It is the model the
 	// text enrichment already uses, which is why a picture and a page share a
-	// bill and a vocabulary.
-	visionModel = "deepseek/deepseek-v4.1-flash-1017"
+	// bill and a vocabulary. It moved with chatModel from the 1017 snapshot to
+	// 1214 on 2026-12-25.
+	visionModel = "deepseek/deepseek-v4.1-flash-1214"
 
 	// visionMaxTokens is a budget for OCR as much as for prose: a screenshot of a
 	// long article can carry thousands of characters of text, and a summary-sized
@@ -198,7 +199,9 @@ func (c *Client) parseVision(raw string) (enrich.Vision, error) {
 
 	kind := model.Kind(strings.ToLower(strings.TrimSpace(parsed.Kind)))
 	if !kind.Valid() {
-		c.log.Warn("vision returned a kind outside the twelve; using image", "kind", parsed.Kind)
+		// The model's answer is untrusted text; the log does not repeat it
+		// (plans/12, log redaction).
+		c.log.Warn("vision returned a kind outside the twelve; using image")
 		kind = model.KindImage
 	}
 	return enrich.Vision{

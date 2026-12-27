@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -82,5 +83,31 @@ func TestForceRefusesLocalImageItems(t *testing.T) {
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("POST %s on a local image = %d (%s), want 422", action, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestDetailMarksLocalImageItems(t *testing.T) {
+	h, library := itemsHandler(t)
+	ctx := context.Background()
+	if _, err := library.CreateItem(ctx, store.ItemInput{
+		ID: "pic-detail", Title: "shot", Kind: model.KindImage, KindSource: model.KindSourceManual,
+		State: model.StateReady, PromptVersion: model.ImageVersion,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := itemsRequest(h, http.MethodGet, "/api/items/pic-detail", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET item = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Item struct {
+			LocalImage bool `json:"localImage"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+	if !out.Item.LocalImage {
+		t.Errorf("local image item detail had localImage=false, want true")
 	}
 }
