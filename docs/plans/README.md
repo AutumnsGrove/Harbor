@@ -141,6 +141,7 @@ spikes ──► 00 foundations ──► 01 worker ──► 02 core library �
 | 14 | [14-quiet-chrome.md](14-quiet-chrome.md) | 3, 9, 10 | — | The library opens on items: Spaces on a shelf (list screen + floating drawer), a hazard that vanishes at zero, search floating where it belongs |
 | 15 | [15-something-to-look-at.md](15-something-to-look-at.md) | 3 | — | Imageless saves wear one of eight painted covers the model picked; no gradient-with-glyph placeholder anywhere |
 | 16 | [16-edit-an-item.md](16-edit-an-item.md) | 3, 9, 15 | — | Fix an item after it is saved: its date, its picture, its name and its link, and the fix stays |
+| 17 | [17-item-actions-and-images.md](17-item-actions-and-images.md) | 3, 16 (media groundwork from 6) | — | Force a fetch or a new summary on any item, add an image as a new image item or to an existing gallery, and keep an imported cover through a re-read |
 
 The table is in **build sequence** order, not number order; the numbers are stable ids that the
 design doc, the mockup notes and the commit history refer to.
@@ -222,6 +223,7 @@ happened, and `make check` is green on `main`.
 | 14 | Quiet chrome | ◐ built and deployed 2026-12-18 (`r490.427b826`, #141 + #148): schema 0005 seeded the Spaces group over all 25 Spaces, phone Home at the fold and the Needs attention page (`total` 21) walked on the real library, drawer and top-bar search pill checked on desktop; the mutating edit-mode walk and Space pick on the potato remain; Talk to Harbor stays parked on [#127](https://github.com/AutumnsGrove/Harbor/issues/127) |
 | 15 | Something to look at | ◐ built and deployed 2026-12-18 (`r490.427b826`, #144 + #148): pipeline picks on new saves, seeded fallback and item picker draw on the old library; `harbor feel --dry-run` counted 233 imageless items at an estimated **$0.0089** and the backfill ran 2026-12-18 17:59Z — 233 asked, 233 written, $0.00749 total; the fresh-save demo remains |
 | 16 | Edit an item | ◐ built and deployed 2026-12-18; demo ran on the real library — rename from a card, saved-date fix moved the card, cover swap/restore, retry + refile kept the text edits. One criterion failed: a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) — fixed in #158 and deployed `r494.504c18a`; the demo re-run on the potato is outstanding |
+| 17 | Item actions + images | ◐ built and tested locally 2026-12-18; the potato deploy and exit demo are pending — Fetch again / Summarize again, imported covers kept through a re-read (#154), composer image items, item galleries and `/api/media/` |
 
 ---
 

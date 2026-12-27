@@ -23,6 +23,8 @@
 	let saving = $state(false);
 	let problem = $state<string | null>(null);
 	let urlField = $state<HTMLInputElement | null>(null);
+	let fileEl = $state<HTMLInputElement | null>(null);
+	let files = $state<File[]>([]);
 
 	onMount(() => urlField?.focus());
 
@@ -58,19 +60,27 @@
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
 		if (saving) return;
-		if (!url.trim() && !note.trim()) {
-			problem = 'Add a link or a note.';
+		if (!url.trim() && !note.trim() && files.length === 0) {
+			problem = 'Add a link, a note, or an image.';
 			return;
 		}
 		saving = true;
 		problem = null;
 		try {
-			const result = await api.items.create({
-				url: url.trim() || undefined,
-				note: note.trim() || undefined,
-				readLater,
-				source: 'app'
-			});
+			const result =
+				files.length > 0
+					? await api.items.upload({
+							files,
+							url: url.trim() || undefined,
+							note: note.trim() || undefined,
+							readLater
+						})
+					: await api.items.create({
+							url: url.trim() || undefined,
+							note: note.trim() || undefined,
+							readLater,
+							source: 'app'
+						});
 			onsaved(result.item, result.merged);
 		} catch (error) {
 			problem = message(error);
@@ -116,7 +126,7 @@
 			<span class="beacon sm" aria-hidden="true"></span>
 			<div>
 				<h2 class="h2" id="composer-title">Save to Harbor</h2>
-				<p class="note">A link, a thought, or both. The title, summary and tags arrive behind it.</p>
+				<p class="note">A link, a thought, or a picture. The title, summary and tags arrive behind it.</p>
 			</div>
 		</header>
 
@@ -149,6 +159,30 @@
 				<label class="sr" for="composer-note">Note</label>
 				<textarea class="ta note-in" id="composer-note" bind:value={note} placeholder="Why does this matter? A thought is enough on its own."
 				></textarea>
+			</div>
+
+			<div class="composer-media">
+				<input
+					bind:this={fileEl}
+					class="sr"
+					type="file"
+					accept="image/png,image/jpeg,image/gif,image/webp"
+					multiple
+					aria-label="Choose images to add"
+					onchange={(event) => {
+						const input = event.currentTarget as HTMLInputElement;
+						const chosen = [...(input.files ?? [])];
+						input.value = '';
+						if (chosen.length) files = [...files, ...chosen].slice(0, 10);
+					}}
+				/>
+				<button class="btn sm ghost" type="button" onclick={() => fileEl?.click()} disabled={saving}>
+					<Icon name="image" size={15} /> Add images
+				</button>
+				{#if files.length}
+					<span class="hint">{files.length} image{files.length === 1 ? '' : 's'} chosen</span>
+					<button class="linkbtn" type="button" onclick={() => (files = [])} disabled={saving}>Clear</button>
+				{/if}
 			</div>
 
 			<!-- Read later is a mode of the save, so it is a chip you press, not a

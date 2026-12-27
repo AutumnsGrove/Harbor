@@ -28,6 +28,7 @@ import (
 	"github.com/AutumnsGrove/Harbor/server/internal/httpapi"
 	"github.com/AutumnsGrove/Harbor/server/internal/linkcheck"
 	"github.com/AutumnsGrove/Harbor/server/internal/logsafe"
+	"github.com/AutumnsGrove/Harbor/server/internal/media"
 	"github.com/AutumnsGrove/Harbor/server/internal/purge"
 	"github.com/AutumnsGrove/Harbor/server/internal/queue"
 	"github.com/AutumnsGrove/Harbor/server/internal/search"
@@ -314,6 +315,13 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 		return err
 	}
 
+	// Uploaded images live beside the covers in the content-addressed media
+	// store; a directory that cannot be created fails startup like covers do.
+	mediaStore, err := media.New(filepath.Join(cfg.DataDir, "media"))
+	if err != nil {
+		return err
+	}
+
 	// pending is what /api/pending shows: the saves still at the Worker. Nil is
 	// a valid state and answers an empty list.
 	var pending httpapi.PendingSource
@@ -373,8 +381,9 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) er
 	server := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: httpapi.New(cfg, log, web.Assets(),
-			httpapi.WithStore(library), httpapi.WithPending(pending), httpapi.WithDoors(doors),
-			httpapi.WithCovers(covers), httpapi.WithObjects(objects), httpapi.WithArchiveClient(archiveClient),
+			httpapi.WithStore(library), httpapi.WithMedia(mediaStore), httpapi.WithPending(pending),
+			httpapi.WithDoors(doors), httpapi.WithCovers(covers), httpapi.WithObjects(objects),
+			httpapi.WithArchiveClient(archiveClient),
 			httpapi.WithSimilarity(spaces.CacheSimilarity{Cache: searchCache, Threshold: cfg.SimilarityThreshold}),
 			httpapi.WithSearch(searchCache, embedder),
 			httpapi.WithPollStatus(func() httpapi.PollStatus {

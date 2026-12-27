@@ -208,13 +208,18 @@ func (s *Store) BulkRefresh(ctx context.Context, ids []string) (int, error) {
 			if item.State == model.StateQueued || item.State == model.StateEnriching {
 				continue
 			}
+			// A local image item (image.v1) has no page or text to refresh, and
+			// re-queueing it would clear the marker the text pipeline guards on.
+			if item.Kind == model.KindImage && item.PromptVersion == model.ImageVersion {
+				continue
+			}
 			// The same marker cleanup RetryItem does, so a ready wall or dead row
 			// does not keep its badge after a successful refresh, and a failed row
 			// keeps the reason it failed for. priority -1 is the settled bulk
 			// backlog priority (open-questions N4): a refresh must not push old
 			// items ahead of a freshly saved link.
 			if _, err := tx.ExecContext(ctx, `UPDATE items
-				SET state = 'queued', priority = -1, attempts = 0, last_error = '',
+				SET state = 'queued', priority = -1, attempts = 0, last_error = '', queue_mode = '',
 				    next_attempt_at = NULL, updated_at = ?,
 				    prompt_version = CASE WHEN state = 'failed' THEN prompt_version ELSE '' END,
 				    extract_error = CASE WHEN state = 'failed' THEN extract_error ELSE '' END,

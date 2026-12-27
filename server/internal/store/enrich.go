@@ -142,6 +142,7 @@ func (s *Store) ApplyEnrichment(ctx context.Context, id string, e Enrichment) (m
 		item.NextAttemptAt = nil
 		item.LastError = ""
 		item.EnrichedAt = &now
+		item.QueueMode = ""
 
 		if _, err := replaceTagsTx(ctx, tx, id, e.Tags, model.TagSourceAI); err != nil {
 			return err
@@ -323,6 +324,7 @@ func (s *Store) RecordEnrichmentFailure(ctx context.Context, id, message string,
 		    next_attempt_at = ?,
 		    last_error = ?,
 		    state = ?,
+		    queue_mode = '',
 		    attention_dismissed_at = NULL
 		WHERE id = ?`,
 		nullableStamp(next), message, string(state), id); err != nil {
@@ -335,7 +337,7 @@ func (s *Store) RecordEnrichmentFailure(ctx context.Context, id, message string,
 // a ready item ready again is a no-op rather than an error.
 func (s *Store) MarkReady(ctx context.Context, id string) error {
 	if _, err := s.db.ExecContext(ctx, `UPDATE items
-		SET state = 'ready', enriched_at = ?, next_attempt_at = NULL, last_error = ''
+		SET state = 'ready', enriched_at = ?, next_attempt_at = NULL, last_error = '', queue_mode = ''
 		WHERE id = ? AND state = 'queued'`, Stamp(time.Now().UTC()), id); err != nil {
 		return fmt.Errorf("marking %s ready: %w", id, err)
 	}
@@ -364,7 +366,7 @@ func (s *Store) QueueUnenriched(ctx context.Context, priority, limit int) (queue
 		limit = -1
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE items SET
-		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = ''
+		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = '', queue_mode = ''
 		WHERE seq IN (
 			SELECT seq FROM items
 			WHERE state = 'ready' AND prompt_version = '' AND deleted_at IS NULL
@@ -504,6 +506,7 @@ func (s *Store) ApplyVideoMetadata(ctx context.Context, id string, m VideoMetada
 		item.NextAttemptAt = nil
 		item.LastError = ""
 		item.EnrichedAt = &now
+		item.QueueMode = ""
 
 		if err := updateItemRow(ctx, tx, item); err != nil {
 			return err
@@ -605,7 +608,7 @@ func (s *Store) QueueRelativeCovers(ctx context.Context, priority, limit int) (q
 		limit = -1
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE items SET
-		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = ''
+		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = '', queue_mode = ''
 		WHERE seq IN (
 			SELECT seq FROM items
 			WHERE state = 'ready' AND deleted_at IS NULL AND `+relativeCoverWhere+`
@@ -681,6 +684,7 @@ func (s *Store) ApplyUnreadable(ctx context.Context, id string, u Unreadable) (m
 		item.NextAttemptAt = nil
 		item.LastError = ""
 		item.EnrichedAt = &now
+		item.QueueMode = ""
 		if u.Dead {
 			item.LinkStatus = LinkDead
 			item.LastCheckedAt = &now
@@ -746,7 +750,7 @@ func (s *Store) QueueFailed(ctx context.Context, priority, limit int) (queued, r
 		limit = -1
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE items SET
-		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = ''
+		state = 'queued', priority = ?, attempts = 0, next_attempt_at = NULL, last_error = '', queue_mode = ''
 		WHERE seq IN (
 			SELECT seq FROM items
 			WHERE state = 'failed' AND deleted_at IS NULL

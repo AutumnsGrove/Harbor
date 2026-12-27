@@ -186,6 +186,12 @@ func (s *Store) Put(r io.Reader) (*Blob, error) {
 
 // Open returns the stored bytes for a hash.
 func (s *Store) Open(sha string) (io.ReadCloser, error) {
+	return s.OpenFile(sha)
+}
+
+// OpenFile is Open with the *os.File concrete type, for ServeContent's Range
+// and modtime support.
+func (s *Store) OpenFile(sha string) (*os.File, error) {
 	abs, err := s.abs(sha)
 	if err != nil {
 		return nil, err
@@ -227,3 +233,87 @@ func pathFor(sha string) string {
 
 // IsHash reports whether s is a well-formed content address.
 func IsHash(s string) bool { return hashPattern.MatchString(s) }
+
+// PutThumb writes the derived JPEG for a stored image atomically beside its
+// original. Thumbnails are not content-addressed (they can be regenerated),
+// but they live under the same hash path so a missing row never leaks a path.
+func (s *Store) PutThumb(sha string, jpeg []byte) error {
+	path, err := s.thumbPath(sha)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("media: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "thumb-*")
+	if err != nil {
+		return fmt.Errorf("media: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = tmp.Close(); _ = os.Remove(tmpName) }()
+	if _, err := tmp.Write(jpeg); err != nil {
+		return fmt.Errorf("media: writing thumbnail: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("media: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("media: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("media: %w", err)
+	}
+	return nil
+}
+
+// OpenThumb opens the derived JPEG for sha, or returns os.ErrNotExist wrapped
+// so the caller can fall back to the original.
+func (s *Store) OpenThumb(sha string) (*os.File, error) {
+	path, err := s.thumbPath(sha)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(path)
+}
+
+// HasThumb reports whether a derived JPEG exists for sha.
+func (s *Store) HasThumb(sha string) (bool, error) {
+	path, err := s.thumbPath(sha)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Stat(path)
+	if err == nil {
+		return info.Mode().IsRegular() && info.Size() > 0, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return false, fmt.Errorf("media: %w", err)
+}
+
+// Remove deletes the original and its derived thumbnail. It is used to roll
+// back a refused upload that created a new blob; an already-shared blob must
+// not be removed by callers (check Existed first).
+func (s *Store) Remove(sha string) error {
+	abs, err := s.abs(sha)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("media: %w", err)
+	}
+	thumb := abs + ".thumb.jpg"
+	if err := os.Remove(thumb); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("media: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) thumbPath(sha string) (string, error) {
+	abs, err := s.abs(sha)
+	if err != nil {
+		return "", err
+	}
+	return abs + ".thumb.jpg", nil
+}
