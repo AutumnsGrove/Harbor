@@ -143,7 +143,7 @@ anchor's `text_hash` in phase 8. (The first draft of this plan listed `summary`,
 - [x] Fixture corpus in `server/internal/extract/testdata/pages/`: article, paywalled teaser,
       JS-only page (expect poor extraction — record it), non-Latin page, huge page, malformed HTML,
       PDF link. Golden output committed; `-update` regenerates.
-- [x] Nova wiring: `decide` for kind, `provider/openrouter` + `deepseek/deepseek-v4.1-flash-1017` for
+- [x] Nova wiring: `decide` for kind, `provider/openrouter` + `deepseek/deepseek-v4.1-flash-1214` for
       tags/summary/title, `embed` for the vector. One shared HTTP client, per-call timeouts, token
       caps (8k in), and a usage log line with model + tokens + cost estimate.
 - [x] Prompt files as embedded text with a version constant; the prompt includes the current canonical
