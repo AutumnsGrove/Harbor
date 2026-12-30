@@ -106,7 +106,15 @@ func pushOne(ctx context.Context, client *http.Client, endpoint, token string, n
 		return pushOutcome{PushResult: PushResult{Path: note.Path, Failed: true, Message: "the notebook did not answer"}}
 	}
 	defer func() { _ = resp.Body.Close() }()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+	// a cancel that lands while the answer is being read is still the interruption, not this note's
+	// outcome; an answer that stops early without one is a failure to report per item
+	if ctx.Err() != nil {
+		return pushOutcome{PushResult: PushResult{Path: note.Path}, canceled: true}
+	}
+	if readErr != nil {
+		return pushOutcome{PushResult: PushResult{Path: note.Path, Failed: true, Message: "the notebook's answer did not arrive whole"}}
+	}
 	switch resp.StatusCode {
 	case http.StatusOK:
 		var ok struct {

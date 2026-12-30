@@ -249,6 +249,30 @@ func TestPushInterruptedDuringRequest(t *testing.T) {
 	}
 }
 
+// A cancel that lands after the headers arrived, while the answer's body is still being read, is the
+// interruption too: not a one-item failure to report and then carry on.
+func TestPushInterruptedWhileReadingTheAnswer(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"result":"cre`))
+		w.(http.Flusher).Flush()
+		cancel() // Ctrl-C once the answer has started and before it has finished
+		<-release
+	}))
+	defer srv.Close()
+
+	results, err := Push(ctx, srv.Client(), srv.URL, "tok", Notes(sampleLibrary()))
+	close(release)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if len(results) != 0 {
+		t.Errorf("results = %+v, want the interrupted note reported as neither landed nor failed", results)
+	}
+}
+
 func TestPushBadConfig(t *testing.T) {
 	notes := Notes(sampleLibrary())
 	if _, err := Push(context.Background(), nil, "http://127.0.0.1:1", "  ", notes); err == nil ||
