@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
 )
@@ -299,6 +300,36 @@ func TestNotesAreDeterministic(t *testing.T) {
 		if a[i].Path != b[i].Path || string(a[i].Bytes) != string(b[i].Bytes) {
 			t.Errorf("note %d differs between two renders", i)
 		}
+	}
+}
+
+// The title is what the door accepts (ink docs/INGEST.md): at most 200 characters, no control
+// characters, and whitespace collapsed. Four real Harbor titles ran past 200 and were refused
+// `title_too_long` on the first push.
+func TestTitleFitsTheDoor(t *testing.T) {
+	t1 := at(2026, 11, 18)
+	lib := model.Library{Items: []model.Item{
+		{
+			Seq: 1, ID: "0190aaaa-1111-7000-8000-000000000001", Title: strings.Repeat("Long title ", 30),
+			Kind: model.KindArticle, CreatedAt: t1, SavedAt: t1, UpdatedAt: t1,
+		},
+		{
+			Seq: 2, ID: "0190bbbb-2222-7000-8000-000000000002", Title: "A title\nwith\tbreaks\x00in it\u0085and\u009bmore",
+			Kind: model.KindNote, CreatedAt: t1, SavedAt: t1, UpdatedAt: t1,
+		},
+	}}
+	notes := Notes(lib)
+	if n := utf8.RuneCountInString(notes[0].Title); n != MaxTitleChars {
+		t.Errorf("long title is %d runes, want %d", n, MaxTitleChars)
+	}
+	if strings.HasSuffix(notes[0].Title, " ") || strings.TrimSpace(notes[0].Title) == "" {
+		t.Errorf("long title = %q", notes[0].Title)
+	}
+	if !strings.Contains(string(notes[0].Bytes), "title: \""+notes[0].Title+"\"\n") {
+		t.Errorf("frontmatter title differs from the payload title:\n%.300s", notes[0].Bytes)
+	}
+	if notes[1].Title != "A title with breaks in it and more" {
+		t.Errorf("title with control characters = %q", notes[1].Title)
 	}
 }
 

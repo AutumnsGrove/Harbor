@@ -138,6 +138,8 @@ harbor export --out ./nb --format notebook --push     # both, the same rendered 
   slug of the title (at most 80 characters, `untitled` when nothing is left); a name that collides
   inside a folder appends the item's short id. Items are ordered by `seq`, so two exports of an
   unchanged library are byte-identical.
+- **Title**: the item's title with whitespace and control characters collapsed to single spaces, at most
+  200 characters (the ingest door's cap), `Untitled` when nothing is left.
 - **Frontmatter** in the shared fixed key order — `title`, `aliases`, `created`, `updated`, `tags`,
   `source_app` (`harbor`), `source_id`, `source_url` (when the item has a link), `kind`, `deleted`,
   `export_version` — then `harbor_saved_at`. Soft-deleted items are included with `deleted: true`.
