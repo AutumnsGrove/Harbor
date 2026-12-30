@@ -10,8 +10,10 @@ harbor export --out ./harbor-export-20261122 --include-media   # plus media/<sha
 harbor export --out ./harbor-export-20261122 --format json     # the restorable copy only
 ```
 
-`--format` takes `all` (default), `json`, `markdown`, `netscape`, or a comma-separated list. `md` and
-`html` are accepted as aliases.
+`--format` takes `all` (default), `json`, `markdown`, `netscape`, `notebook`, or a comma-separated
+list. `md` and `html` are accepted as aliases. `notebook` is its own tree with its own manifest, so it
+is given alone (see [The notebook export](#the-notebook-export---format-notebook)); `--push` sends
+that format to the notebook's ingest door and needs nothing else.
 
 **Guarantees**, in the order they matter:
 
@@ -116,6 +118,44 @@ with a URL only**: a note has no bookmark, and a soft-deleted item is not someth
 - `<DT><A HREF ADD_DATE TAGS>` per item; `ADD_DATE` is `saved_at` in unix seconds.
 - Folders come from the item's **first manual Space**; everything else sits at the top level.
 - Titles, URLs, tags and folder names are HTML-escaped.
+
+## The notebook export (`--format notebook`)
+
+Harbor's half of the shared markdown shape the notebook (Inky Letters) takes at `POST /api/ingest`
+(ink's `docs/EXPORT.md` and `docs/INGEST.md`; [plans/18](plans/18-the-notebook-export.md)). It is a
+separate format with its own tree and its own `manifest.json`, so it is given alone (`--format
+notebook`) and is not part of `all`.
+
+```bash
+harbor export --out ./nb --format notebook            # write the notes and manifest.json (no network)
+harbor export --format notebook --push                # send every item to the ingest door
+harbor export --out ./nb --format notebook --push     # both, the same rendered notes
+```
+
+- **One note per item**, `Literature/Harbor/<slug>.md` for things read, listened to or watched
+  (`article`, `book`, `paper`, `podcast`, `video`, `movie`) and `Saved/<kind-slug>/<slug>.md` for
+  every other kind (the slug at most 40 characters, `other` when nothing is left). The file stem is a
+  slug of the title (at most 80 characters, `untitled` when nothing is left); a name that collides
+  inside a folder appends the item's short id. Items are ordered by `seq`, so two exports of an
+  unchanged library are byte-identical.
+- **Frontmatter** in the shared fixed key order — `title`, `aliases`, `created`, `updated`, `tags`,
+  `source_app` (`harbor`), `source_id`, `source_url` (when the item has a link), `kind`, `deleted`,
+  `export_version` — then `harbor_saved_at`. Soft-deleted items are included with `deleted: true`.
+- **Marked sections** the notebook may replace, and nothing else: `summary`, `notes` (the item's
+  note), `content` (the reader's markdown, falling back to the extracted text) and `highlights`
+  (quote blockquotes with their `hl` id/colour comment; a detached mark carries `stale=true`). An
+  empty section is left out; a line of a page's words that would read as a marker is written with
+  `&lt;!--`. Text outside the markers and frontmatter keys Harbor does not own are the notebook's.
+- **The 1 MiB cap.** A note that would exceed the ingest door's cap is written without its `content`
+  section rather than truncated or refused.
+- **`--push`** posts each note to `HARBOR_INGEST_URL` (default `http://127.0.0.1:8902`) with
+  `Authorization: Bearer $HARBOR_INGEST_TOKEN`, the token minted for harbor in the notebook
+  (`ink ingest-token mint harbor`). It lives in `~/Harbor/.env`; it is never printed, logged or put
+  in an error. A 409 (a marked section edited in the notebook) is reported per item and the run
+  continues; a 401 stops the run. No other export format ever touches the network.
+
+The manifest lists each note's bytes and sha256, the app version and the export time, as in every
+other format.
 
 ## Not here yet
 
