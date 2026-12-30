@@ -48,7 +48,8 @@ Commands:
   serve         run the HTTP server (the container's process)
   healthcheck   exit 0 when http://127.0.0.1:$HARBOR_PORT/healthz answers 200
   snapshot      write data/backups/pre-update.db (use --pre-update)
-  export        write the library out as files (--out DIR [--format ...] [--include-media])
+  export        write the library out as files (--out DIR [--format ...] [--include-media]);
+                --format notebook writes the notebook's shared shape and --push sends it
   backup        snapshot, compress and keep the database (--list, --verify)
   restore       replace the database from a backup (--dry-run, --yes)
   replay        re-ingest the Worker's done jobs (--since 1h|<unix>|<RFC3339>)
