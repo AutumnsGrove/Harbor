@@ -35,8 +35,8 @@ In:
    `export_version: 1` — then Harbor's own key, `harbor_saved_at`. Strings double-quoted, lists
    inline, exactly as the door composes them.
 4. **Marked sections**, only the non-empty ones, in this order: `summary` (the model's), `notes`
-   (her own note on the item), `content` (the reader's markdown, falling back to the extracted
-   text), `highlights` (each quote as a blockquote, an `<!-- hl id=… color=… -->` comment, and the
+   (her own note on the item), `content` (the reader's markdown only — never the extracted text,
+   which for a video page is raw page script), `highlights` (each quote as a blockquote, an `<!-- hl id=… color=… -->` comment, and the
    annotation paragraph when there is one; `stale=true` on a detached mark). Any line inside a
    section that would read as a marker has its `<` written `&lt;` so it renders the same and never
    breaks the block.

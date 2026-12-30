@@ -302,6 +302,35 @@ func TestNotesAreDeterministic(t *testing.T) {
 	}
 }
 
+// The content section is the reader's markdown and only that: the extracted text is never used in its
+// place (for a video page it is the raw page script; she settled reader markdown only, Q6).
+func TestContentIsTheReaderMarkdownOnly(t *testing.T) {
+	t1 := at(2026, 11, 18)
+	lib := model.Library{Items: []model.Item{
+		{
+			Seq: 1, ID: "0190aaaa-1111-7000-8000-000000000001", Title: "A Video", Kind: model.KindVideo,
+			ContentText: "var ytInitialPlayerResponse = {\"responseContext\":{}}", Summary: "A talk.",
+			CreatedAt: t1, SavedAt: t1, UpdatedAt: t1,
+		},
+		{
+			Seq: 2, ID: "0190bbbb-2222-7000-8000-000000000002", Title: "An Article", Kind: model.KindArticle,
+			ContentMD: "# Readable\n\nWords.", ContentText: "raw extracted text",
+			CreatedAt: t1, SavedAt: t1, UpdatedAt: t1,
+		},
+	}}
+	notes := Notes(lib)
+	if got := string(notes[0].Bytes); strings.Contains(got, "section=content") || strings.Contains(got, "ytInitialPlayerResponse") {
+		t.Errorf("a video's extracted text was written as content:\n%s", got)
+	}
+	if !strings.Contains(string(notes[0].Bytes), "section=summary") {
+		t.Errorf("the video lost its summary:\n%s", notes[0].Bytes)
+	}
+	got := string(notes[1].Bytes)
+	if !strings.Contains(got, "# Readable") || strings.Contains(got, "raw extracted text") {
+		t.Errorf("content should be the reader's markdown, not the extracted text:\n%s", got)
+	}
+}
+
 // The highlight rules from the shared shape: a detached mark keeps its place with stale=true, and a mark
 // without an annotation has no paragraph.
 func TestHighlightVariants(t *testing.T) {
