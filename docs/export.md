@@ -142,7 +142,8 @@ harbor export --out ./nb --format notebook --push     # both, the same rendered 
   `source_app` (`harbor`), `source_id`, `source_url` (when the item has a link), `kind`, `deleted`,
   `export_version` — then `harbor_saved_at`. Soft-deleted items are included with `deleted: true`.
 - **Marked sections** the notebook may replace, and nothing else: `summary`, `notes` (the item's
-  note), `content` (the reader's markdown, falling back to the extracted text) and `highlights`
+  note), `content` (the reader's markdown only — never the extracted text, which for a video page is
+  raw page script) and `highlights`
   (quote blockquotes with their `hl` id/colour comment; a detached mark carries `stale=true`). An
   empty section is left out; a line of a page's words that would read as a marker is written with
   `&lt;!--`. Text outside the markers and frontmatter keys Harbor does not own are the notebook's.

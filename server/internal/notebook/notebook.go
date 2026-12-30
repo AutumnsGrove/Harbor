@@ -222,8 +222,10 @@ type section struct {
 }
 
 // sectionsFor builds the marked sections for one item, in the fixed order: summary, notes (her own note
-// on the item), content (the reader's markdown, falling back to the extracted text), highlights. A section
-// with nothing in it is left out entirely.
+// on the item), content (the reader's markdown only), highlights. A section with nothing in it is left
+// out entirely. The content section never falls back to the extracted text: for a video page that text is
+// the raw page script (`var ytInitialPlayerResponse = {…}`), 78 MB of it in the live library, and she
+// settled on reader markdown only (docs/open-questions.md Q6).
 func sectionsFor(item model.Item, highlights []model.Highlight) []section {
 	var out []section
 	if s := sectionText(item.Summary); s != "" {
@@ -232,11 +234,7 @@ func sectionsFor(item model.Item, highlights []model.Highlight) []section {
 	if s := sectionText(item.Note); s != "" {
 		out = append(out, section{"notes", neutraliseMarkers(s)})
 	}
-	content := item.ContentMD
-	if strings.TrimSpace(content) == "" {
-		content = item.ContentText
-	}
-	if s := sectionText(content); s != "" {
+	if s := sectionText(item.ContentMD); s != "" {
 		out = append(out, section{"content", neutraliseMarkers(s)})
 	}
 	if hs := highlightsText(highlights); hs != "" {

@@ -602,8 +602,8 @@ like a drawer, not the library), and articles-and-papers only (books and podcast
 of thing as articles).
 
 ### Q2. ~~Which marked sections should a Harbor note carry?~~ — **settled: all four**
-`summary` (the model's), `notes` (her own note on the item), `content` (the reader's markdown,
-falling back to the extracted text) and `highlights` (quote blockquotes with their `hl` comments).
+`summary` (the model's), `notes` (her own note on the item), `content` (the reader's markdown — no extracted-text fallback,
+see Q6) and `highlights` (quote blockquotes with their `hl` comments).
 Rejected: dropping `content` to keep the vault small (19.5 MB of article text is worth having in the
 one place that outlives the app), and dropping `summary` (it is Harbor's enrichment and the reason
 items are useful at a glance).
@@ -626,3 +626,12 @@ Two items have reader markdown over 900 KB (one at 2.1 MB) and the door refuses 
 1 MiB with 413. Such a note is written without its `content` section; summary, note and highlights
 still go. Rejected: truncating the text (mangled words are worse than absent ones) and failing the
 item (a 413 is not a send to retry).
+
+### Q6. ~~Does `content` fall back to the extracted text?~~ — **settled: reader markdown only**
+Staging the first real export surfaced what the fallback meant: 132 video items carry raw YouTube page
+script (`var ytInitialPlayerResponse = {…}`) as their extracted text, 78 MB of it, and the staged export
+was 102 MB with the fallback against 16 MB without. The `content` section is the reader's markdown
+(`content_md`) and nothing else; a video with no reader markdown keeps its summary, note and highlights
+and no `content` section. Rejected: falling back everywhere (junk in the vault and a 100 MB sync), and
+falling back for everything but videos (an exception that would need a rule for the next junk-shaped
+extract).
