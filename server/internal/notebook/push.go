@@ -50,12 +50,21 @@ func Push(ctx context.Context, client *http.Client, baseURL, token string, notes
 	}
 	results := make([]PushResult, 0, len(notes))
 	for i, note := range notes {
+		// an interrupted run is an interruption, not a batch of per-item failures: stop before the next
+		// note and hand the caller the context's error so the CLI exits non-zero without pretending
+		// the rest were tried
+		if err := ctx.Err(); err != nil {
+			return results, err
+		}
 		out := pushOne(ctx, client, endpoint, strings.TrimSpace(token), note)
+		if out.canceled {
+			return results, ctx.Err()
+		}
 		results = append(results, out.PushResult)
 		if out.unauthorized {
 			for _, rest := range notes[i+1:] {
 				results = append(results, PushResult{
-					Path: rest.Path, Failed: true, Message: "unauthorized (check " + TokenEnv + ")",
+					Path: rest.Path, Failed: true, Message: "not attempted: unauthorized (check " + TokenEnv + ")",
 				})
 			}
 			break
@@ -67,6 +76,7 @@ func Push(ctx context.Context, client *http.Client, baseURL, token string, notes
 type pushOutcome struct {
 	PushResult
 	unauthorized bool
+	canceled     bool
 }
 
 func pushOne(ctx context.Context, client *http.Client, endpoint, token string, note Note) pushOutcome {
@@ -88,6 +98,10 @@ func pushOne(ctx context.Context, client *http.Client, endpoint, token string, n
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := client.Do(req)
 	if err != nil {
+		// an interrupted run is not this note's failure; the caller stops and reports the interruption
+		if ctx.Err() != nil {
+			return pushOutcome{PushResult: PushResult{Path: note.Path}, canceled: true}
+		}
 		// a transport error text can name the URL but never the Authorization header
 		return pushOutcome{PushResult: PushResult{Path: note.Path, Failed: true, Message: "the notebook did not answer"}}
 	}

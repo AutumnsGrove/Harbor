@@ -3,6 +3,8 @@ package notebook
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,9 +124,12 @@ func TestPushUnauthorizedStopsTheRun(t *testing.T) {
 	if door.calls != 1 {
 		t.Errorf("door saw %d requests, want 1 (a 401 stops the run)", door.calls)
 	}
-	for _, r := range results {
-		if !r.Failed || !strings.Contains(r.Message, "HARBOR_INGEST_TOKEN") {
-			t.Errorf("result = %+v", r)
+	if !results[0].Failed || results[0].Message != "unauthorized (check HARBOR_INGEST_TOKEN)" {
+		t.Errorf("first result = %+v", results[0])
+	}
+	for _, r := range results[1:] {
+		if !r.Failed || !strings.HasPrefix(r.Message, "not attempted:") || !strings.Contains(r.Message, "HARBOR_INGEST_TOKEN") {
+			t.Errorf("result = %+v, want the rest reported as not attempted", r)
 		}
 	}
 	// the token never reaches a result message
@@ -150,6 +155,97 @@ func TestPushTooLargeIsReportedPerItem(t *testing.T) {
 	}
 	if results[1].Failed || results[2].Failed {
 		t.Errorf("a 413 should not stop the run: %+v", results)
+	}
+}
+
+// An interrupted run stops and returns the context's error: it is not a batch of per-item failures to
+// retry, and no note past the interruption is attempted.
+func TestPushCancelledBeforeStart(t *testing.T) {
+	notes := Notes(sampleLibrary())
+	door := &fakeDoor{}
+	srv := httptest.NewServer(door)
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	results, err := Push(ctx, srv.Client(), srv.URL, "tok", notes)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if door.calls != 0 {
+		t.Errorf("door saw %d requests, want none", door.calls)
+	}
+	if len(results) != 0 {
+		t.Errorf("results = %+v, want nothing reported as failed", results)
+	}
+}
+
+// cancelOnClose interrupts the context the moment the first response body is closed, so the run stops
+// between notes: after one note has landed and before the next is attempted.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel func()
+}
+
+func (c cancelOnClose) Close() error {
+	err := c.ReadCloser.Close()
+	c.cancel()
+	return err
+}
+
+type cancelAfterFirstResponse struct {
+	next   http.RoundTripper
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (t *cancelAfterFirstResponse) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(r)
+	if err != nil || t.calls > 0 {
+		return resp, err
+	}
+	t.calls++
+	resp.Body = cancelOnClose{resp.Body, t.cancel}
+	return resp, nil
+}
+
+func TestPushInterruptedBetweenNotes(t *testing.T) {
+	notes := Notes(sampleLibrary())
+	door := &fakeDoor{}
+	srv := httptest.NewServer(door)
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client := &http.Client{Transport: &cancelAfterFirstResponse{next: srv.Client().Transport, cancel: cancel}}
+
+	results, err := Push(ctx, client, srv.URL, "tok", notes)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if len(results) != 1 || results[0].Failed || results[0].Path != notes[0].Path {
+		t.Errorf("results = %+v, want just the note that landed", results)
+	}
+	if door.calls != 1 {
+		t.Errorf("door saw %d requests, want 1", door.calls)
+	}
+}
+
+func TestPushInterruptedDuringRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel() // Ctrl-C while the request is in flight; the answer never comes
+		<-release
+	}))
+	defer srv.Close()
+
+	results, err := Push(ctx, srv.Client(), srv.URL, "tok", Notes(sampleLibrary()))
+	close(release) // let the handler return so the test server can shut down
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if len(results) != 0 {
+		t.Errorf("results = %+v, want the interrupted note reported as neither landed nor failed", results)
 	}
 }
 
