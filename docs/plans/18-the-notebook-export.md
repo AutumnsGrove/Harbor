@@ -1,6 +1,6 @@
 # Phase 18 — The notebook export: Harbor's half of the shared markdown shape
 
-**Status:** in progress — building 2026-12-29 ·
+**Status:** ✅ built and deployed 2026-12-30 — PRs #199 (the export), #200 (reader markdown only), #201 (titles fit the door); live on `r637.6cec16d` ·
 **Design refs:** ink's `docs/EXPORT.md` (the shared shape) and `docs/INGEST.md` (the door), ink D41/D122 ·
 **Depends on:** phase 12a (`harbor export`, `store.ExportLibrary`) ·
 **Gate:** none · **Est:** a day
@@ -93,25 +93,30 @@ file the export writes, and the push half is the one call that needs the noteboo
 
 ## Tasks
 
-- [ ] `server/internal/notebook`: notes, frontmatter, sections, slugs, size rule, with tests.
-- [ ] `WriteDir` + `Push`, with tests.
-- [ ] `harbor export --format notebook` and `--push` in `server/cmd/harbor/export.go`.
-- [ ] `docs/export.md`: the notebook format and its two env names; `docs/plans/README.md` row.
-- [ ] `docs/open-questions.md` Q1: the calls and why.
-- [ ] Deploy, wire the token, stage an export, report, then push the real library (with ink's and
-      homelab's docs updated as built).
+- [x] `server/internal/notebook`: notes, frontmatter, sections, slugs, size rule, with tests.
+- [x] `WriteDir` + `Push`, with tests.
+- [x] `harbor export --format notebook` and `--push` in `server/cmd/harbor/export.go`.
+- [x] `docs/export.md`: the notebook format and its two env names; `docs/plans/README.md` row.
+- [x] `docs/open-questions.md` Q1–Q6: the calls and why.
+- [x] Deploy, wire the token, stage an export, push the real library (ink's and homelab's docs updated
+      as built).
 
 ## Exit demo
 
-`harbor export --out ./nb --format notebook` on a snapshot of the live library renders every item
-into the two folders with a manifest; `harbor export --format notebook --push` from the potato
-creates the notes (attributed `ingest:harbor` in the notebook), and a second run answers every item
-`unchanged`.
+Ran on the potato 2026-12-30 from a snapshot copy of `pre-update.db` in `~/harbor-nb-stage/`:
+`harbor export --out /out/nb --format notebook` rendered 1,500 notes (18.1 MiB, largest 1,028,688 bytes
+under the door's 1 MiB cap; 936 with `content`, 1,295 `summary`, 383 `notes`, 98 `highlights`, no
+extracted-text fallback). `harbor export --format notebook --push` (a one-off `docker run --network
+host --env-file ~/Harbor/.env`) first created 1,496 and was refused 4 `title_too_long` (#201); after that
+deploy 4 were `created` and 1,496 `unchanged`, and a third run answered all 1,500 `unchanged`. The vault
+holds 1,265 notes under `Literature/Harbor/` and 235 under `Saved/` (product 211, image 11, recipe 5,
+tweet 3, place 3, note 2), attributed `ingest:harbor`. The token is `HARBOR_INGEST_TOKEN` in
+`~/Harbor/.env` beside `HARBOR_INGEST_URL=http://127.0.0.1:8902`.
 
 ## Risks
 
-- **The door's 1 MiB cap** cuts a couple of items' `content`; they still carry summary, note and
-  highlights, and the export says nothing was dropped silently if a later pass wants to revisit.
+- **The door's 1 MiB cap** drops the `content` section of any note it would push over 1 MiB; the note
+  still carries summary, notes and highlights. One or two items in the live library are affected.
 - **Volume.** 1,500 notes is a bigger first push than Glimmer's six; the door takes one request per
   note, so a run is ~1,500 requests on loopback. A snapshot is used, so Harbor's live DB is read-only.
 - **Two copies of the frontmatter rules** (Harbor's renderer and the door's composer) can drift;

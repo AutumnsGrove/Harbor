@@ -225,7 +225,7 @@ happened, and `make check` is green on `main`.
 | 15 | Something to look at | ◐ built and deployed 2026-12-18 (`r490.427b826`, #144 + #148): pipeline picks on new saves, seeded fallback and item picker draw on the old library; `harbor feel --dry-run` counted 233 imageless items at an estimated **$0.0089** and the backfill ran 2026-12-18 17:59Z — 233 asked, 233 written, $0.00749 total; the fresh-save demo remains |
 | 16 | Edit an item | ◐ built and deployed 2026-12-18; demo ran on the real library — rename from a card, saved-date fix moved the card, cover swap/restore, retry + refile kept the text edits. One criterion failed: a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) — fixed in #158 and deployed `r494.504c18a`; the demo re-run on the potato is outstanding |
 | 17 | Item actions + images | ◐ built and tested locally 2026-12-18; the potato deploy and exit demo are pending — Fetch again / Summarize again, imported covers kept through a re-read (#154), composer image items, item galleries and `/api/media/` |
-| 18 | The notebook export | ◐ building 2026-12-29 — `harbor export --format notebook [--push]`, the shared export shape (`internal/notebook`) |
+| 18 | The notebook export | ✅ **built and deployed 2026-12-30** (`r637.6cec16d`, #199–#201): `harbor export --format notebook [--out DIR] [--push]`, the shared export shape (`internal/notebook`); the real push landed 1,500 notes under `Literature/Harbor/` and `Saved/`, a re-run all 1,500 `unchanged` |
 
 ---
 
