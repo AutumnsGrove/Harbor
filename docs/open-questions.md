@@ -602,8 +602,8 @@ like a drawer, not the library), and articles-and-papers only (books and podcast
 of thing as articles).
 
 ### Q2. ~~Which marked sections should a Harbor note carry?~~ — **settled: all four**
-`summary` (the model's), `notes` (her own note on the item), `content` (the reader's markdown,
-falling back to the extracted text) and `highlights` (quote blockquotes with their `hl` comments).
+`summary` (the model's), `notes` (her own note on the item), `content` (the reader's markdown — no extracted-text fallback,
+see Q6) and `highlights` (quote blockquotes with their `hl` comments).
 Rejected: dropping `content` to keep the vault small (19.5 MB of article text is worth having in the
 one place that outlives the app), and dropping `summary` (it is Harbor's enrichment and the reason
 items are useful at a glance).
