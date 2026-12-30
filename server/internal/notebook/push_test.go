@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -249,21 +250,50 @@ func TestPushInterruptedDuringRequest(t *testing.T) {
 	}
 }
 
+// cancelOnRead cancels the context as the answer's body is first read: after client.Do has returned the
+// headers, so cancellation can only land inside io.ReadAll.
+type cancelOnRead struct {
+	io.ReadCloser
+	once   *sync.Once
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnRead) Read(p []byte) (int, error) {
+	c.once.Do(c.cancel)
+	return c.ReadCloser.Read(p)
+}
+
+type cancelOnReadTransport struct {
+	next   http.RoundTripper
+	once   sync.Once
+	cancel context.CancelFunc
+}
+
+func (t *cancelOnReadTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(r)
+	if err != nil {
+		return resp, err
+	}
+	resp.Body = &cancelOnRead{ReadCloser: resp.Body, once: &t.once, cancel: t.cancel}
+	return resp, nil
+}
+
 // A cancel that lands after the headers arrived, while the answer's body is still being read, is the
 // interruption too: not a one-item failure to report and then carry on.
 func TestPushInterruptedWhileReadingTheAnswer(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"result":"cre`))
 		w.(http.Flusher).Flush()
-		cancel() // Ctrl-C once the answer has started and before it has finished
-		<-release
+		<-release // the answer never finishes on its own
 	}))
 	defer srv.Close()
+	client := &http.Client{Transport: &cancelOnReadTransport{next: srv.Client().Transport, cancel: cancel}}
 
-	results, err := Push(ctx, srv.Client(), srv.URL, "tok", Notes(sampleLibrary()))
+	results, err := Push(ctx, client, srv.URL, "tok", Notes(sampleLibrary()))
 	close(release)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
