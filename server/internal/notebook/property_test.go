@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
@@ -57,8 +58,8 @@ func TestRenderInvariants(t *testing.T) {
 		if chars := utf8.RuneCountInString(n.Title); chars == 0 || chars > MaxTitleChars {
 			t.Fatalf("title is %d characters: %q", chars, n.Title)
 		}
-		for i := 0; i < len(n.Title); i++ {
-			if n.Title[i] < 0x20 || n.Title[i] == 0x7f {
+		for _, r := range n.Title {
+			if unicode.IsControl(r) {
 				t.Fatalf("title carries a control character: %q", n.Title)
 			}
 		}

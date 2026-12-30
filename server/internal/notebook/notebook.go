@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
 )
@@ -118,7 +119,7 @@ func Notes(library model.Library) []Note {
 // page titles, and four in the live library ran past 200 characters and were refused `title_too_long`.
 func displayTitle(raw string) string {
 	cleaned := strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r

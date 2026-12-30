@@ -314,7 +314,7 @@ func TestTitleFitsTheDoor(t *testing.T) {
 			Kind: model.KindArticle, CreatedAt: t1, SavedAt: t1, UpdatedAt: t1,
 		},
 		{
-			Seq: 2, ID: "0190bbbb-2222-7000-8000-000000000002", Title: "A title\nwith\tbreaks\x00in it",
+			Seq: 2, ID: "0190bbbb-2222-7000-8000-000000000002", Title: "A title\nwith\tbreaks\x00in it\u0085and\u009bmore",
 			Kind: model.KindNote, CreatedAt: t1, SavedAt: t1, UpdatedAt: t1,
 		},
 	}}
@@ -328,7 +328,7 @@ func TestTitleFitsTheDoor(t *testing.T) {
 	if !strings.Contains(string(notes[0].Bytes), "title: \""+notes[0].Title+"\"\n") {
 		t.Errorf("frontmatter title differs from the payload title:\n%.300s", notes[0].Bytes)
 	}
-	if notes[1].Title != "A title with breaks in it" {
+	if notes[1].Title != "A title with breaks in it and more" {
 		t.Errorf("title with control characters = %q", notes[1].Title)
 	}
 }
