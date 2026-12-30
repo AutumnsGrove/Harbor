@@ -15,7 +15,7 @@ built, and what "done" means for each step.
 | [README.md](README.md) (this file) | Sequencing, dependencies, invariants, and what "done" means. |
 | [testing.md](testing.md) | The TDD + fuzzing contract every phase is held to. |
 | [spikes.md](spikes.md) | The twelve verifications that gate a phase, with pass conditions. |
-| `00`–`16-*.md` | One plan per phase: goal, deliverables, tests first, tasks, exit demo, risks. |
+| `00`–`18-*.md` | One plan per phase: goal, deliverables, tests first, tasks, exit demo, risks. |
 | [design/mockup/](../../design/mockup/README.md) | The visual reference the UI is ported from. |
 
 Suggested reading order before the first build session: this file → [spikes.md](spikes.md) →
@@ -142,6 +142,7 @@ spikes ──► 00 foundations ──► 01 worker ──► 02 core library �
 | 15 | [15-something-to-look-at.md](15-something-to-look-at.md) | 3 | — | Imageless saves wear one of eight painted covers the model picked; no gradient-with-glyph placeholder anywhere |
 | 16 | [16-edit-an-item.md](16-edit-an-item.md) | 3, 9, 15 | — | Fix an item after it is saved: its date, its picture, its name and its link, and the fix stays |
 | 17 | [17-item-actions-and-images.md](17-item-actions-and-images.md) | 3, 16 (media groundwork from 6) | — | Force a fetch or a new summary on any item, add an image as a new image item or to an existing gallery, and keep an imported cover through a re-read |
+| 18 | [18-the-notebook-export.md](18-the-notebook-export.md) | 12a | — | `harbor export --format notebook` writes every item as a note in the shared shape, and `--push` lands the library in the notebook |
 
 The table is in **build sequence** order, not number order; the numbers are stable ids that the
 design doc, the mockup notes and the commit history refer to.
@@ -224,6 +225,7 @@ happened, and `make check` is green on `main`.
 | 15 | Something to look at | ◐ built and deployed 2026-12-18 (`r490.427b826`, #144 + #148): pipeline picks on new saves, seeded fallback and item picker draw on the old library; `harbor feel --dry-run` counted 233 imageless items at an estimated **$0.0089** and the backfill ran 2026-12-18 17:59Z — 233 asked, 233 written, $0.00749 total; the fresh-save demo remains |
 | 16 | Edit an item | ◐ built and deployed 2026-12-18; demo ran on the real library — rename from a card, saved-date fix moved the card, cover swap/restore, retry + refile kept the text edits. One criterion failed: a restored imported cover vanished when the re-read page had no `og:image` ([#154](https://github.com/AutumnsGrove/Harbor/issues/154)) — fixed in #158 and deployed `r494.504c18a`; the demo re-run on the potato is outstanding |
 | 17 | Item actions + images | ◐ built and tested locally 2026-12-18; the potato deploy and exit demo are pending — Fetch again / Summarize again, imported covers kept through a re-read (#154), composer image items, item galleries and `/api/media/` |
+| 18 | The notebook export | ◐ building 2026-12-29 — `harbor export --format notebook [--push]`, the shared export shape (`internal/notebook`) |
 
 ---
 

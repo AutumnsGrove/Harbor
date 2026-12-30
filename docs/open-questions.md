@@ -586,3 +586,43 @@ gets 15 m, 45 m, 3 h, 12 h and parks only after that. Rejected: infinite retry f
 never leaves the queue and never asks anything of her), and one budget for both causes (a site that
 asked us to slow down is parked inside the hour, which reads as permanent for an answer that was
 explicitly temporary).
+
+## Q. The notebook export (2026-12-29)
+
+Harbor is the second app to write into the notebook (Inky Letters) through the shared export shape
+(ink's `docs/EXPORT.md`, ink D41/D122). The shape and the door were already settled in ink's repo;
+the questions below are Harbor's half, answered by Autumn through the qna tool before any code.
+
+### Q1. ~~Which Harbor kinds go under `Literature/Harbor/`?~~ — **settled: things read, listened to or watched**
+`article`, `book`, `paper`, `podcast`, `video` and `movie` go to `Literature/Harbor/`; every other
+kind (`product`, `image`, `recipe`, `tweet`, `place`, `note`) goes to `Saved/<kind-slug>/`. The
+shared shape's wording said "read or listened to"; she includes watching, which moves the 431 videos
+and 14 movies beside the articles. Rejected: read-and-listen only (videos filed as Saved/video reads
+like a drawer, not the library), and articles-and-papers only (books and podcasts are the same kind
+of thing as articles).
+
+### Q2. ~~Which marked sections should a Harbor note carry?~~ — **settled: all four**
+`summary` (the model's), `notes` (her own note on the item), `content` (the reader's markdown,
+falling back to the extracted text) and `highlights` (quote blockquotes with their `hl` comments).
+Rejected: dropping `content` to keep the vault small (19.5 MB of article text is worth having in the
+one place that outlives the app), and dropping `summary` (it is Harbor's enrichment and the reason
+items are useful at a glance).
+
+### Q3. ~~How is the notebook export reached on the CLI?~~ — **settled: a format on `harbor export`**
+`harbor export --out DIR --format notebook` writes the files, `harbor export --format notebook
+--push` sends them (`--out` is then optional), and both together does both. The token is
+`HARBOR_INGEST_TOKEN` in `~/Harbor/.env`, the URL `HARBOR_INGEST_URL` (default
+`http://127.0.0.1:8902`). Rejected: a separate `harbor notebook export` subcommand (Glimmer's
+shape) — one export command, one contract document, one set of guarantees.
+
+### Q4. ~~How far does the first rollout go?~~ — **settled: deploy and push all**
+The PR merges, the watcher deploys, the `harbor` ingest token is minted in the notebook and written
+to `~/Harbor/.env`, and the whole library (1,491 live + 9 soft-deleted items) is pushed into the
+real vault, with ink's and homelab's docs updated as built. Rejected: staging an export for her to
+read before the real push (she wants the library in).
+
+### Q5. ~~What happens to a note over the door's 1 MiB cap?~~ — **settled: drop `content`, keep the rest**
+Two items have reader markdown over 900 KB (one at 2.1 MB) and the door refuses a composed note over
+1 MiB with 413. Such a note is written without its `content` section; summary, note and highlights
+still go. Rejected: truncating the text (mangled words are worse than absent ones) and failing the
+item (a 413 is not a send to retry).
