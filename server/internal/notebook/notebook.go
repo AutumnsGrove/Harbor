@@ -32,10 +32,11 @@ const (
 )
 
 // MaxSlug is the file-name stem cap, matching the notebook's ingest rule; MaxKindSlug is EXPORT.md's cap
-// for the folder under Saved/.
+// for the folder under Saved/; MaxTitleChars is the door's title cap (ink docs/INGEST.md), in runes.
 const (
-	MaxSlug     = 80
-	MaxKindSlug = 40
+	MaxSlug       = 80
+	MaxKindSlug   = 40
+	MaxTitleChars = 200
 )
 
 // MaxNoteBytes is the door's cap on a composed note (frontmatter + body): 1 MiB (ink docs/INGEST.md).
@@ -112,11 +113,27 @@ func Notes(library model.Library) []Note {
 	return out
 }
 
+// displayTitle is the title the door accepts (ink docs/INGEST.md): whitespace and control characters
+// collapsed to single spaces, at most 200 characters, "Untitled" when nothing is left. Harbor titles are
+// page titles, and four in the live library ran past 200 characters and were refused `title_too_long`.
 func displayTitle(raw string) string {
-	if t := strings.TrimSpace(raw); t != "" {
-		return t
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, raw)
+	t := strings.Join(strings.Fields(cleaned), " ")
+	if t == "" {
+		return "Untitled"
 	}
-	return "Untitled"
+	if runes := []rune(t); len(runes) > MaxTitleChars {
+		t = strings.TrimRight(string(runes[:MaxTitleChars]), " ")
+		if t == "" {
+			return "Untitled"
+		}
+	}
+	return t
 }
 
 // metadataFor is the frontmatter key/value map for one item: EXPORT.md's keys plus Harbor's own

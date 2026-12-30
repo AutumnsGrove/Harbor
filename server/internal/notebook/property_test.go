@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/model"
 	"pgregory.net/rapid"
@@ -50,6 +51,16 @@ func TestRenderInvariants(t *testing.T) {
 		}
 		if !strings.HasSuffix(n.Path, ".md") || strings.Count(n.Path, "/") > 2 || strings.Contains(n.Path, "..") {
 			t.Fatalf("path %q is not one safe note path", n.Path)
+		}
+
+		// the title is one the door accepts: at most 200 characters, no control characters
+		if chars := utf8.RuneCountInString(n.Title); chars == 0 || chars > MaxTitleChars {
+			t.Fatalf("title is %d characters: %q", chars, n.Title)
+		}
+		for i := 0; i < len(n.Title); i++ {
+			if n.Title[i] < 0x20 || n.Title[i] == 0x7f {
+				t.Fatalf("title carries a control character: %q", n.Title)
+			}
 		}
 
 		// under the door's cap and a full file: frontmatter closed, then only our markers
