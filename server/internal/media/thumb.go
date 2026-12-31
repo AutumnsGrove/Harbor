@@ -48,6 +48,8 @@ type Thumb struct {
 	SrcWidth, SrcHeight int
 	// Orientation is the EXIF value that was applied, 1..8.
 	Orientation int
+	// Opaque is false when the original has transparency, which JPEG turns black.
+	Opaque bool
 }
 
 // Thumbnail decodes one image and returns a JPEG thumbnail of it, upright.
@@ -100,7 +102,15 @@ func Thumbnail(r io.Reader, longEdge int) (*Thumb, error) {
 		SrcWidth:    cfg.Width,
 		SrcHeight:   cfg.Height,
 		Orientation: orientation,
+		Opaque:      opaque(img),
 	}, nil
+}
+
+// opaque reports whether an image has no transparency. Every standard decoder's
+// type can say; one that cannot is assumed to have some.
+func opaque(img image.Image) bool {
+	o, ok := img.(interface{ Opaque() bool })
+	return ok && o.Opaque()
 }
 
 // checkPixels is the cap, split out so it can be tested without building a

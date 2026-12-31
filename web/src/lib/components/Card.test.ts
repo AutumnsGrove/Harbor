@@ -39,7 +39,7 @@ describe('Card', () => {
 		expect(image).not.toBeNull();
 		// The version is in the URL, so a re-enrichment that changes the image is a
 		// different request rather than a year-old cached copy (pi-review on #61).
-		expect(image?.getAttribute('src')).toBe('/api/items/item-1/cover?v=0123456789abcdef');
+		expect(image?.getAttribute('src')).toBe('/api/items/item-1/cover?v=0123456789abcdef&size=card');
 		// Same-origin, and the attributes the issue asks for: lazy, decoded off
 		// the main thread, and explicit dimensions so a late load does not reflow.
 		expect(image?.getAttribute('width')).toBe('640');
@@ -141,7 +141,7 @@ describe('Card', () => {
 			item: item({ cover: '0123456789abcdef', hasScreenshot: true })
 		});
 		let image = container.querySelector('img.coverimg');
-		expect(image?.getAttribute('src')).toBe('/api/items/item-1/cover?v=0123456789abcdef');
+		expect(image?.getAttribute('src')).toBe('/api/items/item-1/cover?v=0123456789abcdef&size=card');
 
 		image?.dispatchEvent(new Event('error'));
 		await Promise.resolve();

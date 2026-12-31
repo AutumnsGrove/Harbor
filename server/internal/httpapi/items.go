@@ -983,7 +983,7 @@ func (s *Server) coverImage(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	item, err := s.library.GetItem(r.Context(), id)
+	item, err := s.library.GetCard(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "no such item")
 		return
@@ -1008,7 +1008,12 @@ func (s *Server) coverImage(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	stored, err := s.covers.Get(r.Context(), saved)
+	// A card asks for its own size; the item page shows the picture itself.
+	get, etag := s.covers.Get, cover.Key(saved)
+	if r.URL.Query().Get("size") == "card" {
+		get, etag = s.covers.GetCard, etag+"-card"
+	}
+	stored, err := get(r.Context(), saved)
 	if err != nil {
 		s.log.Debug("cover unavailable", "id", id, "error", err)
 		writeError(w, http.StatusNotFound, "no cover")
@@ -1030,7 +1035,7 @@ func (s *Server) coverImage(w http.ResponseWriter, r *http.Request, id string) {
 	// if it ever needs to.
 	w.Header().Set("Content-Type", stored.ContentType)
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	w.Header().Set("ETag", `"`+cover.Key(saved)+`"`)
+	w.Header().Set("ETag", `"`+etag+`"`)
 	http.ServeContent(w, r, "", time.Time{}, file)
 }
 

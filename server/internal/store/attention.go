@@ -35,23 +35,7 @@ func (s *Store) FailedItems(ctx context.Context, limit int) ([]model.Item, error
 	if limit > AttentionPageMax {
 		limit = AttentionPageMax
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+itemColumns+` FROM items
-		WHERE state = 'failed' AND deleted_at IS NULL AND attention_dismissed_at IS NULL
-		ORDER BY saved_at DESC, seq DESC LIMIT ?`, limit)
-	if err != nil {
-		return nil, fmt.Errorf("failed items: %w", err)
-	}
-	defer rows.Close()
-
-	items := make([]model.Item, 0, limit)
-	for rows.Next() {
-		item, err := scanItem(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return s.listCards(ctx, []string{"state = 'failed'", "deleted_at IS NULL", "attention_dismissed_at IS NULL"}, nil, limit)
 }
 
 // FailedCount counts every undismissed failure, so the hazard badge and the

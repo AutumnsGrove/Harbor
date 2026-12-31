@@ -3,12 +3,12 @@
 	// there are undismissed failures. Zero failures, nothing rendered at all.
 	import { onMount } from 'svelte';
 
-	import { attention, refreshAttention } from '#lib/attention.svelte';
+	import { attention, ensureAttention } from '#lib/attention.svelte';
 
 	import Icon from './Icon.svelte';
 
 	onMount(() => {
-		void refreshAttention();
+		void ensureAttention();
 	});
 </script>
 

@@ -13,7 +13,7 @@ BIN     := bin/harbor
 VERSION ?= r$(shell git rev-list --count HEAD 2>/dev/null || echo 0).$(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X $(MODULE)/server/internal/build.version=$(VERSION)
 
-.PHONY: version web build dev test fuzz fmt-check vet lint web-check web-e2e worker-check rsync-check watcher-check packaging docker docker-run docker-check deploy check clean drill enrich-score enrich-record
+.PHONY: version web build dev test fuzz fmt-check vet lint web-check web-e2e worker-check rsync-check watcher-check packaging docker docker-run docker-check deploy check clean drill enrich-score enrich-record bench-home
 
 version:
 	@echo $(VERSION)
@@ -63,6 +63,12 @@ enrich-record:
 bench-search:
 	cd server && $(GO) test ./internal/search ./internal/store -run '^$$' \
 		-bench 'Benchmark(CacheLoad10k|TopK10k|TopK30k|TopK50k|AllEmbeddings10k)' -benchmem
+
+# Opening Home, replayed against a copy of a real library: DATA names a directory
+# holding harbor.db and covers/ (a restored backup). It is migrated in place, so
+# never the live one.
+bench-home:
+	HARBOR_BENCH_DATA="$(DATA)" $(GO) test ./server/internal/httpapi -run '^$$' -bench HomeLoad -benchtime 30x
 
 # Local run: the identity lock is off (no Tailscale header on a laptop), and the
 # dev defaults put data/ and update-signal/ beside the source. Run `make web`

@@ -27,6 +27,7 @@ import (
 	"sync"
 
 	"github.com/AutumnsGrove/Harbor/server/internal/fetch"
+	"github.com/AutumnsGrove/Harbor/server/internal/media"
 )
 
 // MaxBytes bounds what a cover may weigh. It is lower than the page cap: a
@@ -92,6 +93,10 @@ type Store struct {
 
 	mu    sync.Mutex
 	locks map[string]*keyLock
+
+	// shrinking admits one decode at a time: a 2 MB file can be 50 megapixels,
+	// and a feed asks for its covers all at once (media.MaxPixels).
+	shrinking chan struct{}
 }
 
 type keyLock struct {
@@ -111,7 +116,8 @@ func Open(dir string, fetcher Fetcher, log *slog.Logger) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("cover: creating %s: %w", dir, err)
 	}
-	return &Store{dir: dir, fetcher: fetcher, log: log, locks: map[string]*keyLock{}}, nil
+	return &Store{dir: dir, fetcher: fetcher, log: log, locks: map[string]*keyLock{},
+		shrinking: make(chan struct{}, 1)}, nil
 }
 
 // Get returns the stored cover for imageURL, fetching it once on first use.
@@ -157,6 +163,73 @@ func (s *Store) Get(ctx context.Context, imageURL string) (Stored, error) {
 	return Stored{Path: path, ContentType: mediaType(contentType), Size: int64(len(body))}, nil
 }
 
+const (
+	// cardEdge is the long edge of a card's cover: a card is at most about 400
+	// CSS pixels wide, on a screen with two device pixels to each.
+	cardEdge = 800
+	// cardMinBytes is the size below which a cover is sent as it is. Decoding it
+	// would cost the potato more than the bytes cost the link.
+	cardMinBytes = 64 << 10
+)
+
+// GetCard is Get at the size a card draws. The small copy is made once, on first
+// use, and kept beside the original; an empty one records that the original is
+// the better answer (it is transparent, animated, undecodable or already lean),
+// so nothing is decoded twice. Failing to shrink is never an error: the card
+// gets the original.
+func (s *Store) GetCard(ctx context.Context, imageURL string) (Stored, error) {
+	original, err := s.Get(ctx, imageURL)
+	if err != nil || original.Size < cardMinBytes || original.ContentType == "image/gif" {
+		return original, err
+	}
+	name := Key(imageURL)
+	path := cardPath(s.dir, name)
+
+	release := s.lock(name)
+	defer release()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		select {
+		case s.shrinking <- struct{}{}:
+			defer func() { <-s.shrinking }()
+		case <-ctx.Done():
+			return original, nil
+		}
+		small, err := shrink(original)
+		if err != nil {
+			return original, nil // unreadable just now, which is not a verdict
+		}
+		if err := s.writeFile(path, name, small); err != nil {
+			s.log.Warn("a card's cover could not be kept", "error", err)
+			return original, nil
+		}
+		if info, err = os.Stat(path); err != nil {
+			return original, nil
+		}
+	}
+	if info.Size() == 0 {
+		return original, nil
+	}
+	return Stored{Path: path, ContentType: "image/jpeg", Size: info.Size()}, nil
+}
+
+func cardPath(dir, name string) string { return filepath.Join(dir, name+".card") }
+
+// shrink returns the card-sized JPEG, or nil when the original should be used.
+func shrink(original Stored) ([]byte, error) {
+	file, err := os.Open(original.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	thumb, err := media.Thumbnail(file, cardEdge)
+	if err != nil || !thumb.Opaque || int64(len(thumb.JPEG)) > original.Size*3/4 {
+		return nil, nil
+	}
+	return thumb.JPEG, nil
+}
+
 // read answers from disk when both the bytes and their type are there. The
 // sidecar is what keeps a hit from having to sniff or re-request anything.
 func (s *Store) read(path string) (Stored, bool) {
@@ -178,6 +251,24 @@ func (s *Store) read(path string) (Stored, bool) {
 // write puts the bytes and the type in place atomically: a temp file in the
 // same directory, then a rename. A concurrent request never sees a partial body.
 func (s *Store) write(path, name string, body []byte, contentType string) error {
+	if err := s.writeFile(path, name, body); err != nil {
+		return err
+	}
+	_ = os.Remove(cardPath(s.dir, name)) // made from the bytes just replaced
+
+	typePath := strings.TrimSuffix(path, ".bin") + ".type"
+	typeTmp := typePath + ".tmp"
+	if err := os.WriteFile(typeTmp, []byte(mediaType(contentType)), 0o644); err != nil {
+		return fmt.Errorf("cover: writing type: %w", err)
+	}
+	if err := os.Rename(typeTmp, typePath); err != nil {
+		return fmt.Errorf("cover: rename type: %w", err)
+	}
+	return nil
+}
+
+// writeFile puts one file in place through a temp file and a rename.
+func (s *Store) writeFile(path, name string, body []byte) error {
 	tmp, err := os.CreateTemp(s.dir, name+".*.tmp")
 	if err != nil {
 		return fmt.Errorf("cover: temp file: %w", err)
@@ -196,15 +287,6 @@ func (s *Store) write(path, name string, body []byte, contentType string) error 
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("cover: rename: %w", err)
-	}
-
-	typePath := strings.TrimSuffix(path, ".bin") + ".type"
-	typeTmp := typePath + ".tmp"
-	if err := os.WriteFile(typeTmp, []byte(mediaType(contentType)), 0o644); err != nil {
-		return fmt.Errorf("cover: writing type: %w", err)
-	}
-	if err := os.Rename(typeTmp, typePath); err != nil {
-		return fmt.Errorf("cover: rename type: %w", err)
 	}
 	return nil
 }
@@ -316,6 +398,7 @@ func (s *Store) Remove(ref string) {
 	defer release()
 	_ = os.Remove(filepath.Join(s.dir, name+".bin"))
 	_ = os.Remove(filepath.Join(s.dir, name+".type"))
+	_ = os.Remove(cardPath(s.dir, name))
 }
 
 // isAVIF recognises the ISO-BMFF "ftyp" box with an AVIF brand, which
