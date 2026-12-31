@@ -20,7 +20,7 @@ verify the backups, and never run two Harbors against one data directory.
 | The lock | `~/Harbor/data/.lock`, held by `serve` for its whole life |
 | Compose project | `harbor` |
 | Port | 8897 → 8080, loopback, behind `tailscale serve` |
-| Box env | `~/Harbor/.env`, mode 600 (`sudo grep …` to read; never paste secrets). `HARBOR_R2_HOST` must be set to the R2 account host for archive screenshots and the archived-HTML iframe to load — the CSP widens `img-src`/`frame-src` to exactly that https host |
+| Box env | `~/Harbor/.env`, mode 600 (`sudo grep …` to read; never paste secrets). `HARBOR_R2_HOST` must be set to the R2 account host for archive screenshots and the archived-HTML iframe to load — the CSP widens `img-src`/`frame-src` to exactly that https host. `HARBOR_INGEST_TOKEN` (the token minted for harbor in Inky, never printed) and `HARBOR_INGEST_URL` (`http://127.0.0.1:8902`) are what `harbor export --format notebook --push` uses |
 
 ---
 
