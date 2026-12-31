@@ -5,7 +5,7 @@
 	import { onMount } from 'svelte';
 
 	import { api, isApiError, type Item, type PendingJob, type Space } from '#lib/api';
-	import { refreshAttention } from '#lib/attention.svelte';
+	import { ensureAttention, refreshAttention } from '#lib/attention.svelte';
 	import { band } from '#lib/band.svelte';
 	import { splitColumns } from '#lib/feed';
 	import { shelf } from '#lib/shelf.svelte';
@@ -88,6 +88,8 @@
 		// here or it could stay stuck true.
 		loadingMore = false;
 		problem = null;
+		// Counts and usage order are live: refresh the chips with the feed.
+		loadSpaces();
 		try {
 			const [page, status] = await Promise.all([
 				activeSpace ? api.spaces.items(activeSpace, { limit: 30 }) : api.items.list({ limit: 30 }),
@@ -97,8 +99,6 @@
 			items = page.items;
 			next = page.next ?? null;
 			if (status) total = status.items_total;
-			// Counts and usage order are live: refresh the chips with the feed.
-			void loadSpaces();
 		} catch (error) {
 			if (seq !== feedSeq) return;
 			problem = message(error);
@@ -279,9 +279,8 @@
 
 	onMount(() => {
 		void load();
-		loadSpaces();
 		void loadPending();
-		void loadAttention();
+		void ensureAttention();
 		const timer = setInterval(() => {
 			if (document.visibilityState === 'visible') {
 				void loadPending();

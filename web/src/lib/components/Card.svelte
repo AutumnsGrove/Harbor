@@ -23,7 +23,7 @@
 	// `none` means the person chose the painted cover, so no screenshot either.
 	let coverFailed = $state(false);
 	let screenshotFailed = $state(false);
-	const coverSrc = $derived(item.cover && !coverFailed ? `/api/items/${item.id}/cover?v=${item.cover}` : null);
+	const coverSrc = $derived(item.cover && !coverFailed ? `/api/items/${item.id}/cover?v=${item.cover}&size=card` : null);
 	const screenshotSrc = $derived(
 		item.hasScreenshot && item.coverSource !== 'none' && !screenshotFailed
 			? `/api/items/${item.id}/archive/screenshot`

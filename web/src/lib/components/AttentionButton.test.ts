@@ -2,7 +2,7 @@
 import { cleanup, render } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { attention } from '#lib/attention.svelte';
+import { attention, refreshAttention } from '#lib/attention.svelte';
 
 import AttentionButton from './AttentionButton.svelte';
 
@@ -45,5 +45,17 @@ describe('AttentionButton', () => {
 		expect(link?.getAttribute('href')).toBe('/needs-attention');
 		expect(link?.getAttribute('aria-label')).toBe('Needs attention: 3 saves');
 		expect(container.querySelector('.hz-count')?.textContent).toBe('3');
+	});
+
+	// Home mounts two of these and asks for itself: one question, not three.
+	it('asks once however many mount together, and again when told to', async () => {
+		stub(2);
+		render(AttentionButton);
+		render(AttentionButton);
+		await vi.waitFor(() => expect(attention.loaded).toBe(true));
+		render(AttentionButton);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		await refreshAttention();
+		expect(fetch).toHaveBeenCalledTimes(2);
 	});
 });
