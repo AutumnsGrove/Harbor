@@ -190,11 +190,38 @@ func (s *Store) DeleteSpace(ctx context.Context, id string) error {
 func (s *Store) SpaceMemberCount(ctx context.Context, spaceID string) (int, error) {
 	var n int
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT count(*) FROM space_items si JOIN items i ON i.id = si.item_id
-		 WHERE si.space_id = ? AND i.deleted_at IS NULL`, spaceID).Scan(&n); err != nil {
+		`SELECT count(*) FROM space_items WHERE space_id = ?
+		 AND item_id NOT IN (SELECT id FROM items WHERE deleted_at IS NOT NULL)`, spaceID).Scan(&n); err != nil {
 		return 0, fmt.Errorf("counting items in Space %s: %w", spaceID, err)
 	}
 	return n, nil
+}
+
+// SpaceMemberCounts is SpaceMemberCount for every manual Space at once: the
+// shelf shows them all, and one grouped read replaces a query per Space. A Space
+// with no live members is absent. An item always exists while it is a member
+// (the foreign key), so only the deleted ones need leaving out.
+func (s *Store) SpaceMemberCounts(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT space_id, count(*) FROM space_items
+		 WHERE item_id NOT IN (SELECT id FROM items WHERE deleted_at IS NOT NULL)
+		 GROUP BY space_id`)
+	if err != nil {
+		return nil, fmt.Errorf("counting items in Spaces: %w", err)
+	}
+	defer rows.Close()
+	counts := map[string]int{}
+	for rows.Next() {
+		var (
+			id string
+			n  int
+		)
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, fmt.Errorf("counting items in Spaces: %w", err)
+		}
+		counts[id] = n
+	}
+	return counts, rows.Err()
 }
 
 // ListSpaceMembers pages a manual Space, newest saved first, matching the home
@@ -245,7 +272,7 @@ func (s *Store) RemoveSpaceMember(ctx context.Context, spaceID, itemID string) e
 // spaces.Rule.Where. The clause is never assembled here; an empty clause
 // matches every live item.
 func (s *Store) CountMatching(ctx context.Context, clause string, args []any) (int, error) {
-	query := `SELECT count(*) FROM items WHERE deleted_at IS NULL`
+	query := `SELECT count(*)` + fromCards + `WHERE deleted_at IS NULL`
 	if strings.TrimSpace(clause) != "" {
 		query += " AND (" + clause + ")"
 	}
@@ -276,23 +303,7 @@ func (s *Store) listItemsWhere(ctx context.Context, where []string, args []any, 
 		where = append(where, "(saved_at < ? OR (saved_at = ? AND seq < ?))")
 		bound = append(bound, Stamp(opts.After.SavedAt), Stamp(opts.After.SavedAt), opts.After.Seq)
 	}
-	query := `SELECT ` + itemColumns + ` FROM items WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY saved_at DESC, seq DESC LIMIT ?`
-	bound = append(bound, limit)
-	rows, err := s.db.QueryContext(ctx, query, bound...)
-	if err != nil {
-		return nil, fmt.Errorf("listing items: %w", err)
-	}
-	defer rows.Close()
-	items := make([]model.Item, 0, limit)
-	for rows.Next() {
-		item, err := scanItem(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return s.listCards(ctx, where, bound, limit)
 }
 
 // EmbeddingRow is one live item's vector, read for a similarity scan. Model is

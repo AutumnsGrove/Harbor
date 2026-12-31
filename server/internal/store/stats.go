@@ -27,16 +27,18 @@ type Counts struct {
 }
 
 // Counts reads the three numbers in one round trip. A soft-deleted item is in
-// none of them: it is not in the library, not queued, and not a failure.
+// none of them: it is not in the library, not queued, and not a failure. The
+// index is pinned because Meridian polls this all day and a table scan
+// here reads every article in the library.
 func (s *Store) Counts(ctx context.Context, since time.Time) (Counts, error) {
 	var c Counts
 	err := s.db.QueryRowContext(ctx, `
 		SELECT
-			coalesce(sum(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END), 0),
-			coalesce(sum(CASE WHEN deleted_at IS NULL AND state IN ('queued', 'enriching') THEN 1 ELSE 0 END), 0),
-			coalesce(sum(CASE WHEN deleted_at IS NULL AND state = 'failed' THEN 1 ELSE 0 END), 0),
-			coalesce(sum(CASE WHEN deleted_at IS NULL AND saved_at >= ? THEN 1 ELSE 0 END), 0)
-		FROM items`, Stamp(since)).Scan(&c.Items, &c.Pending, &c.Failed, &c.SavedThisWeek)
+			count(*),
+			coalesce(sum(state IN ('queued', 'enriching')), 0),
+			coalesce(sum(state = 'failed'), 0),
+			coalesce(sum(saved_at >= ?), 0)
+		FROM items INDEXED BY items_live_state WHERE deleted_at IS NULL`, Stamp(since)).Scan(&c.Items, &c.Pending, &c.Failed, &c.SavedThisWeek)
 	if err != nil {
 		return Counts{}, fmt.Errorf("counts: %w", err)
 	}

@@ -120,15 +120,19 @@ func (s *Server) listSpaces(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not read Spaces")
 		return
 	}
-	resolver := s.spaceResolver()
+	counts, err := s.spaceResolver().Counts(r.Context(), all, func(space model.Space, err error) {
+		s.log.Warn("counting a Space", "error", err, "space", space.ID)
+	})
+	if err != nil {
+		s.log.Error("counting Spaces", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not read Spaces")
+		return
+	}
 	out := make([]spaceDTO, 0, len(all))
 	for _, space := range all {
-		count, err := resolver.Count(r.Context(), space)
-		if err != nil {
-			s.log.Warn("counting a Space", "error", err, "space", space.ID)
-			continue
+		if count, ok := counts[space.ID]; ok {
+			out = append(out, toSpaceDTO(space, count))
 		}
-		out = append(out, toSpaceDTO(space, count))
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Count != out[j].Count {

@@ -196,18 +196,13 @@ func (s *Store) ItemsByIDs(ctx context.Context, ids []string) (map[string]model.
 	for i, id := range ids {
 		args[i] = id
 	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+itemColumns+` FROM items WHERE deleted_at IS NULL AND id IN (`+placeholders(len(ids))+`)`, args...)
+	items, err := s.queryCards(ctx, len(ids), `SELECT `+cardColumns+fromCards+
+		`WHERE deleted_at IS NULL AND seq IN (SELECT seq FROM items WHERE id IN (`+placeholders(len(ids))+`))`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("reading search items: %w", err)
 	}
-	defer rows.Close()
-	for rows.Next() {
-		item, err := scanItem(rows)
-		if err != nil {
-			return nil, err
-		}
+	for _, item := range items {
 		out[item.ID] = item
 	}
-	return out, rows.Err()
+	return out, nil
 }

@@ -25,6 +25,10 @@ import (
 // backups exist because nothing here is regenerable.
 const DBFile = "harbor.db"
 
+// migrateBudget stays under the update watcher's 120 s health window, so a
+// migration that cannot finish is reported by this process, not guessed at.
+const migrateBudget = 90 * time.Second
+
 // Store is the live database handle.
 type Store struct {
 	db   *sql.DB
@@ -81,7 +85,11 @@ func OpenWith(dataDir string, log *slog.Logger) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("journal_mode is %q, want wal: WAL needs write access to the data directory", mode)
 	}
-	if err := migrate(ctx, db, migrationsFS()); err != nil {
+	// Its own budget, like the integrity check: building an index reads every
+	// article in the library, and the deadline above is for a ping.
+	migrateCtx, cancelMigrate := context.WithTimeout(context.Background(), migrateBudget)
+	defer cancelMigrate()
+	if err := migrate(migrateCtx, db, migrationsFS()); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}

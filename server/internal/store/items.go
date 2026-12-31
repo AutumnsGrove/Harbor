@@ -409,7 +409,8 @@ func (s *Store) GetItemByURL(ctx context.Context, canonical string) (model.Item,
 }
 
 // ListItems pages the home grid: saved_at newest first, soft-deleted hidden by
-// default, one row lookahead not needed because the cursor is total.
+// default, one row lookahead not needed because the cursor is total. Like every
+// list it returns cards: the three article texts are empty (cards.go).
 func (s *Store) ListItems(ctx context.Context, opts ListOptions) ([]model.Item, error) {
 	limit := opts.Limit
 	if limit <= 0 {
@@ -433,28 +434,7 @@ func (s *Store) ListItems(ctx context.Context, opts ListOptions) ([]model.Item, 
 		where = append(where, "(saved_at < ? OR (saved_at = ? AND seq < ?))")
 		args = append(args, Stamp(opts.After.SavedAt), Stamp(opts.After.SavedAt), opts.After.Seq)
 	}
-	query := `SELECT ` + itemColumns + ` FROM items`
-	if len(where) > 0 {
-		query += " WHERE " + strings.Join(where, " AND ")
-	}
-	query += " ORDER BY saved_at DESC, seq DESC LIMIT ?"
-	args = append(args, limit)
-
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list items: %w", err)
-	}
-	defer rows.Close()
-
-	items := make([]model.Item, 0, limit)
-	for rows.Next() {
-		item, err := scanItem(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return s.listCards(ctx, where, args, limit)
 }
 
 // UpdateItem is an edit: updated_at moves, saved_at does not, and the FTS row is
